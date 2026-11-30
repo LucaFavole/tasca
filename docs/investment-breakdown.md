@@ -37,7 +37,8 @@ The User-Agent `Mozilla/5.0` that the app sends today works for all three.
 - **Sectors** are a share of the stock part. A holding adds `weight × stockPosition × sector fraction` (sector fractions normalised to sum to 1). Stock value without sector data goes to a "No data" row. A single stock is 100% of its `sectorKey`.
 - **Asset mix** is a share of the whole portfolio. A stock is 100% stocks. A holding without data goes to an "Unknown" row.
 - **TER.** The user's value wins over Yahoo's. The average is weighted by value over funds only. Single stocks have no TER and are left out of the average. Yearly cost = Σ value × TER. Funds without a TER are listed so the user can add it.
-- **Refresh.** Prices refresh as today. Fund data is fetched in the same refresh only for symbols with no fund row or a row older than 30 days. A failed fund fetch never fails the price refresh. A refresh updates only the Yahoo columns and never the values the user typed.
+- **Refresh.** Prices refresh as today and never fetch fund data. Fund data is fetched only when the user taps "Update fund data", for every held symbol. Only a fetch that brings data replaces Yahoo's part of a fund row; a failed or empty fetch (an error, "Quote not found", or an answer with no type, asset mix or sectors) keeps the previous data. The values the user typed are never touched.
+- **Source.** Yahoo's JSON quoteSummary endpoint. It is unofficial and can change: Yahoo added the crumb in 2023. There is no HTML scraping anywhere.
 - **Backup.** The values the user typed (TER, regions) go into a new optional "Fund details" sheet of the Excel export. Older files without that sheet import as before. Yahoo data is not exported; it is fetched again.
 - **Money** stays `Long` cents. Fractions and percents are `Double`.
 
@@ -91,8 +92,8 @@ Details settled while building:
 
 - **Unknown instruments.** A symbol with no fund row, or a row with no Yahoo data, counts as a fund with nothing known: Unknown asset mix, Not set region, and it is listed as missing a TER and a region split. Its whole value goes to the sectors' No data row, because its stock part is not known.
 - **Asset mix.** Yahoo's `preferredPosition` is added to Other; `convertiblePosition` is ignored, as it overlaps the bonds. Each mix is normalised to sum to 1.
-- **Not found.** When Yahoo answers "Quote not found", the refresh stores an empty row with `fetchedAt`, so the symbol is not asked for again for 30 days.
-- **Session.** The cookie and crumb are kept in memory for the life of the process. On "Invalid Crumb" a new session is fetched once and the call retried.
+- **Not found.** When Yahoo answers "Quote not found", nothing is stored; a symbol with no row shows as having no data.
+- **Session.** The cookie and crumb are kept in memory for the life of the process. On "Invalid Crumb" a new session is fetched once and the call retried. When Yahoo gives no session, or refuses the fresh one, the update stops and the symbols left keep their data.
 - **Import of fund details.** They are keyed by symbol, so the "fresh account" rule does not apply. The file's TER fills in only a symbol with no TER typed on the phone, and its regions only a symbol with no regions typed. Rows whose split does not add up to 100 ± 0.5 are reported and skipped.
 - **Erase all** also deletes the fund table, since it holds what the user typed.
 

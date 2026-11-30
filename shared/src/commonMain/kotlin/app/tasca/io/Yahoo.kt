@@ -27,6 +27,10 @@ object Yahoo {
 
     private fun JsonElement?.error(): JsonObject? = (this as? JsonObject)?.get("error") as? JsonObject
 
+    /**
+     * The make-up in a quoteSummary answer; empty for "Quote not found". A field that is missing or of an unexpected
+     * type reads as unknown. Throws [SessionRefused] for "Invalid Crumb" and fails on any other error.
+     */
     fun parseFundProfile(json: String): FundProfile {
         val root = Json.parseToJsonElement(json).jsonObject
         val summary = root["quoteSummary"] as? JsonObject ?: run {
@@ -39,7 +43,7 @@ object Yahoo {
             val e = summary.error()
             return if (e?.optString("code") == "Not Found") FundProfile() else error(e?.optString("description") ?: "No fund data")
         }
-        val type = result.obj("quoteType")?.optString("quoteType").orEmpty()
+        val type = result.obj("quoteType")?.text("quoteType").orEmpty()
         val holdings = result.obj("topHoldings")
         val profile = result.obj("assetProfile")
         val assets = if (holdings == null) emptyMap() else listOf(
@@ -53,18 +57,21 @@ object Yahoo {
             .flatMap { it.entries }
             .mapNotNull { (key, v) -> Sector.ofYahoo(key)?.let { s -> (v as? JsonObject)?.raw()?.let { s to it } } }
             .filter { it.second > 0 }.toMap()
-        val ownSector = profile?.optString("sectorKey")?.let(Sector::ofYahoo)
+        val ownSector = profile?.text("sectorKey")?.let(Sector::ofYahoo)
         val fund = FundProfile(
             type = type,
             assets = assets,
             sectors = weightings,
-            country = profile?.optString("country").orEmpty(),
+            country = profile?.text("country").orEmpty(),
             yahooTerPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100),
         )
         return if (fund.isStock && ownSector != null) fund.copy(sectors = mapOf(ownSector to 1.0)) else fund
     }
 
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+    /** A string value; null when it is missing or anything else. */
+    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /** The "raw" number of a Yahoo value such as {"raw": 0.002, "fmt": "0.20%"}; null when it is {}. */
     private fun JsonObject.raw(): Double? = (this["raw"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toDoubleOrNull()

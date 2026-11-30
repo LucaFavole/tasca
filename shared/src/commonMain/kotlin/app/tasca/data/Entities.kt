@@ -175,6 +175,9 @@ data class FundProfile(
     val yahooTerPct: Double? = null,
 ) {
     val isStock: Boolean get() = type == "EQUITY"
+
+    /** Yahoo said nothing about it: no type, no asset mix and no sectors. */
+    val isEmpty: Boolean get() = type.isEmpty() && assets.isEmpty() && sectors.isEmpty()
 }
 
 /** The TER and the split by region, in percents, that the user typed from a fund's factsheet. */
