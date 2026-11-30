@@ -42,7 +42,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
+import kotlin.time.Instant
 
 enum class HomeView { CATEGORIES, TRANSACTIONS }
 
@@ -187,6 +190,28 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             refreshing.value = false
         }
     }
+
+    val updatingFunds = MutableStateFlow(false)
+
+    /** Fetches the asset mix, sectors and TER of every held symbol from Yahoo, only when the user asks for it. */
+    fun refreshFunds() {
+        if (updatingFunds.value) return
+        updatingFunds.value = true
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { ledger.refreshFunds() } }
+                .onSuccess { r ->
+                    when {
+                        r.updated > 0 -> say("Fund data updated for ${r.updated} of ${r.held}")
+                        r.held > 0 -> say("Couldn't reach Yahoo Finance." + r.lastFetchedAt?.let { " Kept the fund data from ${day(it)}." }.orEmpty())
+                    }
+                }
+                .onFailure { say("Couldn't reach Yahoo Finance.") }
+            updatingFunds.value = false
+        }
+    }
+
+    private fun day(epochMillis: Long) =
+        formatDate(Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.currentSystemDefault()), "d MMM yyyy")
 
     suspend fun searchSymbols(query: String): List<SymbolHit> = withContext(Dispatchers.IO) { ledger.yahoo.search(query) }
 

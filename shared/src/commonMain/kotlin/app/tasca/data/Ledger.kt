@@ -25,6 +25,7 @@ import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
 import app.tasca.io.RecurringSheetRow
+import app.tasca.io.SessionRefused
 import app.tasca.io.SheetRow
 import app.tasca.io.YahooClient
 import app.tasca.domain.today
@@ -87,6 +88,9 @@ sealed interface Closing {
      */
     data class MergeInto(val accountId: Long) : Closing
 }
+
+/** [updated] of the [held] symbols got fund data; [lastFetchedAt] is when the newest stored fund data was fetched. */
+data class FundRefresh(val updated: Int, val held: Int, val lastFetchedAt: Long?)
 
 /** The single entry point for reading and changing the user's money data; [yahoo] fetches the market data. */
 class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
@@ -158,11 +162,8 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
         }
     }
 
-    /**
-     * Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that failed.
-     * Then fetches the make-up of each symbol whose fund data is missing or 30 days old; a failure there changes nothing.
-     */
-    suspend fun refreshQuotes(appCurrency: String, now: Long = Clock.System.now().toEpochMilliseconds()): List<String> {
+    /** Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that failed. */
+    suspend fun refreshQuotes(appCurrency: String): List<String> {
         val rates = HashMap<String, Double>()
         val failed = mutableListOf<String>()
         var lastError: Throwable? = null
@@ -171,17 +172,31 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
             runCatching {
                 val p = yahoo.price(symbol)
                 val rate = rates.getOrPut(p.currency) { yahoo.rate(p.currency, appCurrency) }
-                Quote(symbol, p.price, p.previousClose, p.currency, rate, now)
+                Quote(symbol, p.price, p.previousClose, p.currency, rate, Clock.System.now().toEpochMilliseconds())
             }.onFailure { failed += symbol; lastError = it }.getOrNull()
         }
         if (symbols.isNotEmpty() && quotes.isEmpty()) throw lastError!!
         dao.upsertQuotes(quotes)
-        val fresh = dao.funds().filter { now - it.fetchedAt < FUND_DATA_DAYS * 86_400_000L }.map { it.symbol }.toSet()
-        for (symbol in symbols - fresh) {
-            val profile = runCatching { yahoo.fundProfile(symbol) }.getOrNull() ?: continue
-            transaction { dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(yahoo = profile, fetchedAt = now)) }
-        }
         return failed
+    }
+
+    /**
+     * Fetches the make-up of every held symbol, when the user asks for it. Only a fetch that brings data replaces
+     * Yahoo's part of a fund row; a failed or empty one keeps what is stored. Once Yahoo refuses the session, the
+     * symbols left are not asked for and count as failed.
+     */
+    suspend fun refreshFunds(now: Long = Clock.System.now().toEpochMilliseconds()): FundRefresh {
+        val symbols = dao.heldSymbols()
+        var updated = 0
+        for (symbol in symbols) {
+            val fetched = runCatching { yahoo.fundProfile(symbol) }
+            if (fetched.exceptionOrNull() is SessionRefused) break
+            val profile = fetched.getOrNull()?.takeUnless { it.isEmpty } ?: continue
+            transaction { dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(yahoo = profile, fetchedAt = now)) }
+            updated++
+        }
+        val lastFetchedAt = dao.funds().filter { it.symbol in symbols }.maxOfOrNull { it.fetchedAt }?.takeIf { it > 0 }
+        return FundRefresh(updated, symbols.size, lastFetchedAt)
     }
 
     /** Saves what the user typed for [symbol], for every account holding it; Yahoo's data stays as it is. */
@@ -401,9 +416,6 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
         db.useWriterConnection { it.immediateTransaction { block() } }
 
     companion object {
-        /** How old fund data may get before a refresh fetches it again. */
-        const val FUND_DATA_DAYS = 30
-
         /** The ledger in [builder]'s database, opened the same way on every platform. */
         fun open(builder: RoomDatabase.Builder<AppDb>, yahoo: YahooClient = YahooClient()): Ledger =
             Ledger(builder.setDriver(sqliteDriver()).setQueryCoroutineContext(Dispatchers.IO).build(), yahoo)

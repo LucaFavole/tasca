@@ -87,6 +87,22 @@ class InvestmentsTest {
         assertEquals(ENEL_PROFILE, Yahoo.parseFundProfile(ENEL_JSON))
     }
 
+    @Test fun missingOrMistypedFieldsReadAsUnknown() {
+        assertEquals(
+            FundProfile(type = "ETF"),
+            Yahoo.parseFundProfile("""{"quoteSummary":{"result":[{"quoteType":{"quoteType":"ETF"}}],"error":null}}"""),
+            "an ETF without topHoldings has no asset mix",
+        )
+        assertEquals(
+            FundProfile(),
+            Yahoo.parseFundProfile(
+                """{"quoteSummary":{"result":[{"quoteType":{"quoteType":{"x":1}},"topHoldings":[1,2],"assetProfile":{"country":7,"sectorKey":null}}]}}""",
+            ),
+        )
+        assertFailsWith<IllegalStateException> { Yahoo.parseFundProfile("{}") }
+        assertFailsWith<IllegalStateException> { Yahoo.parseFundProfile("""{"quoteSummary":{"result":"none"}}""") }
+    }
+
     @Test fun anUnknownSymbolHasAnEmptyProfileAndARefusedCrumbFails() {
         assertEquals(FundProfile(), Yahoo.parseFundProfile(UNKNOWN_JSON))
         assertEquals("Invalid Crumb", assertFailsWith<SessionRefused> { Yahoo.parseFundProfile(INVALID_CRUMB_JSON) }.message)
