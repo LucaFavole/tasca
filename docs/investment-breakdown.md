@@ -73,22 +73,22 @@ Read the code for the signatures:
 
 ## Screens
 
-- **Investments page.** A `SingleChoiceSegmentedButtonRow` with **Holdings | Breakdown** at the top, saved with `rememberSaveable`. The totals header stays in both views.
-- **Breakdown.** Cards for each split. Each row has a label, a bar, the percent and the amount, largest first with Other and No data last. Under the stock-based cards, a line says what they are based on. Under Costs, the funds missing a TER; elsewhere, the funds needing an ISIN. Tapping one opens its edit screen. An "Update fund data" button.
-- **Edit holding.** A "Fund details" section. For a fund: its ISIN and TER fields; the copy says that the values apply to every account holding this symbol. For a stock: a read-only line such as "Italy · Europe · Utilities".
+- **Investments dashboard** (`ui/screens/InvestmentDashboard.kt`), one composable reached two ways: the **Spending | Investments** toggle at the top of Stats, and the **Holdings | Breakdown** toggle on the Investments page (both saved with `rememberSaveable`; the Investments page keeps its totals header). Top to bottom: a line saying what the charts are based on ("Based on your stocks: X of Y. Bonds, money market and commodities are left out."), the fund data date and the **Update fund data** button; donuts with a full legend (dot, name, percent, amount) for **Regions**, **Sectors** (the five largest get their own colour, the rest one grey "Other sectors" arc, listed one by one under it) and **Company size**; **Top countries** (eight, then "N more countries", with developed against emerging above); **Currencies** (five); **Largest companies**; **Asset mix** (everything); **Costs**; **Needs attention** (funds without an ISIN or a TER, each opening its edit screen). Before any fund data it only says to tap Update fund data. Slice colours come from `chartColors()` in `ui/components/Components.kt`, the same eight in every theme with light and dark steps; Other and No data are grey. Every percent goes through `percent()` in `ui/Format.kt`, with a decimal comma like the amounts.
+- **Edit holding.** The main Save stores the holding only when its fields changed, and the fund's ISIN and TER only when they changed; an invalid ISIN or TER blocks it with the reason above the button. For a fund: the ISIN field names the fund extraETF matched, and says when the ISIN was found automatically; the TER field says which TER applies when left empty. For a stock (`StockDetails`): a read-only line such as "Italy · Europe · Utilities · Large cap". A holding added through an ISIN search remembers that ISIN.
+- **Update fund data** ends with one snackbar of short sentences (`fundRefreshMessage` in `ui/AppViewModel.kt`).
 
 ## Steps
 
 - [x] 1. Data check against the live Yahoo endpoints (this document)
 - [x] 2. Agent A, data and domain: cookie-aware HTTP, `Yahoo.fundProfile` and its parser, the `fund` table and migration, `Allocation`, refresh in `Ledger`, the Excel sheet, tests
 - [x] 3. Agent B, UI: the toggle, the Breakdown view, the Fund details section, Robolectric screen tests
-  - The Breakdown view is `ui/screens/BreakdownView.kt`; the Fund details section is `FundDetails` in `ui/screens/HoldingScreen.kt`, with its own "Save fund details" button so that saving a fund's details never rewrites the holding.
-  - `InvestmentScreensTest` in `shared/src/jvmTest` renders both on the desktop JVM and writes PNGs to `shared/build/screenshots`.
+  - Replaced in step 7: `BreakdownView.kt` by `InvestmentDashboard.kt`, and the "Save fund details" button by the screen's own Save.
 - [ ] 4. Audit: thermo-nuclear bug and security review plus code quality review of `main...investment-breakdown`
 - [ ] 5. Fix the accepted findings
   - Data, domain and io done: the fund row split into Yahoo's and the user's parts, the injected HTTP seam, `Allocation.of(holdings, quotes, funds)`, the literal Fund details header, fund data fetched only on the user's request. Typed regions are gone.
 - [x] 6. Look-through data and domain: extraETF by ISIN, the strict onvista ISIN match, stock-only regions, countries, markets, sectors, sizes, currencies and top companies, the ISIN in the Fund details sheet, tests. Checked live through the app's JVM HTTP code on 2026-11-30 (VWCE.DE, SWDA.MI, AGGH.MI, XEON.DE, ENEL.MI, SHEL.L).
-- [ ] 7. UI for step 6: the new cards, the "based on your stocks" line, the ISIN field and the lists needing attention, the "Update fund data" button and its result message, the empty hint, and `rememberIsin` when a holding is added through an ISIN search.
+- [x] 7. UI for step 6: the new cards, the "based on your stocks" line, the ISIN field and the lists needing attention, the "Update fund data" button and its result message, the empty hint, and `rememberIsin` when a holding is added through an ISIN search.
+  - Desktop tests in `InvestmentScreensTest` cover the numbers on the dashboard and the edit screen's Save; Robolectric tests in `AppUiTest` cover only the wiring. PNGs are written only with `./gradlew :shared:jvmTest -Pscreenshots=<folder>`.
 - [ ] 8. Check: every test suite, `assembleDebug`, iOS compile, the live flow through the app's own Kotlin HTTP code, emulator screenshots if an emulator exists
 - [ ] 9. Report to Luca. No push or PR until he asks.
 
