@@ -3,13 +3,20 @@ package app.tasca.domain
 import app.tasca.data.Fund
 import app.tasca.data.Holding
 import app.tasca.data.Quote
+import kotlinx.datetime.LocalDate
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
-/** What a fund holds: shares, bonds, cash or anything else. */
-enum class AssetClass(val label: String) { STOCKS("Stocks"), BONDS("Bonds"), CASH("Cash"), OTHER("Other") }
+/** What a fund holds: shares, bonds, cash and money market, commodities such as gold, or anything else. */
+enum class AssetClass(val label: String) {
+    STOCKS("Stocks"),
+    BONDS("Bonds"),
+    CASH("Cash and money market"),
+    COMMODITIES("Commodities"),
+    OTHER("Other"),
+}
 
-/** Morningstar's sectors, as Yahoo names them in a fund's weightings and a stock's profile. */
+/** Morningstar's sectors, as Yahoo and extraETF name them. */
 enum class Sector(val label: String) {
     TECHNOLOGY("Technology"),
     FINANCIAL_SERVICES("Financial services"),
@@ -24,148 +31,179 @@ enum class Sector(val label: String) {
     UTILITIES("Utilities");
 
     companion object {
-        /** Reads "real_estate", "realestate" and "real-estate" alike, the three spellings Yahoo uses. */
-        fun ofYahoo(key: String): Sector? = key.filter { it.isLetter() }.lowercase()
-            .let { k -> entries.firstOrNull { it.name.filter(Char::isLetter).lowercase() == k } }
-    }
-}
-
-/** MSCI's split of the world into five buckets. */
-enum class Region(val label: String) {
-    NORTH_AMERICA("North America"),
-    EUROPE("Europe"),
-    JAPAN("Japan"),
-    PACIFIC("Asia-Pacific developed"),
-    EMERGING("Emerging markets");
-
-    companion object {
-        private val byCountry = buildMap {
-            for (c in listOf("United States", "Canada")) put(c, NORTH_AMERICA)
-            for (c in listOf(
-                "Austria", "Belgium", "Denmark", "Finland", "France", "Germany", "Ireland", "Israel", "Italy", "Netherlands",
-                "Norway", "Portugal", "Spain", "Sweden", "Switzerland", "United Kingdom", "Luxembourg", "Jersey", "Guernsey", "Isle of Man",
-            )) put(c, EUROPE)
-            put("Japan", JAPAN)
-            for (c in listOf("Australia", "Hong Kong", "Singapore", "New Zealand")) put(c, PACIFIC)
+        /** Reads "real_estate", "realestate" and "real-estate" alike, and extraETF's "consumer_defense". */
+        fun of(key: String): Sector? = when (val k = key.filter { it.isLetter() }.lowercase()) {
+            "consumerdefense" -> CONSUMER_DEFENSIVE
+            else -> entries.firstOrNull { it.name.filter(Char::isLetter).lowercase() == k }
         }
-
-        /** The region of a company's home country as Yahoo writes it, "Italy" for example; any other country is emerging. */
-        fun ofCountry(country: String): Region? = if (country.isBlank()) null else byCountry[country.trim()] ?: EMERGING
     }
 }
 
-/** What one instrument is made of; every map holds fractions summing to 1, or is empty when unknown. */
-private data class Exposure(
-    val assets: Map<AssetClass, Double>,
-    val sectors: Map<Sector, Double>,
-    val regions: Map<Region, Double>,
-    val terPct: Double?,
-    val isFund: Boolean,
-) {
+/** A company's size by market value. */
+enum class CapSize(val label: String) {
+    LARGE("Large cap"),
+    MID("Mid cap"),
+    SMALL("Small cap");
+
     companion object {
-        /** An instrument nothing is known about yet, taken to be a fund so that it asks for its TER. */
-        val UNKNOWN = Exposure(emptyMap(), emptyMap(), emptyMap(), null, isFund = true)
+        /** 10 bn USD and over is large, 2 to 10 bn mid, under 2 bn small. */
+        fun ofUsd(marketCap: Double): CapSize = when {
+            marketCap >= 10e9 -> LARGE
+            marketCap >= 2e9 -> MID
+            else -> SMALL
+        }
     }
 }
 
-/**
- * A single stock is all stocks, in its own sector and its country's region, with no TER. A fund takes Yahoo's
- * asset mix and sectors, and no regions yet; the user's TER wins over Yahoo's.
- */
-private fun Fund.exposure(): Exposure =
-    if (yahoo.isStock) Exposure(
-        mapOf(AssetClass.STOCKS to 1.0), yahoo.sectors.normalized(), listOfNotNull(Region.ofCountry(yahoo.country)).associateWith { 1.0 },
-        terPct = null, isFund = false,
-    )
-    else Exposure(
-        yahoo.assets.normalized(), yahoo.sectors.normalized(), emptyMap(), typed.terPct ?: yahoo.yahooTerPct, isFund = true,
-    )
-
-private fun <K> Map<K, Double>.normalized(): Map<K, Double> {
-    val positive = mapValues { it.value.coerceAtLeast(0.0) }.filterValues { it > 0 }
-    val sum = positive.values.sum()
-    return positive.mapValues { it.value / sum }
-}
-
-/** One row of a breakdown; a null [key] is the Unknown, No data or Not set row. */
+/** One row of a breakdown; a null [key] is the Unknown, Other or No data row. */
 data class Slice<K>(val key: K?, val cents: Long, val pct: Double)
 
+/** A company the portfolio holds, directly or through its funds' largest positions; [pct] is of the stock part. */
+data class Company(val name: String, val isin: String?, val cents: Long, val pct: Double)
+
 /**
- * The portfolio split three ways, each list largest first with the null row last, and what it costs a year.
- * [missingTer] are the funds without a TER, largest first.
+ * The portfolio split many ways. Each slice list adds up to its total to the cent, largest first with the null row
+ * last. [assets] splits the whole value. Every other list splits only the stock part, [stockCents]: what the holdings
+ * hold in stocks, a holding whose asset mix is unknown counting in full. [leftOutCents] is the rest: bonds, cash and
+ * money market, commodities. [countries] and [currencies] are keyed by ISO code.
+ * [topCompanies] are the ten largest companies known, with [Company.pct] of [stockCents]; a lower bound, since only
+ * each fund's ten largest positions are known.
+ * [averageTerPct] and [yearlyCostCents] are over the whole value. [asOf] spans the dates of the fund portfolios the
+ * data describes.
+ * [missingTer], [missingIsin] and [missingCountries] list symbols, largest first: funds without a TER; funds without
+ * an ISIN, unless their data says they hold no stocks; and holdings with a stock part whose countries are unknown.
  * [hasFundData] is false while no held symbol has a fund row yet.
  */
 data class Breakdown(
+    val stockCents: Long,
+    val leftOutCents: Long,
     val assets: List<Slice<AssetClass>>,
-    val sectors: List<Slice<Sector>>,
     val regions: List<Slice<Region>>,
+    val countries: List<Slice<String>>,
+    val markets: List<Slice<Market>>,
+    val sectors: List<Slice<Sector>>,
+    val sizes: List<Slice<CapSize>>,
+    val currencies: List<Slice<String>>,
+    val topCompanies: List<Company>,
     val averageTerPct: Double?,
     val yearlyCostCents: Long,
+    val asOf: ClosedRange<LocalDate>?,
     val missingTer: List<String>,
+    val missingIsin: List<String>,
+    val missingCountries: List<String>,
     val hasFundData: Boolean,
 )
 
-/** Splits a portfolio by asset class, region and sector, and works out what its funds cost. */
+/** Splits a portfolio by what its holdings are made of, and works out what its funds cost. */
 object Allocation {
+    private const val TOP_COMPANIES = 10
+
     /**
      * Each holding weighs its value at its quote in the app currency, or its cost without one; holdings of the same
      * symbol add up. A symbol without a row in [funds] counts as a fund nothing is known about.
-     * Assets and regions split the whole value; sectors split the stock part. A holding whose asset mix is unknown
-     * counts in full towards the sectors, spread over its sectors when it has them and in No data when it has none.
-     * The TER average is over the funds that have one.
+     * The asset mix splits each holding's value; every other list splits its stock part only, so bond, money market
+     * and commodity funds stay out of them. A holding whose asset mix is unknown counts in full as stocks, in the
+     * No data rows where it has no data. Regions and markets come from the countries. The TER average is over the
+     * funds that have one.
      */
     fun of(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>): Breakdown {
-        val exposures = funds.associate { it.symbol to it.exposure() }
-        val bySymbol = holdings.groupingBy { it.symbol }.fold(0L) { sum, h -> sum + h.valueCents(quotes[h.symbol]) }
-            .entries.sortedByDescending { it.value }
-        val total = bySymbol.sumOf { it.value }
+        val fundBySymbol = funds.associateBy { it.symbol }
+        val held = holdings.groupBy { it.symbol }
+            .map { (symbol, hs) -> Held(symbol, hs.first().name, hs.sumOf { it.valueCents(quotes[symbol]) }) }
+            .sortedByDescending { it.cents }
+        val total = held.sumOf { it.cents }
         val assets = HashMap<AssetClass?, Double>()
         val sectors = HashMap<Sector?, Double>()
-        val regions = HashMap<Region?, Double>()
+        val sizes = HashMap<CapSize?, Double>()
+        val countries = HashMap<String?, Double>()
+        val currencies = HashMap<String?, Double>()
+        val companies = LinkedHashMap<String, Owned>()
+        var stocks = 0.0
         var terWeight = 0L
         var terSum = 0.0
+        val dates = mutableListOf<LocalDate>()
         val missingTer = mutableListOf<String>()
-        for ((symbol, cents) in bySymbol) {
+        val missingIsin = mutableListOf<String>()
+        val missingCountries = mutableListOf<String>()
+        for ((symbol, name, cents) in held) {
             if (cents <= 0) continue
-            val e = exposures[symbol] ?: Exposure.UNKNOWN
+            val e = fundBySymbol[symbol]?.exposure(name, quotes[symbol]?.currency) ?: Exposure.UNKNOWN
             val value = cents.toDouble()
             spread(assets, value, e.assets)
-            val stockPart = if (e.assets.isEmpty()) value else value * (e.assets[AssetClass.STOCKS] ?: 0.0)
+            val stockPart = value * e.stockShare
+            stocks += stockPart
             spread(sectors, stockPart, e.sectors)
-            spread(regions, value, e.regions)
-            if (e.isFund) {
-                if (e.terPct != null) { terWeight += cents; terSum += value * e.terPct } else missingTer += symbol
+            spread(sizes, stockPart, e.sizes)
+            spread(countries, stockPart, e.countries)
+            spread(currencies, stockPart, e.currencies)
+            for (t in e.top) {
+                val key = t.isin ?: if (e.isFund) "name:" + t.name.lowercase() else "symbol:$symbol"
+                companies.getOrPut(key) { Owned(t.name, t.isin) }.amount += value * t.weight
             }
+            if (stockPart > 0) e.asOf?.let { dates += it }
+            if (stockPart > 0 && e.countries.isEmpty()) missingCountries += symbol
+            if (!e.isFund) continue
+            if (e.terPct != null) { terWeight += cents; terSum += value * e.terPct } else missingTer += symbol
+            if (e.isin == null && stockPart > 0) missingIsin += symbol
         }
+        val stockCents = stocks.roundToLong()
+        val regions = countries.entries.groupingBy { it.key?.let(Region::of) }.fold(0.0) { sum, c -> sum + c.value }
+        val markets = regions.entries.groupingBy { it.key?.market }.fold(0.0) { sum, r -> sum + r.value }
         return Breakdown(
-            slices(assets, total),
-            slices(sectors, sectors.values.sum().roundToLong()),
-            slices(regions, total),
-            if (terWeight > 0) terSum / terWeight else null,
-            (terSum / 100).roundToLong(),
-            missingTer,
-            hasFundData = holdings.any { it.symbol in exposures },
+            stockCents = stockCents,
+            leftOutCents = total - stockCents,
+            assets = slices(assets, total),
+            regions = slices(regions, stockCents),
+            countries = slices(countries, stockCents),
+            markets = slices(markets, stockCents),
+            sectors = slices(sectors, stockCents),
+            sizes = slices(sizes, stockCents),
+            currencies = slices(currencies, stockCents),
+            topCompanies = companies.values.sortedByDescending { it.amount }.take(TOP_COMPANIES).map {
+                val c = it.amount.roundToLong()
+                Company(it.name, it.isin, c, c * 100.0 / stockCents)
+            },
+            averageTerPct = if (terWeight > 0) terSum / terWeight else null,
+            yearlyCostCents = (terSum / 100).roundToLong(),
+            asOf = if (dates.isEmpty()) null else dates.min()..dates.max(),
+            missingTer = missingTer,
+            missingIsin = missingIsin,
+            missingCountries = missingCountries,
+            hasFundData = holdings.any { it.symbol in fundBySymbol },
         )
     }
 
+    private data class Held(val symbol: String, val name: String, val cents: Long)
+
+    private class Owned(val name: String, val isin: String?) {
+        var amount = 0.0
+    }
+
+    /**
+     * Adds [value] split by [fractions] into [into]; the part they leave unclassified, all of it when they are empty,
+     * goes to the null key. Fractions summing to more than 1 are scaled down to 1.
+     */
     private fun <K> spread(into: HashMap<K?, Double>, value: Double, fractions: Map<K, Double>) {
         if (value <= 0) return
-        if (fractions.isEmpty()) into[null] = (into[null] ?: 0.0) + value
-        else for ((k, f) in fractions) into[k] = (into[k] ?: 0.0) + value * f
+        val sum = fractions.values.sum()
+        val scale = if (sum > 1) 1 / sum else 1.0
+        for ((k, f) in fractions) into[k] = (into[k] ?: 0.0) + value * f * scale
+        val rest = value * (1 - sum * scale)
+        if (rest > value * 1e-9) into[null] = (into[null] ?: 0.0) + rest
     }
 
     /** [amounts] scaled to [totalCents] by largest remainder, so the cents add up to it exactly. */
-    private fun <K : Enum<K>> slices(amounts: Map<K?, Double>, totalCents: Long): List<Slice<K>> {
+    private fun <K : Comparable<K>> slices(amounts: Map<K?, Double>, totalCents: Long): List<Slice<K>> {
         val sum = amounts.values.sum()
         if (totalCents <= 0 || sum <= 0) return emptyList()
         val exact = amounts.mapValues { it.value / sum * totalCents }
         val cents = exact.mapValues { floor(it.value).toLong() }.toMutableMap()
         val left = totalCents - cents.values.sum()
-        exact.entries.sortedWith(compareByDescending<Map.Entry<K?, Double>> { it.value - floor(it.value) }.thenBy { it.key?.ordinal })
+        exact.entries.sortedWith(compareByDescending<Map.Entry<K?, Double>> { it.value - floor(it.value) }.thenBy(nullsLast()) { it.key })
             .take(left.toInt())
             .forEach { cents[it.key] = cents.getValue(it.key) + 1 }
         return cents.filterValues { it > 0 }
             .map { (k, c) -> Slice(k, c, c * 100.0 / totalCents) }
-            .sortedWith(compareBy<Slice<K>> { it.key == null }.thenByDescending { it.cents }.thenBy { it.key?.ordinal })
+            .sortedWith(compareBy<Slice<K>> { it.key == null }.thenByDescending { it.cents }.thenBy(nullsLast()) { it.key })
     }
 }

@@ -193,19 +193,20 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val updatingFunds = MutableStateFlow(false)
 
-    /** Fetches the asset mix, sectors and TER of every held symbol from Yahoo, only when the user asks for it. */
+    /** Fetches what every held symbol is made of, only when the user asks for it. */
     fun refreshFunds() {
         if (updatingFunds.value) return
         updatingFunds.value = true
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { ledger.refreshFunds() } }
                 .onSuccess { r ->
+                    val down = r.unavailable.joinToString { it.label }.ifEmpty { null }?.let { " Couldn't reach $it." }.orEmpty()
                     when {
-                        r.updated > 0 -> say("Fund data updated for ${r.updated} of ${r.held}")
-                        r.held > 0 -> say("Couldn't reach Yahoo Finance." + r.lastFetchedAt?.let { " Kept the fund data from ${day(it)}." }.orEmpty())
+                        r.updated > 0 -> say("Fund data updated for ${r.updated} of ${r.held}.$down")
+                        r.held > 0 -> say("No new fund data.$down" + r.lastFetchedAt?.let { " Kept the fund data from ${day(it)}." }.orEmpty())
                     }
                 }
-                .onFailure { say("Couldn't reach Yahoo Finance.") }
+                .onFailure { say("Couldn't update the fund data.") }
             updatingFunds.value = false
         }
     }
@@ -220,11 +221,14 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     }
     fun deleteHolding(id: Long) = io { dao.deleteHolding(id) }
 
-    /** The TER and region split typed for [symbol], shared by every account holding it. */
+    /** The TER and ISIN typed for [symbol], shared by every account holding it. */
     fun saveFundDetails(symbol: String, typed: TypedDetails) = io {
         ledger.saveFundDetails(symbol, typed)
         say("Fund details saved")
     }
+
+    /** The ISIN picked when adding [symbol] through an ISIN search; it never replaces one the user set. */
+    fun rememberIsin(symbol: String, isin: String) = io { ledger.rememberIsin(symbol, isin) }
 
     /** Capital gains tax rate used to prefill sales; 26% is the usual Italian rate on ETFs and stocks. */
     var taxRatePct: Double = stored.taxRatePct

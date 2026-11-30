@@ -1,9 +1,10 @@
 package app.tasca.io
 
 import app.tasca.data.FundProfile
+import app.tasca.domain.Isin
 
 /** Yahoo Finance over the network: symbol search (by ISIN, ticker or name), last prices and fund make-up. */
-class YahooClient(private val http: (url: String, cookie: String?) -> HttpResponse = ::httpGet) {
+class YahooClient(private val http: Http = ::httpGet) {
     /** The cookie and crumb the fund endpoint asks for. */
     private class Session(val cookie: String, val crumb: String)
 
@@ -19,7 +20,7 @@ class YahooClient(private val http: (url: String, cookie: String?) -> HttpRespon
     fun search(query: String): List<SymbolHit> {
         val q = query.trim()
         val direct = Yahoo.parseSearch(get(SEARCH + Yahoo.enc(q)))
-        if (!ISIN.matches(q.uppercase()) || direct.isEmpty()) return direct
+        if (Isin.parse(q) == null || direct.isEmpty()) return direct
         val byName = runCatching { Yahoo.parseSearch(get(SEARCH + Yahoo.enc(direct.first().name))) }.getOrDefault(emptyList())
         return Yahoo.rank(direct + byName)
     }
@@ -32,12 +33,13 @@ class YahooClient(private val http: (url: String, cookie: String?) -> HttpRespon
 
     /**
      * The make-up of [symbol]; empty when Yahoo has no such quote. When Yahoo refuses the crumb, a new session is
-     * fetched once and the call retried; [SessionRefused] means there is no session to be had.
+     * fetched once and the call retried; [SessionRefused] means there is no session to be had, and
+     * [SourceUnavailable] that Yahoo did not answer.
      */
     fun fundProfile(symbol: String): FundProfile {
         val url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/${Yahoo.enc(symbol)}" +
-            "?modules=quoteType,topHoldings,fundProfile,assetProfile&crumb="
-        fun ask(s: Session) = Yahoo.parseFundProfile(http(url + Yahoo.enc(s.crumb), s.cookie).body)
+            "?modules=quoteType,topHoldings,fundProfile,assetProfile,summaryDetail&crumb="
+        fun ask(s: Session) = Yahoo.parseFundProfile(http.fetch(url + Yahoo.enc(s.crumb), s.cookie).body)
         val s = session ?: newSession()
         return try {
             ask(s)
@@ -61,15 +63,8 @@ class YahooClient(private val http: (url: String, cookie: String?) -> HttpRespon
 
     private companion object {
         const val SEARCH = "https://query2.finance.yahoo.com/v1/finance/search?quotesCount=10&newsCount=0&q="
-        val ISIN = Regex("^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
     }
 }
 
 /** Yahoo gave no session, or refused the crumb of a fresh one; no fund call works until it gives one. */
-internal class SessionRefused(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
-
-/** The body of a response, error bodies too, and the cookies it set as "name=value". */
-class HttpResponse(val body: String, val cookies: List<String>)
-
-/** A GET to [url] with a browser user agent, 10 second timeouts and [cookie] as its Cookie header. */
-internal expect fun httpGet(url: String, cookie: String?): HttpResponse
+internal class SessionRefused(message: String, cause: Throwable? = null) : SourceUnavailable(message, cause)

@@ -76,9 +76,16 @@ class ExcelTest {
     }
 
     private val funds = listOf(
-        FundSheetRow("SWDA.MI", TypedDetails(0.2)),
+        FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983")),
         FundSheetRow("VWCE.DE", TypedDetails(0.19)),
+        FundSheetRow("XDWD.DE", TypedDetails(isin = "IE00BJ0KDQ92")),
     )
+
+    @Test fun theFundDetailsSheetHasALiteralHeader() {
+        val sheet = LedgerSheets.write(rows, "EUR", Config(funds = funds)).single { it.name == "Fund details" }
+        assertEquals(listOf("Symbol", "ISIN", "TER %"), sheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2)), sheet.rows[2])
+    }
 
     @Test fun backupKeepsFundDetails() {
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = funds)))))
@@ -110,7 +117,22 @@ class ExcelTest {
         val book = LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + old
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(book)))
         assertEquals(emptyList(), parsed.problems)
-        assertEquals(funds, parsed.config.funds)
+        assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2)), FundSheetRow("VWCE.DE", TypedDetails(0.19))), parsed.config.funds)
+    }
+
+    @Test fun anIsinIsReadInCapitalsAndAWrongOneIsReported() {
+        val sheet = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "ISIN", "TER %").map { Cell.Text(it) },
+                listOf(Cell.Text("SWDA.MI"), Cell.Text(" ie00b4l5y983"), Cell.Empty),
+                listOf(Cell.Text("VWCE.DE"), Cell.Text("IE00BK5BQT81"), Cell.Num(0.19)),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + sheet)))
+        assertEquals(listOf("Fund details row 4: unreadable"), parsed.problems)
+        assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(isin = "IE00B4L5Y983"))), parsed.config.funds)
     }
 
     @Test fun aNegativeTerIsReported() {

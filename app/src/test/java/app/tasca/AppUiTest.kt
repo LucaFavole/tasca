@@ -300,12 +300,12 @@ private fun seedInvestments(app: Application) = runBlocking {
     val now = System.currentTimeMillis()
     ledger.dao.upsertFund(Fund(
         "TASCA-WORLD.TEST",
-        FundProfile(type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0), sectors = mapOf(Sector.TECHNOLOGY to 1.0), yahooTerPct = 0.2),
-        fetchedAt = now,
+        FundProfile(type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0), sectors = mapOf(Sector.TECHNOLOGY to 1.0), yahooTerPct = 0.2, fetchedAt = now),
     ))
-    ledger.dao.upsertFund(Fund("TASCA-BOND.TEST", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0)), fetchedAt = now))
+    ledger.dao.upsertFund(Fund("TASCA-BOND.TEST", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0), fetchedAt = now)))
 }
 
+@OptIn(ExperimentalTestApi::class)
 private fun ComposeTestRule.openInvestments() {
     waitUntilAtLeastOneExists(hasText("Accounts"), 30_000)
     onNodeWithText("Accounts").performClick()

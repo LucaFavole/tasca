@@ -8,9 +8,14 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
 import app.tasca.domain.AssetClass
+import app.tasca.domain.CapSize
 import app.tasca.domain.Frequency
+import app.tasca.domain.Isin
 import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 
@@ -150,16 +155,27 @@ data class Quote(
 }
 
 /**
- * What one instrument is made of, shared by every account holding it. [yahoo] comes with the price refresh every
- * 30 days; [typed] is what the user typed, and no refresh touches it.
+ * What one instrument is made of, shared by every account holding it. Each source has its own part, so a refresh of
+ * one source never touches the other's: [yahoo] and [extraEtf] come with "Update fund data"; [typed] is what the user
+ * typed or picked, and no refresh touches it. [matchedIsin] is the ISIN found by name or ticker during an update.
  */
 @Entity(tableName = "fund")
 data class Fund(
     @PrimaryKey val symbol: String,
     @Embedded val yahoo: FundProfile = FundProfile(),
+    @Embedded(prefix = "etf_") val extraEtf: LookThrough = LookThrough(),
     @Embedded val typed: TypedDetails = TypedDetails(),
-    val fetchedAt: Long = 0,
-)
+    val matchedIsin: String? = null,
+) {
+    /** The ISIN the user set, else the one an update matched. */
+    val isin: String? get() = typed.isin ?: matchedIsin
+
+    /** This fund with [typed]; extraETF's data goes when the ISIN changes, since it described another fund. */
+    fun withTyped(typed: TypedDetails): Fund {
+        val changed = copy(typed = typed)
+        return if (changed.isin == isin) changed else changed.copy(extraEtf = LookThrough())
+    }
+}
 
 /** What Yahoo says about an instrument; everything is empty when Yahoo has no data. */
 data class FundProfile(
@@ -172,22 +188,58 @@ data class FundProfile(
     /** A single stock's home country, such as "Italy". */
     val country: String = "",
     val yahooTerPct: Double? = null,
+    /** A single stock's market value in [marketCapCurrency]; an update converts it into USD. */
+    val marketCap: Double? = null,
+    val marketCapCurrency: String = "",
+    val fetchedAt: Long = 0,
 ) {
     val isStock: Boolean get() = type == "EQUITY"
 
     /** Yahoo said nothing about it: no type, no asset mix and no sectors. */
     val isEmpty: Boolean get() = type.isEmpty() && assets.isEmpty() && sectors.isEmpty()
+
+    /** The market cap in USD, which company sizes are measured in; null when unknown or not converted. */
+    val marketCapUsd: Double? get() = marketCap?.takeIf { marketCapCurrency == "USD" }
 }
 
-/** What the user typed from a fund's factsheet: its TER, for a fund Yahoo has none for. */
-data class TypedDetails(val terPct: Double? = null) {
-    /** No TER, or one that isn't negative. */
-    val isValid: Boolean get() = terPct == null || terPct >= 0
+/**
+ * What extraETF says a fund holds, by its ISIN; everything is empty when extraETF has no data. Every fraction is of
+ * the whole fund, except [sectors] and [sizes], which are of its stock part. A list that leaves part of the fund
+ * unclassified sums to less than 1.
+ */
+data class LookThrough(
+    /** extraETF's name for the fund, to show which fund the ISIN found. */
+    val name: String = "",
+    val assets: Map<AssetClass, Double> = emptyMap(),
+    /** By ISO 3166 alpha-2 code; stocks and bonds together. */
+    val countries: Map<String, Double> = emptyMap(),
+    val sectors: Map<Sector, Double> = emptyMap(),
+    val sizes: Map<CapSize, Double> = emptyMap(),
+    /** By ISO 4217 code. */
+    val currencies: Map<String, Double> = emptyMap(),
+    /** The fund's largest stock positions, ten at most. */
+    val top: List<TopHolding> = emptyList(),
+    val terPct: Double? = null,
+    /** The date of the portfolio the data describes. */
+    val asOf: LocalDate? = null,
+    val fetchedAt: Long = 0,
+) {
+    /** extraETF said nothing useful: no asset mix, no countries and no sectors. */
+    val isEmpty: Boolean get() = assets.isEmpty() && countries.isEmpty() && sectors.isEmpty()
+}
 
-    val isEmpty: Boolean get() = terPct == null
+/** One position of a fund, [weight] being the fraction of the fund it is. */
+data class TopHolding(val name: String, val isin: String?, val weight: Double)
+
+/** What the user typed or picked for an instrument: the TER from its factsheet and its ISIN. */
+data class TypedDetails(val terPct: Double? = null, val isin: String? = null) {
+    /** No TER, or one that isn't negative; no ISIN, or a valid one in capitals. */
+    val isValid: Boolean get() = (terPct == null || terPct >= 0) && (isin == null || Isin.isValid(isin))
+
+    val isEmpty: Boolean get() = terPct == null && isin == null
 
     /** These details, with each one left blank here taken from [other]. */
-    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct)
+    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, isin ?: other.isin)
 }
 
 data class AccountBalance(
@@ -240,15 +292,35 @@ class Converters {
     @TypeConverter fun stringToAssets(s: String): Map<AssetClass, Double> = decode(s)
     @TypeConverter fun sectorsToString(m: Map<Sector, Double>): String = encode(m)
     @TypeConverter fun stringToSectors(s: String): Map<Sector, Double> = decode(s)
+    @TypeConverter fun sizesToString(m: Map<CapSize, Double>): String = encode(m)
+    @TypeConverter fun stringToSizes(s: String): Map<CapSize, Double> = decode(s)
+    @TypeConverter fun codesToString(m: Map<String, Double>): String = m.entries.joinToString(";") { "${it.key}=${it.value}" }
+    @TypeConverter fun stringToCodes(s: String): Map<String, Double> = pairs(s).toMap()
+
+    /** A JSON array of [name, isin, weight] arrays; unreadable entries are dropped on reading. */
+    @TypeConverter fun topToString(top: List<TopHolding>): String =
+        JsonArray(top.map { JsonArray(listOf(JsonPrimitive(it.name), JsonPrimitive(it.isin), JsonPrimitive(it.weight))) }).toString()
+
+    @TypeConverter fun stringToTop(s: String): List<TopHolding> {
+        val rows = runCatching { Json.parseToJsonElement(s) as? JsonArray }.getOrNull().orEmpty()
+        return rows.mapNotNull { row ->
+            val cells = (row as? JsonArray)?.map { it as? JsonPrimitive } ?: return@mapNotNull null
+            val name = cells.getOrNull(0)?.takeIf { it.isString }?.content
+            val weight = cells.getOrNull(2)?.content?.toDoubleOrNull()
+            if (name == null || weight == null) null else TopHolding(name, cells.getOrNull(1)?.takeIf { it.isString }?.content, weight)
+        }
+    }
 
     /** "STOCKS=0.995;CASH=0.005"; a name that is no longer an entry is dropped on reading. */
     private fun encode(m: Map<out Enum<*>, Double>) = m.entries.joinToString(";") { "${it.key.name}=${it.value}" }
 
-    private inline fun <reified E : Enum<E>> decode(s: String): Map<E, Double> = s.split(';').mapNotNull { part ->
-        val key = enumValues<E>().firstOrNull { it.name == part.substringBefore('=') }
+    private inline fun <reified E : Enum<E>> decode(s: String): Map<E, Double> =
+        pairs(s).mapNotNull { (name, value) -> enumValues<E>().firstOrNull { it.name == name }?.let { it to value } }.toMap()
+
+    private fun pairs(s: String): List<Pair<String, Double>> = s.split(';').mapNotNull { part ->
         val value = part.substringAfter('=', "").toDoubleOrNull()
-        if (key == null || value == null) null else key to value
-    }.toMap()
+        if (value == null) null else part.substringBefore('=') to value
+    }
 }
 
 /** Market value against cost for a set of holdings; holdings without a price yet count at cost. */
