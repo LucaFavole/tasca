@@ -7,6 +7,7 @@ import androidx.sqlite.execSQL
 import app.tasca.data.AppDb
 import app.tasca.data.Fund
 import app.tasca.data.Ledger
+import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
 import app.tasca.domain.Region
 import app.tasca.io.LedgerSheets
@@ -91,8 +92,8 @@ class UpgradeTest {
             assertEquals(3, exported.rows.size)
             assertEquals(listOf(90_000L), exported.config.budgets.map { it.monthlyCents })
             assertEquals(emptyList(), ledger.dao.funds())
-            ledger.saveFundDetails("SPYY.DE", 0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0))
-            assertEquals(listOf(Fund("SPYY.DE", terPct = 0.4, regions = mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0))), ledger.dao.funds())
+            ledger.saveFundDetails("SPYY.DE", TypedDetails(0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0)))
+            assertEquals(listOf(Fund("SPYY.DE", typed = TypedDetails(0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0)))), ledger.dao.funds())
         } finally {
             ledger.close()
         }

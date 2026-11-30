@@ -14,7 +14,6 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.execSQL
-import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
 import app.tasca.io.AccountSheetRow
@@ -179,25 +178,16 @@ class Ledger(private val db: AppDb) {
         dao.upsertQuotes(quotes)
         val fresh = dao.funds().filter { now - it.fetchedAt < FUND_DATA_DAYS * 86_400_000L }.map { it.symbol }.toSet()
         for (symbol in symbols - fresh) {
-            val fetched = runCatching { Yahoo.fundProfile(symbol) }
-            if (fetched.isFailure) continue
-            val profile = fetched.getOrNull()
-            transaction {
-                val old = dao.fund(symbol) ?: Fund(symbol)
-                dao.upsertFund(old.copy(
-                    type = profile?.type.orEmpty(), assets = profile?.assets.orEmpty(), sectors = profile?.sectors.orEmpty(),
-                    country = profile?.country.orEmpty(), yahooTerPct = profile?.terPct, fetchedAt = now,
-                ))
-            }
+            val profile = runCatching { Yahoo.fundProfile(symbol) }.getOrNull() ?: continue
+            transaction { dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(yahoo = profile, fetchedAt = now)) }
         }
         return failed
     }
 
     /** Saves what the user typed for [symbol], for every account holding it; Yahoo's data stays as it is. */
-    suspend fun saveFundDetails(symbol: String, terPct: Double?, regions: Map<Region, Double>) = transaction {
-        require(terPct == null || terPct >= 0) { "The TER can't be negative" }
-        require(Region.isValidSplit(regions)) { "The regions must add up to 100%" }
-        dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(terPct = terPct, regions = regions))
+    suspend fun saveFundDetails(symbol: String, typed: TypedDetails) = transaction {
+        require(typed.isValid) { "The TER can't be negative and the regions must add up to 100%" }
+        dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(typed = typed))
     }
 
     /**
@@ -340,7 +330,7 @@ class Ledger(private val db: AppDb) {
         }
         for (f in config.funds) {
             val old = dao.fund(f.symbol) ?: Fund(f.symbol)
-            val merged = old.copy(terPct = old.terPct ?: f.terPct, regions = old.regions.ifEmpty { f.regions })
+            val merged = old.copy(typed = old.typed.orElse(f.typed))
             if (merged != old) dao.upsertFund(merged)
         }
         val budgeted = dao.budgets().map { it.categoryId }.toMutableSet()
@@ -378,7 +368,7 @@ class Ledger(private val db: AppDb) {
                     .map { CategorySheetRow(it.name, it.kind, it.color, it.icon) },
                 budgets = dao.budgets().map { BudgetSheetRow(categoryById.getValue(it.categoryId).name, it.monthlyCents) },
                 settings = settings,
-                funds = dao.funds().filter { it.terPct != null || it.regions.isNotEmpty() }.map { FundSheetRow(it.symbol, it.terPct, it.regions) },
+                funds = dao.funds().filterNot { it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
             ),
         )
     }

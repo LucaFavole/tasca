@@ -74,11 +74,13 @@ data class Exposure(
  * asset mix and sectors and the regions the user typed; the user's TER wins over Yahoo's.
  */
 fun Fund.exposure(): Exposure =
-    if (type == "EQUITY") Exposure(
-        mapOf(AssetClass.STOCKS to 1.0), sectors.normalized(), listOfNotNull(Region.ofCountry(country)).associateWith { 1.0 },
+    if (yahoo.isStock) Exposure(
+        mapOf(AssetClass.STOCKS to 1.0), yahoo.sectors.normalized(), listOfNotNull(Region.ofCountry(yahoo.country)).associateWith { 1.0 },
         terPct = null, isFund = false,
     )
-    else Exposure(assets.normalized(), sectors.normalized(), regions.normalized(), terPct ?: yahooTerPct, isFund = true)
+    else Exposure(
+        yahoo.assets.normalized(), yahoo.sectors.normalized(), typed.regions.normalized(), typed.terPct ?: yahoo.yahooTerPct, isFund = true,
+    )
 
 private fun <K> Map<K, Double>.normalized(): Map<K, Double> {
     val positive = mapValues { it.value.coerceAtLeast(0.0) }.filterValues { it > 0 }

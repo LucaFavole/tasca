@@ -1,8 +1,10 @@
 package app.tasca
 
 import app.tasca.data.Fund
+import app.tasca.data.FundProfile
 import app.tasca.data.Holding
 import app.tasca.data.Quote
+import app.tasca.data.TypedDetails
 import app.tasca.domain.Allocation
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Breakdown
@@ -19,12 +21,18 @@ import kotlin.test.assertTrue
 class AllocationTest {
     private val funds = listOf(
         Fund(
-            "WORLD", type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0),
-            sectors = mapOf(Sector.TECHNOLOGY to 0.3, Sector.FINANCIAL_SERVICES to 0.2, Sector.HEALTHCARE to 0.5),
-            yahooTerPct = 0.2, regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0),
+            "WORLD",
+            FundProfile(
+                type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0),
+                sectors = mapOf(Sector.TECHNOLOGY to 0.3, Sector.FINANCIAL_SERVICES to 0.2, Sector.HEALTHCARE to 0.5), yahooTerPct = 0.2,
+            ),
+            TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)),
         ),
-        Fund("BOND", type = "ETF", assets = mapOf(AssetClass.BONDS to 0.99, AssetClass.CASH to 0.01), yahooTerPct = 0.1, terPct = 0.07),
-        Fund("ENEL", type = "EQUITY", sectors = mapOf(Sector.UTILITIES to 1.0), country = "Italy"),
+        Fund(
+            "BOND", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 0.99, AssetClass.CASH to 0.01), yahooTerPct = 0.1),
+            TypedDetails(terPct = 0.07),
+        ),
+        Fund("ENEL", FundProfile(type = "EQUITY", sectors = mapOf(Sector.UTILITIES to 1.0), country = "Italy")),
     )
 
     /** Built as the Investments page builds it: each holding at its price in the app currency, or at cost without one. */
@@ -75,8 +83,10 @@ class AllocationTest {
     }
 
     @Test fun slicesAddUpToTheTotalToTheCent() {
-        val thirds = Fund("T", type = "ETF", assets = mapOf(AssetClass.STOCKS to 0.5, AssetClass.BONDS to 0.5),
-            regions = mapOf(Region.NORTH_AMERICA to 33.3, Region.EUROPE to 33.3, Region.JAPAN to 33.3))
+        val thirds = Fund(
+            "T", FundProfile(type = "ETF", assets = mapOf(AssetClass.STOCKS to 0.5, AssetClass.BONDS to 0.5)),
+            TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 33.3, Region.EUROPE to 33.3, Region.JAPAN to 33.3)),
+        )
         val b = Allocation.of(listOf("T" to 1_001L), mapOf("T" to thirds.exposure()))
         assertEquals(listOf(501L, 500L), b.assets.map { it.cents })
         assertEquals(listOf(Region.NORTH_AMERICA to 334L, Region.EUROPE to 334L, Region.JAPAN to 333L), b.regions.map { it.key to it.cents })
@@ -88,14 +98,14 @@ class AllocationTest {
     }
 
     @Test fun aStockTakesItsRegionFromItsCountry() {
-        fun regionOf(country: String) = Fund("X", type = "EQUITY", country = country).exposure().regions
+        fun regionOf(country: String) = Fund("X", FundProfile(type = "EQUITY", country = country)).exposure().regions
         assertEquals(mapOf(Region.EUROPE to 1.0), regionOf("Italy"))
         assertEquals(mapOf(Region.NORTH_AMERICA to 1.0), regionOf("United States"))
         assertEquals(mapOf(Region.JAPAN to 1.0), regionOf("Japan"))
         assertEquals(mapOf(Region.PACIFIC to 1.0), regionOf("Australia"))
         assertEquals(mapOf(Region.EMERGING to 1.0), regionOf("Brazil"))
         assertEquals(emptyMap(), regionOf(""))
-        val stock = Fund("X", type = "EQUITY", country = "Italy", yahooTerPct = 0.5, terPct = 0.5).exposure()
+        val stock = Fund("X", FundProfile(type = "EQUITY", country = "Italy", yahooTerPct = 0.5), TypedDetails(0.5)).exposure()
         assertFalse(stock.isFund)
         assertNull(stock.terPct)
         assertEquals(mapOf(AssetClass.STOCKS to 1.0), stock.assets)

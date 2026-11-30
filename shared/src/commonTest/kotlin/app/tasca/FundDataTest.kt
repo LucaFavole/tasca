@@ -1,11 +1,12 @@
 package app.tasca
 
 import app.tasca.data.Fund
+import app.tasca.data.FundProfile
 import app.tasca.data.Holding
+import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Region
 import app.tasca.domain.Sector
-import app.tasca.io.FundProfile
 import app.tasca.io.HttpResponse
 import app.tasca.io.Yahoo
 import app.tasca.io.httpGet
@@ -56,15 +57,15 @@ class FundDataTest {
                     Sector.ENERGY to 0.0461, Sector.HEALTHCARE to 0.1019,
                 ),
                 country = "",
-                terPct = 0.2,
+                yahooTerPct = 0.2,
             ),
             Yahoo.parseFundProfile(SWDA_JSON),
         )
     }
 
     @Test fun anEtfWithoutTerCountsPreferredSharesAsOther() {
-        val vwce = Yahoo.parseFundProfile(VWCE_JSON)!!
-        assertNull(vwce.terPct)
+        val vwce = Yahoo.parseFundProfile(VWCE_JSON)
+        assertNull(vwce.yahooTerPct)
         assertEquals(mapOf(AssetClass.STOCKS to 0.9995, AssetClass.OTHER to 2.9999999E-4 + 2.0E-4), vwce.assets)
         assertEquals(11, vwce.sectors.size)
         assertEquals(0.3149, vwce.sectors[Sector.TECHNOLOGY])
@@ -85,7 +86,7 @@ class FundDataTest {
     }
 
     @Test fun anUnknownSymbolHasNoProfileAndOtherErrorsFail() {
-        assertNull(Yahoo.parseFundProfile(UNKNOWN_JSON))
+        assertEquals(FundProfile(), Yahoo.parseFundProfile(UNKNOWN_JSON))
         assertEquals("Invalid Crumb", assertFailsWith<IllegalStateException> { Yahoo.parseFundProfile(INVALID_CRUMB_JSON) }.message)
     }
 
@@ -100,8 +101,8 @@ class FundDataTest {
                 else -> HttpResponse(ENEL_JSON)
             }
         }
-        assertEquals(0.2, Yahoo.fundProfile("SWDA.MI")!!.terPct)
-        assertEquals("Italy", Yahoo.fundProfile("ENEL.MI")!!.country)
+        assertEquals(0.2, Yahoo.fundProfile("SWDA.MI").yahooTerPct)
+        assertEquals("Italy", Yahoo.fundProfile("ENEL.MI").country)
         val summary = "https://query2.finance.yahoo.com/v10/finance/quoteSummary"
         val modules = "?modules=quoteType,topHoldings,fundProfile,assetProfile&crumb="
         assertEquals(
@@ -159,19 +160,19 @@ class FundDataTest {
     @Test fun aRefreshFetchesStaleFundDataAndKeepsWhatTheUserTyped() = runTest {
         hold("SWDA.MI", "SWDA.MI", "VWCE.DE", "ENEL.MI", "NOPE.MI")
         val typed = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)
-        dao.upsertFund(Fund("SWDA.MI", type = "ETF", yahooTerPct = 0.5, terPct = 0.12, regions = typed, fetchedAt = now - 31 * DAY))
-        val recent = Fund("VWCE.DE", type = "ETF", fetchedAt = now - 10 * DAY)
+        dao.upsertFund(Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.5), TypedDetails(0.12, typed), now - 31 * DAY))
+        val recent = Fund("VWCE.DE", FundProfile(type = "ETF"), fetchedAt = now - 10 * DAY)
         dao.upsertFund(recent)
         fakeYahoo { url, _ -> market(url) }
 
         assertEquals(listOf("NOPE.MI"), ledger.refreshQuotes("EUR", now))
 
-        val swda = Yahoo.parseFundProfile(SWDA_JSON)!!
+        val swda = Yahoo.parseFundProfile(SWDA_JSON)
         assertEquals(
             listOf(
-                Fund("ENEL.MI", "EQUITY", emptyMap(), mapOf(Sector.UTILITIES to 1.0), "Italy", null, null, emptyMap(), now),
+                Fund("ENEL.MI", FundProfile("EQUITY", emptyMap(), mapOf(Sector.UTILITIES to 1.0), "Italy", null), fetchedAt = now),
                 Fund("NOPE.MI", fetchedAt = now),
-                Fund("SWDA.MI", "ETF", swda.assets, swda.sectors, "", 0.2, 0.12, typed, now),
+                Fund("SWDA.MI", swda, TypedDetails(0.12, typed), now),
                 recent,
             ),
             dao.funds(),
@@ -191,18 +192,18 @@ class FundDataTest {
     }
 
     @Test fun theUsersDetailsAreSavedForTheSymbolAndChecked() = runTest {
-        dao.upsertFund(Fund("SWDA.MI", type = "ETF", yahooTerPct = 0.2, fetchedAt = now))
+        dao.upsertFund(Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), fetchedAt = now))
         val split = mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.2)
-        ledger.saveFundDetails("SWDA.MI", 0.12, split)
-        ledger.saveFundDetails("VWCE.DE", 0.19, emptyMap())
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.12, split))
+        ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19))
         assertEquals(
             listOf(
-                Fund("SWDA.MI", type = "ETF", yahooTerPct = 0.2, terPct = 0.12, regions = split, fetchedAt = now),
-                Fund("VWCE.DE", terPct = 0.19),
+                Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), TypedDetails(0.12, split), now),
+                Fund("VWCE.DE", typed = TypedDetails(0.19)),
             ),
             dao.funds(),
         )
-        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", null, mapOf(Region.EUROPE to 90.0)) }
-        assertEquals(0.12, dao.fund("SWDA.MI")!!.terPct)
+        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(null, mapOf(Region.EUROPE to 90.0))) }
+        assertEquals(0.12, dao.fund("SWDA.MI")!!.typed.terPct)
     }
 }

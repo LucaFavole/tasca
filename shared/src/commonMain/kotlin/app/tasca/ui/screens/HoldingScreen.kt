@@ -47,11 +47,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import app.tasca.data.Fund
 import app.tasca.data.Holding
+import app.tasca.data.TypedDetails
 import app.tasca.domain.Money
 import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
-import app.tasca.domain.exposure
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
@@ -137,9 +137,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                if (existing != null) FundDetails(funds.firstOrNull { it.symbol == existing.symbol }) { ter, regions ->
-                    vm.saveFundDetails(existing.symbol, ter, regions)
-                }
+                if (existing != null) FundDetails(funds.firstOrNull { it.symbol == existing.symbol }) { vm.saveFundDetails(existing.symbol, it) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             }
             Button(
@@ -188,22 +186,22 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
 
 /** What Yahoo says about a single stock, or the TER and region split the user types for a fund. */
 @Composable
-internal fun FundDetails(fund: Fund?, onSave: (terPct: Double?, regions: Map<Region, Double>) -> Unit) {
-    if (fund != null && !fund.exposure().isFund) {
+internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
+    if (fund != null && fund.yahoo.isStock) {
         Label("About this stock")
         Text(
-            listOfNotNull(fund.country.ifBlank { null }, Region.ofCountry(fund.country)?.label, fund.sectors.keys.firstOrNull()?.label)
+            listOfNotNull(fund.yahoo.country.ifBlank { null }, Region.ofCountry(fund.yahoo.country)?.label, fund.yahoo.sectors.keys.firstOrNull()?.label)
                 .joinToString(" · ").ifEmpty { "Yahoo Finance has no details for this stock" },
         )
         return
     }
     val loaded = fund != null
-    var ter by remember(loaded) { mutableStateOf(fund?.terPct?.let { plainDecimal(it, 4) }.orEmpty()) }
+    var ter by remember(loaded) { mutableStateOf(fund?.typed?.terPct?.let { plainDecimal(it, 4) }.orEmpty()) }
     val typed = remember(loaded) {
-        mutableStateListOf(*Region.entries.map { r -> fund?.regions?.get(r)?.let { plainDecimal(it, 2) }.orEmpty() }.toTypedArray())
+        mutableStateListOf(*Region.entries.map { r -> fund?.typed?.regions?.get(r)?.let { plainDecimal(it, 2) }.orEmpty() }.toTypedArray())
     }
     val terPct = number(ter)
-    val terOk = ter.isBlank() || (terPct != null && terPct >= 0)
+    val terOk = ter.isBlank() || (terPct != null && TypedDetails(terPct).isValid)
     val entered = Region.entries.zip(typed).filter { it.second.isNotBlank() }.map { (r, text) -> r to number(text) }
     val split = entered.mapNotNull { (r, v) -> v?.let { r to it } }.toMap()
     val splitOk = entered.size == split.size && Region.isValidSplit(split)
@@ -216,7 +214,7 @@ internal fun FundDetails(fund: Fund?, onSave: (terPct: Double?, regions: Map<Reg
     OutlinedTextField(
         ter, { ter = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("TER") }, singleLine = true,
         suffix = { Text("%") }, isError = !terOk,
-        supportingText = { Text(fund?.yahooTerPct?.let { "From Yahoo: ${formatTwoDecimals(it)}%" } ?: "Yahoo has no TER for this fund") },
+        supportingText = { Text(fund?.yahoo?.yahooTerPct?.let { "From Yahoo: ${formatTwoDecimals(it)}%" } ?: "Yahoo has no TER for this fund") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
     Region.entries.forEachIndexed { i, r ->
@@ -239,7 +237,7 @@ internal fun FundDetails(fund: Fund?, onSave: (terPct: Double?, regions: Map<Reg
         )
     }
     FilledTonalButton(
-        onClick = { onSave(terPct.takeIf { ter.isNotBlank() }, split) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+        onClick = { onSave(TypedDetails(terPct.takeIf { ter.isNotBlank() }, split)) }, Modifier.fillMaxWidth().padding(top = 8.dp),
         enabled = terOk && splitOk,
     ) { Text("Save fund details") }
 }

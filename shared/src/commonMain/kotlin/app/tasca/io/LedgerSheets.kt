@@ -1,6 +1,7 @@
 package app.tasca.io
 
 import app.tasca.data.CategoryKind
+import app.tasca.data.TypedDetails
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
 import app.tasca.domain.Money
@@ -49,8 +50,8 @@ data class RecurringSheetRow(
 
 data class CategorySheetRow(val name: String, val kind: CategoryKind, val color: Int, val icon: String)
 
-/** What the user typed for an instrument: its TER and its split by region, in percents. */
-data class FundSheetRow(val symbol: String, val terPct: Double?, val regions: Map<Region, Double>)
+/** What the user typed for an instrument. */
+data class FundSheetRow(val symbol: String, val typed: TypedDetails)
 
 /** A monthly limit on an expense category. */
 data class BudgetSheetRow(val category: String, val monthlyCents: Long)
@@ -170,7 +171,7 @@ object LedgerSheets {
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
             table("Fund details", FUNDS_HEADER, config.funds.map { f ->
-                listOf(text(f.symbol), f.terPct.cell()) + Region.entries.map { f.regions[it].cell() }
+                listOf(text(f.symbol), f.typed.terPct.cell()) + Region.entries.map { f.typed.regions[it].cell() }
             }),
         )
     }
@@ -288,11 +289,11 @@ object LedgerSheets {
         }.toMap()
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
-            val ter = r.getOrNull(1)?.num()
             val regions = Region.entries.withIndex().mapNotNull { (c, region) -> r.getOrNull(c + 2)?.num()?.let { region to it } }.toMap()
-            val valid = symbol.isNotEmpty() && (ter == null || ter >= 0) && Region.isValidSplit(regions)
+            val typed = TypedDetails(r.getOrNull(1)?.num(), regions)
+            val valid = symbol.isNotEmpty() && typed.isValid
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
-            FundSheetRow(symbol, ter, regions).takeIf { valid }
+            FundSheetRow(symbol, typed).takeIf { valid }
         }
         return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds))
     }
