@@ -7,6 +7,7 @@ import app.tasca.data.AccountBalance
 import app.tasca.data.Budget
 import app.tasca.data.Category
 import app.tasca.data.Closing
+import app.tasca.data.FundRefresh
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.data.Recurring
@@ -199,13 +200,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         updatingFunds.value = true
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { ledger.refreshFunds() } }
-                .onSuccess { r ->
-                    val down = r.unavailable.joinToString { it.label }.ifEmpty { null }?.let { " Couldn't reach $it." }.orEmpty()
-                    when {
-                        r.updated > 0 -> say("Fund data updated for ${r.updated} of ${r.held}.$down")
-                        r.held > 0 -> say("No new fund data.$down" + r.lastFetchedAt?.let { " Kept the fund data from ${day(it)}." }.orEmpty())
-                    }
-                }
+                .onSuccess { r -> say(fundRefreshMessage(r, ::day)) }
                 .onFailure { say("Couldn't update the fund data.") }
             updatingFunds.value = false
         }
@@ -392,6 +387,27 @@ fun defaultAccount(chosen: DefaultAccounts, accounts: List<AccountBalance>, kind
     val picked = chosen.of(kind)?.takeIf { id -> active.any { it.id == id } }
     val expense = named("Main") ?: active.firstOrNull()?.id
     return picked ?: if (kind == TxnKind.INCOME) named("Risparmi") ?: expense else expense
+}
+
+/** What a fund data update did, in a few short sentences; [day] writes a fetch time as a date. */
+internal fun fundRefreshMessage(r: FundRefresh, day: (Long) -> String): String {
+    if (r.held == 0) return "No investments to update."
+    return buildList {
+        add(
+            when {
+                r.updated == r.held -> "Fund data updated."
+                r.updated > 0 -> "Fund data updated for ${r.updated} of ${r.held}."
+                else -> "No new fund data."
+            },
+        )
+        if (r.unavailable.isNotEmpty()) {
+            add(r.unavailable.joinToString(" and ") { it.label } + " didn't answer." + r.lastFetchedAt?.let { " Kept the data from ${day(it)}." }.orEmpty())
+        }
+        val n = r.needIsin.size
+        if (n == 1) add("1 fund needs an ISIN: tap it under Needs attention.")
+        if (n > 1) add("$n funds need an ISIN: tap them under Needs attention.")
+        if (r.unknownIsin.isNotEmpty()) add("extraETF has no data for the ISIN of ${r.unknownIsin.joinToString()}.")
+    }.joinToString(" ")
 }
 
 /** A snackbar line; [action] runs when its [actionLabel] is tapped. */
