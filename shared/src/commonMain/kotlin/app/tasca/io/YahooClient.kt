@@ -39,7 +39,7 @@ class YahooClient(private val http: Http = ::httpGet) {
     fun fundProfile(symbol: String): FundProfile {
         val url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/${Yahoo.enc(symbol)}" +
             "?modules=quoteType,topHoldings,fundProfile,assetProfile,summaryDetail&crumb="
-        fun ask(s: Session) = Yahoo.parseFundProfile(http.fetch(url + Yahoo.enc(s.crumb), s.cookie).body)
+        fun ask(s: Session) = Yahoo.parseFundProfile(http.fetch(url + Yahoo.enc(s.crumb), s.cookie, NOT_FOUND_OR_REFUSED).body)
         val s = session ?: newSession()
         return try {
             ask(s)
@@ -62,6 +62,8 @@ class YahooClient(private val http: Http = ::httpGet) {
     }
 
     private companion object {
+        /** "Quote not found" comes as a 404 and "Invalid Crumb" as a 401, both with a JSON body. */
+        val NOT_FOUND_OR_REFUSED = setOf(401, 404)
         const val SEARCH = "https://query2.finance.yahoo.com/v1/finance/search?quotesCount=10&newsCount=0&q="
     }
 }

@@ -194,7 +194,6 @@ class FundRefreshTest {
             body("{}") to body("{}"),
             body("""{"quoteSummary":{"result":[{}],"error":null}}""") to body("""{"count":1,"results":[{"isin":"IE00BK5BQT80"}]}"""),
             body("""{"quoteSummary":{"result":"none"}}""") to body("""{"count":1,"results":[{"isin":"IE00BK5BQT80","portfolio_breakdown":{}}]}"""),
-            body("Service unavailable") to body("<html>Bad gateway</html>"),
         )
         for ((yahoo, extraEtf) in answers) {
             answer = { url ->
@@ -213,9 +212,43 @@ class FundRefreshTest {
         assertEquals(listOf("VWCE.DE"), ledger.refreshFunds(now).unknownIsin)
     }
 
+    @Test fun anErrorPageOrRateLimitMakesTheSourceUnavailableForTheRestOfTheUpdate() = runTest {
+        hold("VWCE.DE", "SWDA.MI")
+        dao.upsertFund(stored)
+        dao.upsertFund(Fund("SWDA.MI", typed = TypedDetails(isin = "IE00B4L5Y983")))
+        answer = { url ->
+            when {
+                url.contains("/quoteSummary/") -> HttpResponse("Too Many Requests", emptyList(), 429)
+                url.startsWith(EXTRAETF) -> HttpResponse("""{"detail":"Forbidden"}""", emptyList(), 403)
+                else -> market(url)
+            }
+        }
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(setOf(FundSource.YAHOO, FundSource.EXTRA_ETF), r.unavailable)
+        assertEquals(0, r.updated)
+        assertEquals(stored, dao.fund("VWCE.DE"))
+        assertEquals(1, requests.count { it.contains("/quoteSummary/") }, "Yahoo is asked once")
+        assertEquals(1, asked(EXTRAETF).size, "extraETF is asked once")
+    }
+
+    @Test fun yahooNotFoundComesAsA404AndOnlyMeansThatSymbolIsUnknown() = runTest {
+        hold("NOPE.MI", "SWDA.MI")
+        answer = { url -> if (url.contains("/quoteSummary/NOPE.MI?")) HttpResponse(UNKNOWN_JSON, emptyList(), 404) else market(url) }
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(emptySet(), r.unavailable)
+        assertEquals(listOf("SWDA.MI"), dao.funds().map { it.symbol })
+    }
+
     @Test fun aSymbolThatFailsDoesNotStopTheOthers() = runTest {
         hold("BAD.MI", "SWDA.MI")
-        answer = { url -> if (url.contains("/quoteSummary/BAD.MI?")) body("Service unavailable") else market(url) }
+        answer = { url ->
+            if (url.contains("/quoteSummary/BAD.MI?")) body("""{"quoteSummary":{"result":null,"error":{"code":"Internal","description":"Broken"}}}""")
+            else market(url)
+        }
 
         val r = ledger.refreshFunds(now)
 

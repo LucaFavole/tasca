@@ -20,7 +20,7 @@ class YahooClientTest {
             when {
                 url == SESSION_URL -> HttpResponse("", listOf("B=other", "A3=d=s${++session}"))
                 url == CRUMB_URL -> body("crumb/$session")
-                cookie == "A3=d=s1" -> body(INVALID_CRUMB_JSON)
+                cookie == "A3=d=s1" -> HttpResponse(INVALID_CRUMB_JSON, emptyList(), 401)
                 url.contains("/SWDA.MI?") -> body(SWDA_JSON)
                 else -> body(ENEL_JSON)
             }
