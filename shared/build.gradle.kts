@@ -71,6 +71,11 @@ kotlin {
             implementation(kotlin("test"))
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
         }
+        // Renders screens on the desktop JVM, so they can be checked without the Android SDK.
+        jvmTest.dependencies {
+            implementation("org.jetbrains.compose.ui:ui-test:1.12.1")
+            implementation(compose.desktop.currentOs)
+        }
     }
 }
 
