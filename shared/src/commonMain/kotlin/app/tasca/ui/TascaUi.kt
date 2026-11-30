@@ -148,7 +148,9 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     "holding?id={id}",
                     arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
                 ) { e -> EditHoldingScreen(vm, e.id()) { nav.popBackStack() } }
-                composable(Tab.STATS.route) { StatsScreen(vm, padding) { nav.navigate("settings") } }
+                composable(Tab.STATS.route) {
+                    StatsScreen(vm, padding, onSettings = { nav.navigate("settings") }) { id -> nav.navigate("holding?id=$id") }
+                }
                 composable(Tab.PLAN.route) {
                     PlanScreen(vm, padding, onSettings = { nav.navigate("settings") }) { id -> nav.navigate(if (id == null) "recurring" else "recurring?id=$id") }
                 }

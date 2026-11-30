@@ -57,6 +57,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.formatDate
 import app.tasca.ui.formatQuantity
 import app.tasca.ui.formatTwoDecimals
+import app.tasca.ui.percent
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -70,7 +71,9 @@ private fun gainColor(cents: Long) = when {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-private fun pct(p: Double?) = p?.let { (if (it > 0) "+" else "") + formatTwoDecimals(it) + "%" } ?: ""
+private fun pct(p: Double?) = p?.let { (if (it > 0) "+" else "") + percent(it, 2) } ?: ""
+
+private enum class InvestmentsView { HOLDINGS, BREAKDOWN }
 
 @Composable
 fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) {
@@ -79,8 +82,9 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
     val balances by vm.balances.collectAsStateWithLifecycle()
     val funds by vm.funds.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val updatingFunds by vm.updatingFunds.collectAsStateWithLifecycle()
     var fetched by rememberSaveable { mutableStateOf(false) }
-    var breakdown by rememberSaveable { mutableStateOf(false) }
+    var view by rememberSaveable { mutableStateOf(InvestmentsView.HOLDINGS) }
     LaunchedEffect(Unit) { if (!fetched) { fetched = true; vm.refreshQuotes() } }
 
     val bySymbol = quotes.associateBy { it.symbol }
@@ -95,8 +99,8 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {
             item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(false to "Holdings", true to "Breakdown").forEachIndexed { i, (b, label) ->
-                        SegmentedButton(breakdown == b, { breakdown = b }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                    listOf(InvestmentsView.HOLDINGS to "Holdings", InvestmentsView.BREAKDOWN to "Breakdown").forEachIndexed { i, (v, label) ->
+                        SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
                     }
                 }
             }
@@ -132,7 +136,7 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                breakdown -> item { BreakdownView(holdings, bySymbol, funds) { onEdit(it) } }
+                view == InvestmentsView.BREAKDOWN -> item { InvestmentDashboard(holdings, bySymbol, funds, updatingFunds, vm::refreshFunds, onEdit) }
                 else -> holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
                     val p = Portfolio.of(list, bySymbol)
                     item(key = "a$accountId") {

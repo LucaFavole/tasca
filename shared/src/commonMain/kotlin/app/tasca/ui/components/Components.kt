@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -143,8 +144,10 @@ fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22
             val d = size.minDimension - stroke
             val topLeft = Offset((size.width - d) / 2, (size.height - d) / 2)
             val total = slices.sumOf { it.value }.toFloat()
-            drawArc(track, 0f, 360f, false, topLeft, Size(d, d), style = Stroke(stroke))
-            if (total <= 0f) return@Canvas
+            if (total <= 0f) {
+                drawArc(track, 0f, 360f, false, topLeft, Size(d, d), style = Stroke(stroke))
+                return@Canvas
+            }
             val gap = if (slices.size > 1) 2f else 0f
             var start = -90f
             for (s in slices) {
@@ -158,6 +161,24 @@ fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22
         center()
     }
 }
+
+/** A thin bar filled to [fraction] of its width, over a track. */
+@Composable
+fun ShareBar(fraction: Float, color: Color) {
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(CircleShape).background(color))
+    }
+}
+
+/**
+ * Eight colours for the parts of a chart, the same in every colour theme, with steps for light and dark surfaces.
+ * Neighbours in this order stay apart for colour-blind eyes too, so give them to the parts in order, never shuffled.
+ */
+@Composable
+fun chartColors(): List<Color> = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) DarkChart else LightChart
+
+private val LightChart = listOf(0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17, 0xFF6A4CE2, 0xFFEC4647).map { Color(it) }
+private val DarkChart = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23, 0xFF9887EF, 0xFFEB6263).map { Color(it) }
 
 @Composable
 fun EmptyHint(text: String) {

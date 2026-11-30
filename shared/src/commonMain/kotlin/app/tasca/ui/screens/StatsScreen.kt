@@ -3,7 +3,6 @@ package app.tasca.ui.screens
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
@@ -38,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,7 +58,9 @@ import app.tasca.domain.oneDecimal
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.formatDate
+import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
+import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlinx.datetime.DateTimeUnit
@@ -67,8 +70,30 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.yearMonth
 import kotlin.math.roundToInt
 
+private enum class StatsView { SPENDING, INVESTMENTS }
+
 @Composable
-fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit) {
+fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEditHolding: (Long) -> Unit) {
+    var view by rememberSaveable { mutableStateOf(StatsView.SPENDING) }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                listOf(StatsView.SPENDING to "Spending", StatsView.INVESTMENTS to "Investments").forEachIndexed { i, (v, label) ->
+                    SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                }
+            }
+            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+        }
+        val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
+        when (view) {
+            StatsView.SPENDING -> Spending(vm, listPadding)
+            StatsView.INVESTMENTS -> Investments(vm, listPadding, onEditHolding)
+        }
+    }
+}
+
+@Composable
+private fun Spending(vm: AppViewModel, listPadding: PaddingValues) {
     val range by vm.statsRange.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     val totals by vm.statsTotals.collectAsStateWithLifecycle()
@@ -78,7 +103,7 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
     val ins = insights
 
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
@@ -90,12 +115,8 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
                     leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
                 )
             }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
         }
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
             item { ThisMonth(ins) }
             item { Overview(ins, range) }
@@ -105,6 +126,20 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
+}
+
+@Composable
+private fun Investments(vm: AppViewModel, listPadding: PaddingValues, onEditHolding: (Long) -> Unit) {
+    val holdings by vm.holdings.collectAsStateWithLifecycle()
+    val quotes by vm.quotes.collectAsStateWithLifecycle()
+    val funds by vm.funds.collectAsStateWithLifecycle()
+    val updating by vm.updatingFunds.collectAsStateWithLifecycle()
+    LazyColumn(contentPadding = listPadding) {
+        item {
+            if (holdings.isEmpty()) EmptyHint("No investments yet. Add them from Investments, on the Accounts tab.")
+            else InvestmentDashboard(holdings, quotes.associateBy { it.symbol }, funds, updating, vm::refreshFunds, onEditHolding)
+        }
+    }
 }
 
 @Composable
@@ -251,9 +286,7 @@ private fun Weights(ins: Insights) {
                         Text(Money.format(w.monthlyCents, true), fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        Box(Modifier.fillMaxWidth(w.monthlyCents / top).height(6.dp).clip(CircleShape).background(Color(w.color)))
-                    }
+                    ShareBar(w.monthlyCents / top, Color(w.color))
                     val share = w.shareOfIncome
                     val daysOfIncome = w.daysOfIncome
                     if (share != null && daysOfIncome != null) Text(
