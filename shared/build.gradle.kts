@@ -75,8 +75,15 @@ kotlin {
         jvmTest.dependencies {
             implementation("org.jetbrains.compose.ui:ui-test:1.12.1")
             implementation(compose.desktop.currentOs)
+            // The Main dispatcher a view model's scope runs on, as in a desktop app.
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
         }
     }
+}
+
+// PNGs of the screens rendered in jvmTest, only when asked for: ./gradlew :shared:jvmTest -Pscreenshots=<folder>
+tasks.withType<Test>().configureEach {
+    providers.gradleProperty("screenshots").orNull?.let { systemProperty("tasca.screenshots", it) }
 }
 
 room {

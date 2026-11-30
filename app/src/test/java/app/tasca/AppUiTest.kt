@@ -5,7 +5,6 @@ import android.app.Application
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
@@ -16,7 +15,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -314,14 +315,14 @@ private fun ComposeTestRule.openInvestments() {
     waitUntilAtLeastOneExists(hasText("Breakdown"), 30_000)
 }
 
-/** Investments switches to Breakdown, which splits the holdings and lists the fund without a TER. */
+/** Investments switches to Breakdown, the dashboard, whose Needs attention rows open the holding. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
 class InvestmentBreakdownTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun breakdownShowsTheSplitAndOpensAFundMissingItsRegions() {
+    @Test fun breakdownShowsTheDashboardAndOpensAFundMissingItsTer() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         seedInvestments(app)
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -331,24 +332,42 @@ class InvestmentBreakdownTest {
 
             compose.onNodeWithText("Breakdown").performClick()
             compose.onNodeWithText("Breakdown").assertIsSelected()
-            compose.waitUntilAtLeastOneExists(hasText("Asset mix"), 30_000)
-            compose.onNodeWithText("Stocks").assertExists()
-            compose.onNodeWithText("60,0%").assertExists()
-            compose.onNodeWithText(Money.format(600_000)).assertExists()
-            compose.onNodeWithText("Not set").assertExists()
-            compose.onNodeWithText("Technology").assertExists()
-            compose.onNodeWithText("about ${Money.format(1_200)} a year", substring = true).assertExists()
-            compose.onNodeWithText("World ETF").assertDoesNotExist()
+            compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
+            compose.onNodeWithText("Add the ISIN of:").assertExists()
 
-            compose.onNodeWithText("Add the TER of:").assertExists()
-            compose.onAllNodesWithText("Bond ETF")[0].performScrollTo().performClick()
+            compose.onNodeWithText("Bond ETF").performScrollTo().performClick()
             compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
-            compose.onNodeWithText("Yahoo has no TER for this fund").assertExists()
         }
     }
 }
 
-/** The Fund details of a holding save the TER typed for it. */
+/** Stats switches to Investments, the same dashboard, and a Needs attention row opens the holding from there too. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class StatsInvestmentsTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun statsShowsTheDashboardAndOpensAFundMissingItsTer() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedInvestments(app)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntilAtLeastOneExists(hasText("Stats"), 30_000)
+            compose.onNodeWithText("Stats").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Spending"), 30_000)
+            compose.onNodeWithText("Spending").assertIsSelected()
+
+            compose.onNodeWithText("Investments").performClick()
+            compose.onNodeWithText("Investments").assertIsSelected()
+            compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
+            // Scrolled just into view, the last row sits under the tab bar, so its click is invoked rather than tapped.
+            compose.onNodeWithText("Bond ETF").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
+        }
+    }
+}
+
+/** The holding's Save also stores the ISIN and TER typed for its fund, keeping the fetched data. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -358,7 +377,7 @@ class FundDetailsTest {
     private fun type(label: String, text: String) =
         compose.onNode(hasText(label) and hasSetTextAction()).performScrollTo().performTextInput(text)
 
-    @Test fun savesTheTypedTer() {
+    @Test fun saveStoresTheTypedIsinAndTer() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         seedInvestments(app)
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -366,13 +385,15 @@ class FundDetailsTest {
             compose.waitUntilAtLeastOneExists(hasText("Bond ETF"), 30_000)
             compose.onNodeWithText("Bond ETF").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
-            compose.onNodeWithText("They apply to every account holding this fund", substring = true).assertExists()
 
+            type("ISIN", "IE00BK5BQT80")
             type("TER", "0,1")
-            compose.onNodeWithText("Save fund details").performScrollTo().assertIsEnabled().performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Fund details saved"), 30_000)
-            val saved = runBlocking { Ledger.get(app).dao.fund("TASCA-BOND.TEST") }!!
-            assertEquals(TypedDetails(0.1), saved.typed)
+            // The snackbar saying Yahoo can't be reached may cover the button, so its click is invoked rather than tapped.
+            compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+            val fund = { runBlocking { Ledger.get(app).dao.fund("TASCA-BOND.TEST") }!! }
+            compose.waitUntil(timeoutMillis = 30_000) { fund().typed.isin != null }
+            val saved = fund()
+            assertEquals(TypedDetails(0.1, "IE00BK5BQT80"), saved.typed)
             assertEquals(mapOf(AssetClass.BONDS to 1.0), saved.yahoo.assets)
         }
     }
