@@ -7,7 +7,9 @@ import app.tasca.data.FundSource
 import app.tasca.data.Holding
 import app.tasca.data.LookThrough
 import app.tasca.data.TypedDetails
+import app.tasca.domain.Allocation
 import app.tasca.domain.AssetClass
+import app.tasca.domain.Slice
 import app.tasca.io.HttpResponse
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
@@ -38,6 +40,9 @@ class FundRefreshTest {
         "AGGH.MI" to "iShares Core Global Aggregate Bond UCITS ETF EUR Hedged (Acc)",
         "IUSE.MI" to "iShares S&P 500 EUR Hedged UCITS ETF (Acc)",
         "MWRD.MI" to "Amundi Core MSCI World UCITS ETF Acc",
+        "4GLD.DE" to "Xetra-Gold",
+        "BTC-EUR" to "Bitcoin EUR",
+        "ENEL.MI" to "Enel SpA",
     )
 
     private fun market(url: String) = when {
@@ -51,6 +56,8 @@ class FundRefreshTest {
         url.contains("/quoteSummary/AGGH.MI?") -> body(AGGH_JSON)
         url.contains("/quoteSummary/ENEL.MI?") || url.contains("/quoteSummary/ISP.MI?") -> body(ENEL_JSON)
         url.contains("/quoteSummary/IUSE.MI?") || url.contains("/quoteSummary/MWRD.MI?") -> body(SWDA_JSON)
+        url.contains("/quoteSummary/4GLD.DE?") -> body(XETRA_GOLD_JSON)
+        url.contains("/quoteSummary/BTC-EUR?") -> body(BTC_EUR_JSON)
         url.contains("/quoteSummary/") -> body(UNKNOWN_JSON)
         url.startsWith(ONVISTA) -> body(
             when (url.removePrefix(ONVISTA)) {
@@ -63,6 +70,7 @@ class FundRefreshTest {
         )
         url == EXTRAETF + "IE00BK5BQT80" -> body(EXTRAETF_VWCE)
         url == EXTRAETF + "IE00B4L5Y983" -> body(SWDA_EXTRAETF)
+        url == EXTRAETF + "DE000A0S9GB0" -> body(EXTRAETF_XETRA_GOLD)
         url.startsWith(EXTRAETF) -> body(EXTRAETF_NOT_FOUND)
         else -> error("Unexpected $url")
     }
@@ -189,6 +197,42 @@ class FundRefreshTest {
 
         assertEquals(0 to emptyList<String>(), r.updated to r.needIsin)
         assertEquals(matched, dao.fund("VWCE.DE"))
+    }
+
+    @Test fun aGoldNoteYahooCallsEquityNeedsAnIsinAndTheUsersIsinIsAlwaysAsked() = runTest {
+        hold("4GLD.DE")
+
+        assertEquals(listOf("4GLD.DE"), ledger.refreshFunds(now).needIsin)
+        assertEquals(listOf("4GLD", "Xetra-Gold"), asked(ONVISTA).map { it.removePrefix(ONVISTA) }, "not taken for a stock")
+
+        ledger.saveFundDetails("4GLD.DE", TypedDetails(isin = "DE000A0S9GB0"))
+        ledger.refreshFunds(now)
+
+        val gold = dao.fund("4GLD.DE")!!
+        assertEquals(mapOf(AssetClass.COMMODITIES to 1.0), gold.extraEtf.assets)
+        val b = Allocation.of(dao.holdings(), emptyMap(), dao.funds())
+        assertEquals(listOf(Slice(AssetClass.COMMODITIES, 10_000, 100.0)), b.assets, "extraETF's data wins over Yahoo's EQUITY")
+        assertEquals(0L to emptyList<String>(), b.stockCents to b.missingCountries)
+    }
+
+    @Test fun aCryptocurrencyIsNeverLookedUp() = runTest {
+        hold("BTC-EUR")
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(1 to emptyList<String>(), r.updated to r.needIsin)
+        assertEquals(emptyList(), asked(ONVISTA))
+        assertEquals(emptyList(), asked(EXTRAETF))
+    }
+
+    @Test fun withYahooDownASymbolNeverFetchedIsNotLookedUp() = runTest {
+        hold("ENEL.MI")
+        answer = { url -> if (url.contains("yahoo.com")) error("Timeout") else market(url) }
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(emptyList(), r.needIsin, "it may be a stock")
+        assertEquals(emptyList(), asked(ONVISTA))
     }
 
     @Test fun theIsinTheUserSetIsUsedAndNeverReplaced() = runTest {

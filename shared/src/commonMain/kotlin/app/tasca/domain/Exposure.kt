@@ -29,12 +29,14 @@ internal class Exposure(
 }
 
 /**
- * A single stock is all stocks: its own sector, size, country and trading [currency], one company called [name], no
- * TER. A fund takes each group of data from extraETF when it has it and from Yahoo otherwise; the user's TER wins
- * over both. A fund's currencies are of the whole fund, applied to its stock part.
+ * extraETF's data, which only an ISIN brings, makes it a fund whatever Yahoo's type. Otherwise a single stock is all
+ * stocks: its own sector, size, country and trading [currency], one company called [name], no TER; and a
+ * cryptocurrency, currency or the like is all Other, with no TER or ISIN to ask for. Anything else, an unknown
+ * instrument too, is a fund. A fund takes each group of data from extraETF when it has it and from Yahoo otherwise;
+ * the user's TER wins over both. A fund's currencies are of the whole fund, applied to its stock part.
  */
-internal fun Fund.exposure(name: String, currency: String?): Exposure =
-    if (yahoo.isStock) Exposure(
+internal fun Fund.exposure(name: String, currency: String?): Exposure = when {
+    extraEtf.isEmpty && yahoo.isStock -> Exposure(
         assets = mapOf(AssetClass.STOCKS to 1.0),
         stockShare = 1.0,
         sectors = yahoo.sectors.normalized(),
@@ -47,7 +49,10 @@ internal fun Fund.exposure(name: String, currency: String?): Exposure =
         isin = isin,
         asOf = null,
     )
-    else extraEtf.assets.ifEmpty { yahoo.assets }.normalized().let { assets ->
+    extraEtf.isEmpty && yahoo.isOther -> Exposure(
+        mapOf(AssetClass.OTHER to 1.0), 0.0, emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyList(), null, false, isin, null,
+    )
+    else -> extraEtf.assets.ifEmpty { yahoo.assets }.normalized().let { assets ->
         Exposure(
             assets = assets,
             stockShare = if (assets.isEmpty()) 1.0 else assets[AssetClass.STOCKS] ?: 0.0,
@@ -62,6 +67,7 @@ internal fun Fund.exposure(name: String, currency: String?): Exposure =
             asOf = extraEtf.asOf,
         )
     }
+}
 
 private fun <K> Map<K, Double>.normalized(): Map<K, Double> {
     val positive = filterValues { it > 0 }

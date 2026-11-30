@@ -193,7 +193,14 @@ data class FundProfile(
     val marketCapCurrency: String = "",
     val fetchedAt: Long = 0,
 ) {
-    val isStock: Boolean get() = type == "EQUITY"
+    /**
+     * A company's shares: Yahoo calls it EQUITY and says where the company is or what it does. Yahoo calls some gold
+     * and bitcoin notes EQUITY too, with neither; those are unknown instruments, which need an ISIN like a fund.
+     */
+    val isStock: Boolean get() = type == "EQUITY" && (country.isNotEmpty() || sectors.isNotEmpty())
+
+    /** Neither a fund nor a company by Yahoo's type: a cryptocurrency, a currency, a future or an index. */
+    val isOther: Boolean get() = type.isNotEmpty() && type != "EQUITY" && type !in FUND_TYPES
 
     /** Yahoo said nothing about it: no type, no asset mix and no sectors. */
     val isEmpty: Boolean get() = type.isEmpty() && assets.isEmpty() && sectors.isEmpty()
@@ -201,6 +208,9 @@ data class FundProfile(
     /** The market cap in USD, which company sizes are measured in; null when unknown or not converted. */
     val marketCapUsd: Double? get() = marketCap?.takeIf { marketCapCurrency == "USD" }
 }
+
+/** Yahoo's quoteTypes of funds. */
+private val FUND_TYPES = setOf("ETF", "MUTUALFUND", "MONEYMARKET")
 
 /**
  * What extraETF says a fund holds, by its ISIN; everything is empty when extraETF has no data. Every fraction is of
