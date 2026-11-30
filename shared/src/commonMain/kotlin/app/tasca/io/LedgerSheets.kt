@@ -4,6 +4,7 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.TypedDetails
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
+import app.tasca.domain.Isin
 import app.tasca.domain.Money
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -49,7 +50,7 @@ data class RecurringSheetRow(
 
 data class CategorySheetRow(val name: String, val kind: CategoryKind, val color: Int, val icon: String)
 
-/** What the user typed for an instrument. */
+/** What the user typed for an instrument, with the ISIN an update matched when the user set none. */
 data class FundSheetRow(val symbol: String, val typed: TypedDetails)
 
 /** A monthly limit on an expense category. */
@@ -112,8 +113,11 @@ object LedgerSheets {
     private val CATEGORIES_HEADER = listOf("Category", "Type", "Color", "Icon")
     private val BUDGETS_HEADER = listOf("Category", "Monthly budget")
     private val SETTINGS_HEADER = listOf("Setting", "Value")
-    /** Files from before regions came from a data source have region columns after these; reading ignores them. */
-    private val FUNDS_HEADER = listOf("Symbol", "TER %")
+    /**
+     * Read by header: files from before the ISIN have only Symbol and TER %, some with region columns after them,
+     * which reading ignores.
+     */
+    private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %")
 
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
     private val CONFIG_SHEETS = setOf("accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details")
@@ -171,16 +175,20 @@ object LedgerSheets {
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
             table("Fund details", FUNDS_HEADER, config.funds.map { f ->
-                listOf(text(f.symbol), f.typed.terPct.cell())
+                listOf(text(f.symbol), text(f.typed.isin), f.typed.terPct.cell())
             }),
         )
     }
 
     /** Rows of a sheet after the header row whose first cell is [firstHeader]; empty when the sheet is absent. */
-    private fun body(sheets: List<Sheet>, name: String, firstHeader: String): List<List<Cell>> {
-        val sheet = sheets.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return emptyList()
+    private fun body(sheets: List<Sheet>, name: String, firstHeader: String): List<List<Cell>> =
+        header(sheets, name, firstHeader)?.let { (sheet, h) -> sheet.rows.drop(h + 1).filter { r -> r.any { it != Cell.Empty } } }.orEmpty()
+
+    /** The sheet called [name] and the index of its header row, whose first cell is [firstHeader]. */
+    private fun header(sheets: List<Sheet>, name: String, firstHeader: String): Pair<Sheet, Int>? {
+        val sheet = sheets.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
         val h = sheet.rows.indexOfFirst { (it.firstOrNull() as? Cell.Text)?.value == firstHeader }
-        return if (h < 0) emptyList() else sheet.rows.drop(h + 1).filter { r -> r.any { it != Cell.Empty } }
+        return if (h < 0) null else sheet to h
     }
 
     private fun Cell.text() = when (this) { is Cell.Text -> value.trim(); is Cell.Num -> value.toString(); else -> "" }
@@ -287,9 +295,13 @@ object LedgerSheets {
         val settings = body(sheets, "Settings", "Setting").mapNotNull { r ->
             r.getOrNull(0)?.text()?.ifEmpty { null }?.let { it to r.getOrNull(1)?.text().orEmpty() }
         }.toMap()
+        val fundColumns = header(sheets, "Fund details", "Symbol")?.let { (sheet, h) -> sheet.rows[h].map { it.text() } }.orEmpty()
+        val isinColumn = fundColumns.indexOf("ISIN")
+        val terColumn = fundColumns.indexOf("TER %")
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
-            val typed = TypedDetails(r.getOrNull(1)?.num())
+            val isin = r.getOrNull(isinColumn)?.text().orEmpty()
+            val typed = TypedDetails(r.getOrNull(terColumn)?.num(), isin.ifEmpty { null }?.let { Isin.parse(it) ?: it })
             val valid = symbol.isNotEmpty() && typed.isValid
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
             FundSheetRow(symbol, typed).takeIf { valid }

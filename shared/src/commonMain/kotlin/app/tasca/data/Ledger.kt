@@ -24,15 +24,22 @@ import app.tasca.io.FundSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
+import app.tasca.io.ExtraEtfClient
+import app.tasca.io.Http
+import app.tasca.io.OnvistaClient
 import app.tasca.io.RecurringSheetRow
-import app.tasca.io.SessionRefused
 import app.tasca.io.SheetRow
+import app.tasca.io.SourceUnavailable
 import app.tasca.io.YahooClient
+import app.tasca.io.httpGet
+import app.tasca.domain.AssetClass
+import app.tasca.domain.Isin
 import app.tasca.domain.today
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 @Database(
@@ -89,12 +96,31 @@ sealed interface Closing {
     data class MergeInto(val accountId: Long) : Closing
 }
 
-/** [updated] of the [held] symbols got fund data; [lastFetchedAt] is when the newest stored fund data was fetched. */
-data class FundRefresh(val updated: Int, val held: Int, val lastFetchedAt: Long?)
+/** Where fund data comes from. */
+enum class FundSource(val label: String) { YAHOO("Yahoo Finance"), EXTRA_ETF("extraETF"), ONVISTA("onvista") }
 
-/** The single entry point for reading and changing the user's money data; [yahoo] fetches the market data. */
-class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
+/**
+ * What one fund data update did. [updated] of the [held] symbols got new data from at least one source.
+ * [needIsin] are the funds still without an ISIN, whose countries stay unknown until the user gives one, leaving out
+ * funds whose Yahoo data says they hold no stocks;
+ * [unknownIsin] the funds whose ISIN extraETF has no data for. [unavailable] are the sources that did not answer and
+ * were not asked again. [lastFetchedAt] is when the newest stored fund data of a held symbol was fetched.
+ */
+data class FundRefresh(
+    val updated: Int,
+    val held: Int,
+    val needIsin: List<String>,
+    val unknownIsin: List<String>,
+    val unavailable: Set<FundSource>,
+    val lastFetchedAt: Long?,
+)
+
+/** The single entry point for reading and changing the user's money data; every market request goes through [http]. */
+class Ledger(private val db: AppDb, http: Http = ::httpGet) {
     val dao = db.dao()
+    val yahoo = YahooClient(http)
+    private val extraEtf = ExtraEtfClient(http)
+    private val onvista = OnvistaClient(http)
 
     suspend fun ensureSeeded() = transaction {
         if (dao.accounts().isEmpty() && dao.categories().isEmpty()) {
@@ -181,28 +207,91 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
     }
 
     /**
-     * Fetches the make-up of every held symbol, when the user asks for it. Only a fetch that brings data replaces
-     * Yahoo's part of a fund row; a failed or empty one keeps what is stored. Once Yahoo refuses the session, the
-     * symbols left are not asked for and count as failed.
+     * Fetches what every held symbol is made of, when the user asks for it. Yahoo gives a stock's country, sector and
+     * size, and a fund's asset mix, sectors and TER. A fund without an ISIN gets one from onvista when exactly one fund
+     * matches; with an ISIN, extraETF gives its countries, sectors, sizes, currencies and largest positions.
+     * Each source replaces only its own part of a fund row, and only with data: a failed, unknown or empty answer
+     * keeps what is stored. A source that does not answer is not asked again in this update.
      */
     suspend fun refreshFunds(now: Long = Clock.System.now().toEpochMilliseconds()): FundRefresh {
         val symbols = dao.heldSymbols()
+        val names = dao.holdings().groupBy { it.symbol }.mapValues { it.value.first().name }
+        val unavailable = mutableSetOf<FundSource>()
+        val usdRates = HashMap<String, Double?>()
+        val needIsin = mutableListOf<String>()
+        val unknownIsin = mutableListOf<String>()
         var updated = 0
+
+        fun <T> ask(source: FundSource, request: () -> T): T? {
+            if (source in unavailable) return null
+            return try {
+                request()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SourceUnavailable) {
+                unavailable += source
+                null
+            } catch (e: Exception) {
+                null
+            }
+        }
+
         for (symbol in symbols) {
-            val fetched = runCatching { yahoo.fundProfile(symbol) }
-            if (fetched.exceptionOrNull() is SessionRefused) break
-            val profile = fetched.getOrNull()?.takeUnless { it.isEmpty } ?: continue
-            transaction { dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(yahoo = profile, fetchedAt = now)) }
+            val stored = dao.fund(symbol) ?: Fund(symbol)
+            val profile = ask(FundSource.YAHOO) { yahoo.fundProfile(symbol) }?.takeUnless { it.isEmpty }
+                ?.let { if (it.isStock) inUsd(it, usdRates) else it }?.copy(fetchedAt = now)
+            val known = profile ?: stored.yahoo
+            var matched: String? = null
+            var look: LookThrough? = null
+            if (!known.isStock) {
+                if (stored.isin == null) matched = ask(FundSource.ONVISTA) { onvista.findIsin(symbol, names[symbol].orEmpty()) }
+                val isin = stored.isin ?: matched
+                if (isin == null) {
+                    if (known.assets.isEmpty() || (known.assets[AssetClass.STOCKS] ?: 0.0) > 0) needIsin += symbol
+                } else ask(FundSource.EXTRA_ETF) { extraEtf.fund(isin) }?.let {
+                    if (it.isEmpty) unknownIsin += symbol else look = it.copy(fetchedAt = now)
+                }
+            }
+            if (profile == null && matched == null && look == null) continue
+            transaction {
+                val current = dao.fund(symbol) ?: Fund(symbol)
+                val withIsin = current.copy(matchedIsin = matched ?: current.matchedIsin)
+                dao.upsertFund(withIsin.copy(
+                    yahoo = profile ?: current.yahoo,
+                    extraEtf = look?.takeIf { withIsin.isin == (stored.isin ?: matched) } ?: current.extraEtf,
+                ))
+            }
             updated++
         }
-        val lastFetchedAt = dao.funds().filter { it.symbol in symbols }.maxOfOrNull { it.fetchedAt }?.takeIf { it > 0 }
-        return FundRefresh(updated, symbols.size, lastFetchedAt)
+        val lastFetchedAt = dao.funds().filter { it.symbol in symbols }
+            .maxOfOrNull { maxOf(it.yahoo.fetchedAt, it.extraEtf.fetchedAt) }?.takeIf { it > 0 }
+        return FundRefresh(updated, symbols.size, needIsin, unknownIsin, unavailable, lastFetchedAt)
     }
 
-    /** Saves what the user typed for [symbol], for every account holding it; Yahoo's data stays as it is. */
+    /** [profile] with its market cap in USD, the rate fetched once per currency; as it was when there is no rate. */
+    private fun inUsd(profile: FundProfile, rates: HashMap<String, Double?>): FundProfile {
+        val cap = profile.marketCap ?: return profile
+        val currency = profile.marketCapCurrency
+        if (currency == "USD") return profile
+        if (currency !in rates) rates[currency] = runCatching { yahoo.rate(currency, "USD") }.getOrNull()
+        val rate = rates[currency] ?: return profile
+        return profile.copy(marketCap = cap * rate, marketCapCurrency = "USD")
+    }
+
+    /** Saves what the user typed for [symbol], for every account holding it; the fetched data stays as it is. */
     suspend fun saveFundDetails(symbol: String, typed: TypedDetails) = transaction {
-        require(typed.isValid) { "The TER can't be negative" }
-        dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(typed = typed))
+        require(typed.isValid) { "The TER can't be negative and the ISIN must be valid" }
+        dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).withTyped(typed))
+    }
+
+    /**
+     * Keeps the ISIN the user picked when adding [symbol] through an ISIN search. It fills in only a symbol with no
+     * ISIN the user set; anything that isn't a valid ISIN is ignored.
+     */
+    suspend fun rememberIsin(symbol: String, isin: String) = transaction {
+        val valid = Isin.parse(isin) ?: return@transaction
+        val fund = dao.fund(symbol) ?: Fund(symbol)
+        if (fund.typed.isin == null) dao.upsertFund(fund.withTyped(fund.typed.copy(isin = valid)))
     }
 
     /**
@@ -256,8 +345,8 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
      * so restoring an old backup never overwrites what changed on the phone since. Likewise categories keep their
      * look, a regular payment already present (same name, type, account and start) is skipped, and a budget is
      * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
-     * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER
-     * fills in only a symbol the phone has no TER typed for yet.
+     * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
+     * ISIN each fill in only a symbol the phone has none set for yet.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -345,7 +434,7 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
         }
         for (f in config.funds) {
             val old = dao.fund(f.symbol) ?: Fund(f.symbol)
-            val merged = old.copy(typed = old.typed.orElse(f.typed))
+            val merged = old.withTyped(old.typed.orElse(f.typed))
             if (merged != old) dao.upsertFund(merged)
         }
         val budgeted = dao.budgets().map { it.categoryId }.toMutableSet()
@@ -383,7 +472,7 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
                     .map { CategorySheetRow(it.name, it.kind, it.color, it.icon) },
                 budgets = dao.budgets().map { BudgetSheetRow(categoryById.getValue(it.categoryId).name, it.monthlyCents) },
                 settings = settings,
-                funds = dao.funds().filterNot { it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
+                funds = dao.funds().filter { !it.typed.isEmpty || it.isin != null }.map { FundSheetRow(it.symbol, it.typed.copy(isin = it.isin)) },
             ),
         )
     }
@@ -417,8 +506,8 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
 
     companion object {
         /** The ledger in [builder]'s database, opened the same way on every platform. */
-        fun open(builder: RoomDatabase.Builder<AppDb>, yahoo: YahooClient = YahooClient()): Ledger =
-            Ledger(builder.setDriver(sqliteDriver()).setQueryCoroutineContext(Dispatchers.IO).build(), yahoo)
+        fun open(builder: RoomDatabase.Builder<AppDb>, http: Http = ::httpGet): Ledger =
+            Ledger(builder.setDriver(sqliteDriver()).setQueryCoroutineContext(Dispatchers.IO).build(), http)
     }
 }
 

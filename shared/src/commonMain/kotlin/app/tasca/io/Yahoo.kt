@@ -55,26 +55,28 @@ object Yahoo {
         ).groupingBy { it.first }.fold(0.0) { sum, p -> sum + (p.second ?: 0.0) }.filterValues { it > 0 }
         val weightings = (holdings?.get("sectorWeightings") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .flatMap { it.entries }
-            .mapNotNull { (key, v) -> Sector.ofYahoo(key)?.let { s -> (v as? JsonObject)?.raw()?.let { s to it } } }
+            .mapNotNull { (key, v) -> Sector.of(key)?.let { s -> (v as? JsonObject)?.raw()?.let { s to it } } }
             .filter { it.second > 0 }.toMap()
-        val ownSector = profile?.text("sectorKey")?.let(Sector::ofYahoo)
+        val ownSector = profile?.text("sectorKey")?.let(Sector::of)
+        val detail = result.obj("summaryDetail")
+        val capCurrency = detail?.text("currency").orEmpty()
+        val cap = detail?.raw("marketCap")?.takeIf { it > 0 && capCurrency.isNotEmpty() }
+        // A London stock's price is in pence, but its market cap is in pounds.
+        val inPence = capCurrency == "GBp" || capCurrency == "GBX"
         val fund = FundProfile(
             type = type,
             assets = assets,
             sectors = weightings,
             country = profile?.text("country").orEmpty(),
             yahooTerPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100),
+            marketCap = cap,
+            marketCapCurrency = if (cap == null) "" else if (inPence) "GBP" else capCurrency,
         )
         return if (fund.isStock && ownSector != null) fund.copy(sectors = mapOf(ownSector to 1.0)) else fund
     }
 
-    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
-
-    /** A string value; null when it is missing or anything else. */
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
     /** The "raw" number of a Yahoo value such as {"raw": 0.002, "fmt": "0.20%"}; null when it is {}. */
-    private fun JsonObject.raw(): Double? = (this["raw"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toDoubleOrNull()
+    private fun JsonObject.raw(): Double? = number("raw")
 
     private fun JsonObject.raw(key: String): Double? = obj(key)?.raw()
 

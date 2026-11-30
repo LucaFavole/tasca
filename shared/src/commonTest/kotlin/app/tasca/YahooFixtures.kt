@@ -12,7 +12,7 @@ internal const val VWCE_JSON = """{"quoteSummary":{"result":[{"assetProfile":{},
 
 internal const val AGGH_JSON = """{"quoteSummary":{"result":[{"assetProfile":{},"fundProfile":{"legalType":"Exchange Traded Fund","feesExpensesInvestment":{"annualReportExpenseRatio":{"raw":0.001,"fmt":"0.10%"}}},"topHoldings":{"cashPosition":{"raw":0.0085,"fmt":"0.85%"},"stockPosition":{"raw":0.0,"fmt":"0.00%"},"bondPosition":{"raw":0.9915,"fmt":"99.15%"},"otherPosition":{"raw":0.0,"fmt":"0.00%"},"preferredPosition":{"raw":0.0,"fmt":"0.00%"},"convertiblePosition":{"raw":1.0E-4,"fmt":"0.01%"},"sectorWeightings":[]},"quoteType":{"exchange":"MIL","quoteType":"ETF","symbol":"AGGH.MI","longName":"iShares Core Global Aggregate Bond UCITS ETF EUR Hedged (Acc)"}}],"error":null}}"""
 
-internal const val ENEL_JSON = """{"quoteSummary":{"result":[{"assetProfile":{"country":"Italy","sector":"Utilities","sectorKey":"utilities"},"quoteType":{"exchange":"MIL","quoteType":"EQUITY","symbol":"ENEL.MI","longName":"Enel SpA"}}],"error":null}}"""
+internal const val ENEL_JSON = """{"quoteSummary":{"result":[{"assetProfile":{"country":"Italy","sector":"Utilities","sectorKey":"utilities"},"summaryDetail":{"marketCap":{"raw":95912976384,"fmt":"95.91B"},"currency":"EUR"},"quoteType":{"exchange":"MIL","quoteType":"EQUITY","symbol":"ENEL.MI","longName":"Enel SpA"}}],"error":null}}"""
 
 internal const val INVALID_CRUMB_JSON = """{"finance":{"result":null,"error":{"code":"Unauthorized","description":"Invalid Crumb"}}}"""
 
@@ -31,7 +31,9 @@ internal val SWDA_PROFILE = FundProfile(
     yahooTerPct = 0.2,
 )
 
-internal val ENEL_PROFILE = FundProfile("EQUITY", emptyMap(), mapOf(Sector.UTILITIES to 1.0), "Italy", null)
+internal val ENEL_PROFILE = FundProfile(
+    "EQUITY", emptyMap(), mapOf(Sector.UTILITIES to 1.0), "Italy", null, marketCap = 95_912_976_384.0, marketCapCurrency = "EUR",
+)
 
 internal fun chartJson(symbol: String, price: Double) =
     """{"chart":{"result":[{"meta":{"symbol":"$symbol","currency":"EUR","regularMarketPrice":$price}}]}}"""
@@ -43,4 +45,4 @@ internal const val SESSION_URL = "https://fc.yahoo.com"
 internal const val CRUMB_URL = "https://query2.finance.yahoo.com/v1/test/getcrumb"
 
 internal fun quoteSummaryUrl(symbol: String, crumb: String) =
-    "https://query2.finance.yahoo.com/v10/finance/quoteSummary/$symbol?modules=quoteType,topHoldings,fundProfile,assetProfile&crumb=$crumb"
+    "https://query2.finance.yahoo.com/v10/finance/quoteSummary/$symbol?modules=quoteType,topHoldings,fundProfile,assetProfile,summaryDetail&crumb=$crumb"

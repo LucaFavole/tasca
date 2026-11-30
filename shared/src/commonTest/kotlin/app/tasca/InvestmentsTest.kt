@@ -87,6 +87,23 @@ class InvestmentsTest {
         assertEquals(ENEL_PROFILE, Yahoo.parseFundProfile(ENEL_JSON))
     }
 
+    @Test fun aStockHasItsMarketCapInItsCurrency() {
+        val aapl = Yahoo.parseFundProfile(AAPL_CAP_JSON)
+        assertEquals("United States", aapl.country)
+        assertEquals(5_160_668_495_872.0 to "USD", aapl.marketCap to aapl.marketCapCurrency)
+        assertEquals(5_160_668_495_872.0, aapl.marketCapUsd)
+        assertEquals(95_912_976_384.0 to "EUR", Yahoo.parseFundProfile(ENEL_CAP_JSON).let { it.marketCap to it.marketCapCurrency })
+        assertNull(Yahoo.parseFundProfile(ENEL_CAP_JSON).marketCapUsd, "not converted yet")
+        val pence = Yahoo.parseFundProfile(
+            """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"EQUITY"},"summaryDetail":{"marketCap":{"raw":1.5E11},"currency":"GBp"}}]}}""",
+        )
+        assertEquals(1.5E11 to "GBP", pence.marketCap to pence.marketCapCurrency, "a London stock's cap is in pounds, though its price is in pence")
+        assertEquals(
+            FundProfile(type = "EQUITY"),
+            Yahoo.parseFundProfile("""{"quoteSummary":{"result":[{"quoteType":{"quoteType":"EQUITY"},"summaryDetail":{"marketCap":{}}}]}}"""),
+        )
+    }
+
     @Test fun missingOrMistypedFieldsReadAsUnknown() {
         assertEquals(
             FundProfile(type = "ETF"),

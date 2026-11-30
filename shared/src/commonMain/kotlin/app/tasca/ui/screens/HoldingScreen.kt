@@ -48,6 +48,7 @@ import app.tasca.data.Fund
 import app.tasca.data.Holding
 import app.tasca.data.TypedDetails
 import app.tasca.domain.Money
+import app.tasca.domain.Countries
 import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
@@ -189,7 +190,7 @@ internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
     if (fund != null && fund.yahoo.isStock) {
         Label("About this stock")
         Text(
-            listOfNotNull(fund.yahoo.country.ifBlank { null }, Region.ofCountry(fund.yahoo.country)?.label, fund.yahoo.sectors.keys.firstOrNull()?.label)
+            listOfNotNull(fund.yahoo.country.ifBlank { null }, Countries.code(fund.yahoo.country)?.let(Region::of)?.label, fund.yahoo.sectors.keys.firstOrNull()?.label)
                 .joinToString(" · ").ifEmpty { "Yahoo Finance has no details for this stock" },
         )
         return
@@ -211,7 +212,7 @@ internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
     FilledTonalButton(
-        onClick = { onSave(TypedDetails(terPct.takeIf { ter.isNotBlank() })) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+        onClick = { onSave(TypedDetails(terPct.takeIf { ter.isNotBlank() }, fund?.typed?.isin)) }, Modifier.fillMaxWidth().padding(top = 8.dp),
         enabled = terOk,
     ) { Text("Save fund details") }
 }

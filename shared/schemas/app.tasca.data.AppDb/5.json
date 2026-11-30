@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "32009581fc61f968a955072b22d99899",
+    "identityHash": "724c67e0b3297303d5796325721870a9",
     "entities": [
       {
         "tableName": "account",
@@ -564,7 +564,7 @@
       },
       {
         "tableName": "fund",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `terPct` REAL, PRIMARY KEY(`symbol`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `matchedIsin` TEXT, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `marketCap` REAL, `marketCapCurrency` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, `etf_name` TEXT NOT NULL, `etf_assets` TEXT NOT NULL, `etf_countries` TEXT NOT NULL, `etf_sectors` TEXT NOT NULL, `etf_sizes` TEXT NOT NULL, `etf_currencies` TEXT NOT NULL, `etf_top` TEXT NOT NULL, `etf_terPct` REAL, `etf_asOf` INTEGER, `etf_fetchedAt` INTEGER NOT NULL, `terPct` REAL, `isin` TEXT, PRIMARY KEY(`symbol`))",
         "fields": [
           {
             "fieldPath": "symbol",
@@ -573,10 +573,9 @@
             "notNull": true
           },
           {
-            "fieldPath": "fetchedAt",
-            "columnName": "fetchedAt",
-            "affinity": "INTEGER",
-            "notNull": true
+            "fieldPath": "matchedIsin",
+            "columnName": "matchedIsin",
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "yahoo.type",
@@ -608,9 +607,89 @@
             "affinity": "REAL"
           },
           {
+            "fieldPath": "yahoo.marketCap",
+            "columnName": "marketCap",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "yahoo.marketCapCurrency",
+            "columnName": "marketCapCurrency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "yahoo.fetchedAt",
+            "columnName": "fetchedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.name",
+            "columnName": "etf_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.assets",
+            "columnName": "etf_assets",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.countries",
+            "columnName": "etf_countries",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.sectors",
+            "columnName": "etf_sectors",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.sizes",
+            "columnName": "etf_sizes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.currencies",
+            "columnName": "etf_currencies",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.top",
+            "columnName": "etf_top",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraEtf.terPct",
+            "columnName": "etf_terPct",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "extraEtf.asOf",
+            "columnName": "etf_asOf",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "extraEtf.fetchedAt",
+            "columnName": "etf_fetchedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
             "fieldPath": "typed.terPct",
             "columnName": "terPct",
             "affinity": "REAL"
+          },
+          {
+            "fieldPath": "typed.isin",
+            "columnName": "isin",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -623,7 +702,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '32009581fc61f968a955072b22d99899')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '724c67e0b3297303d5796325721870a9')"
     ]
   }
 }

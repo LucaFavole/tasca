@@ -86,7 +86,7 @@ class InvestmentScreensTest {
 
         onNodeWithText("Stocks").assertExists()
         onNodeWithText("60,0%").assertExists()
-        onAllNodesWithText(Money.format(600_000)).assertCountEquals(1)
+        onAllNodesWithText(Money.format(600_000)).assertCountEquals(2)
         onNodeWithText("Bonds").assertExists()
         onNodeWithText("Not set").assertExists()
         onNodeWithText("Share of the stock part").assertExists()

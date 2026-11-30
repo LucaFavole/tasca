@@ -7,6 +7,7 @@ import app.tasca.data.Closing
 import app.tasca.data.Defaults
 import app.tasca.data.Fund
 import app.tasca.data.FundProfile
+import app.tasca.data.LookThrough
 import app.tasca.data.Holding
 import app.tasca.data.Recurring
 import app.tasca.data.Txn
@@ -226,38 +227,70 @@ class LedgerTest {
     }
 
     @Test fun theUsersFundDetailsAreSavedForTheSymbolAndChecked() = runTest {
-        dao.upsertFund(Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), fetchedAt = 1))
-        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.12))
+        val yahoo = FundProfile(type = "ETF", yahooTerPct = 0.2, fetchedAt = 1)
+        dao.upsertFund(Fund("SWDA.MI", yahoo))
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.12, "IE00B4L5Y983"))
         ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19))
         assertEquals(
-            listOf(
-                Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), TypedDetails(0.12), 1),
-                Fund("VWCE.DE", typed = TypedDetails(0.19)),
-            ),
+            listOf(Fund("SWDA.MI", yahoo, typed = TypedDetails(0.12, "IE00B4L5Y983")), Fund("VWCE.DE", typed = TypedDetails(0.19))),
             dao.funds(),
         )
         assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(-0.1)) }
-        assertEquals(TypedDetails(0.12), dao.fund("SWDA.MI")!!.typed)
+        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(0.1, "IE00B4L5Y984")) }
+        assertEquals(TypedDetails(0.12, "IE00B4L5Y983"), dao.fund("SWDA.MI")!!.typed)
     }
 
-    @Test fun fundDetailsRestoreOnlyWhatThePhoneHasNotTyped() = runTest {
+    @Test fun anotherIsinDropsTheDataOfTheOldOne() = runTest {
+        val look = LookThrough(name = "World", countries = mapOf("US" to 1.0), fetchedAt = 1)
+        dao.upsertFund(Fund("SWDA.MI", extraEtf = look, matchedIsin = "IE00B4L5Y983"))
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983"))
+        assertEquals(look, dao.fund("SWDA.MI")!!.extraEtf, "the same ISIN keeps it")
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2, "IE00BK5BQT80"))
+        assertEquals(LookThrough(), dao.fund("SWDA.MI")!!.extraEtf)
+        assertEquals("IE00BK5BQT80", dao.fund("SWDA.MI")!!.isin)
+    }
+
+    @Test fun theIsinPickedWhenAddingFillsInOnlyAnEmptyOne() = runTest {
+        ledger.rememberIsin("VWCE.DE", " ie00bk5bqt80 ")
+        assertEquals(TypedDetails(isin = "IE00BK5BQT80"), dao.fund("VWCE.DE")!!.typed)
+        ledger.rememberIsin("VWCE.DE", "IE00B4L5Y983")
+        ledger.rememberIsin("SWDA.MI", "not an isin")
+        assertEquals(listOf(Fund("VWCE.DE", typed = TypedDetails(isin = "IE00BK5BQT80"))), dao.funds())
+        dao.upsertFund(Fund("SWDA.MI", typed = TypedDetails(0.2), matchedIsin = "IE00BK5BQT80"))
+        ledger.rememberIsin("SWDA.MI", "IE00B4L5Y983")
+        assertEquals("IE00B4L5Y983", dao.fund("SWDA.MI")!!.isin, "a picked ISIN beats a matched one")
+    }
+
+    @Test fun fundDetailsRestoreOnlyWhatThePhoneHasNotSet() = runTest {
         ledger.ensureSeeded()
         ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2))
-        ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19))
-        dao.upsertFund(Fund("ENEL.MI", FundProfile(type = "EQUITY", country = "Italy"), fetchedAt = 1))
+        ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19, "IE00BK5BQT80"))
+        dao.upsertFund(Fund("XDWD.DE", matchedIsin = "IE00BJ0KDQ92"))
+        dao.upsertFund(Fund("ENEL.MI", FundProfile(type = "EQUITY", country = "Italy", fetchedAt = 1)))
         val backup = Xlsx.write(ledger.exportBook("EUR"))
         assertEquals(
-            listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2)), FundSheetRow("VWCE.DE", TypedDetails(0.19))),
+            listOf(
+                FundSheetRow("SWDA.MI", TypedDetails(0.2)), FundSheetRow("VWCE.DE", TypedDetails(0.19, "IE00BK5BQT80")),
+                FundSheetRow("XDWD.DE", TypedDetails(isin = "IE00BJ0KDQ92")),
+            ),
             LedgerSheets.read(Xlsx.read(backup)).config.funds,
-            "Yahoo's data is fetched again, not backed up",
+            "the fetched data is fetched again, not backed up; a matched ISIN is",
         )
 
         val phone = inMemoryLedger()
         try {
             phone.ensureSeeded()
-            phone.saveFundDetails("SWDA.MI", TypedDetails(0.12))
+            phone.saveFundDetails("SWDA.MI", TypedDetails(0.12, "IE00B4L5Y983"))
+            phone.saveFundDetails("VWCE.DE", TypedDetails(isin = "IE00B3RBWM25"))
             phone.import(LedgerSheets.read(Xlsx.read(backup)))
-            assertEquals(listOf(Fund("SWDA.MI", typed = TypedDetails(0.12)), Fund("VWCE.DE", typed = TypedDetails(0.19))), phone.dao.funds())
+            assertEquals(
+                listOf(
+                    Fund("SWDA.MI", typed = TypedDetails(0.12, "IE00B4L5Y983")),
+                    Fund("VWCE.DE", typed = TypedDetails(0.19, "IE00B3RBWM25")),
+                    Fund("XDWD.DE", typed = TypedDetails(isin = "IE00BJ0KDQ92")),
+                ),
+                phone.dao.funds(),
+            )
         } finally {
             phone.close()
         }
