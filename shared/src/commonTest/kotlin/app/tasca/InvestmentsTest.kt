@@ -50,11 +50,21 @@ class InvestmentsTest {
         assertNull(p.previousClose)
     }
 
-    @Test fun pencePricesBecomePounds() {
-        val json = """{"chart":{"result":[{"meta":{"symbol":"X.L","currency":"GBp","regularMarketPrice":1234.0}}]}}"""
-        val p = Yahoo.parseChart(json)
-        assertEquals("GBP", p.currency)
-        assertEquals(12.34, p.price, 1e-9)
+    @Test fun pricesInHundredthsBecomeWholeUnits() {
+        fun price(currency: String) =
+            Yahoo.parseChart("""{"chart":{"result":[{"meta":{"symbol":"X","currency":"$currency","regularMarketPrice":1234.0,"chartPreviousClose":1200.0}}]}}""")
+        for ((code, major) in listOf("GBp" to "GBP", "GBX" to "GBP", "ZAc" to "ZAR", "ILA" to "ILS")) {
+            val p = price(code)
+            assertEquals(major, p.currency, code)
+            assertEquals(12.34, p.price, 1e-9, code)
+            assertEquals(12.0, p.previousClose!!, 1e-9, code)
+        }
+        assertEquals(1234.0 to "EUR", price("EUR").let { it.price to it.currency })
+    }
+
+    @Test fun aMarketCapIsInWholeUnitsWhateverThePricesUnit() {
+        assertEquals(470_417_539_072.0 to "ZAR", Yahoo.parseFundProfile(NASPERS_JSON).let { it.marketCap to it.marketCapCurrency }, "470 bn rand, not cents")
+        assertEquals(152_737_628_160.0 to "ILS", Yahoo.parseFundProfile(TEVA_JSON).let { it.marketCap to it.marketCapCurrency }, "153 bn shekels")
     }
 
     @Test fun unknownSymbolFails() {

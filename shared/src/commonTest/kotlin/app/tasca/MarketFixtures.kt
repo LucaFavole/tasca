@@ -43,6 +43,11 @@ internal const val XETRA_GOLD_JSON = """{"quoteSummary":{"result":[{"quoteType":
 
 internal const val BTC_EUR_JSON = """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"CRYPTOCURRENCY","symbol":"BTC-EUR","longName":"Bitcoin EUR"},"summaryDetail":{"currency":"EUR","marketCap":{"raw":1074377719808}},"assetProfile":{}}],"error":null}}"""
 
+/** Johannesburg quotes in cents (ZAc) and Tel Aviv in agorot (ILA); their market caps are in rand and shekels. */
+internal const val NASPERS_JSON = """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"EQUITY","symbol":"NPN.JO","longName":"Naspers Limited"},"summaryDetail":{"currency":"ZAc","marketCap":{"raw":470417539072}},"assetProfile":{"country":"South Africa","sectorKey":"consumer-cyclical"}}],"error":null}}"""
+
+internal const val TEVA_JSON = """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"EQUITY","symbol":"TEVA.TA","longName":"Teva Pharmaceutical Industries Limited"},"summaryDetail":{"currency":"ILA","marketCap":{"raw":152737628160}},"assetProfile":{"country":"Israel","sectorKey":"healthcare"}}],"error":null}}"""
+
 internal const val ENEL_CAP_JSON = """{"quoteSummary":{"result":[{"assetProfile":{"country":"Italy","sectorKey":"utilities"},"summaryDetail":{"marketCap":{"raw":95912976384},"currency":"EUR"},"quoteType":{"quoteType":"EQUITY","symbol":"ENEL.MI"}}],"error":null}}"""
 
 internal const val AAPL_CAP_JSON = """{"quoteSummary":{"result":[{"assetProfile":{"country":"United States","sectorKey":"technology"},"summaryDetail":{"marketCap":{"raw":5160668495872},"currency":"USD"},"quoteType":{"quoteType":"EQUITY","symbol":"AAPL"}}],"error":null}}"""

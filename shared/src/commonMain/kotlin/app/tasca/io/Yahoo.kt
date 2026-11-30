@@ -17,11 +17,14 @@ import kotlinx.serialization.json.jsonObject
  */
 data class SymbolHit(val symbol: String, val name: String, val exchange: String, val type: String, val isin: String? = null)
 
-/** A price in the instrument's own currency, already corrected for quotes in pence. */
+/** A price in the instrument's own currency, already corrected for quotes in pence, cents or agorot. */
 data class Price(val symbol: String, val price: Double, val previousClose: Double?, val currency: String)
 
 /** Reads Yahoo Finance's answers; [YahooClient] makes the requests. */
 object Yahoo {
+    /** Yahoo's codes for hundredths of a currency: London's pence, Johannesburg's cents, Tel Aviv's agorot. */
+    private val MINOR_UNITS = mapOf("GBp" to "GBP", "GBX" to "GBP", "ZAc" to "ZAR", "ILA" to "ILS")
+
     private val exchangeOrder = listOf("XETRA", "Milan", "Paris", "Amsterdam", "Brussels", "Vienna", "Swiss", "London")
 
     fun rank(hits: List<SymbolHit>): List<SymbolHit> = hits
@@ -65,8 +68,6 @@ object Yahoo {
         val detail = result.obj("summaryDetail")
         val capCurrency = detail?.text("currency").orEmpty()
         val cap = detail?.raw("marketCap")?.takeIf { it > 0 && capCurrency.isNotEmpty() }
-        // A London stock's price is in pence, but its market cap is in pounds.
-        val inPence = capCurrency == "GBp" || capCurrency == "GBX"
         val fund = FundProfile(
             type = type,
             assets = assets,
@@ -74,7 +75,8 @@ object Yahoo {
             country = profile?.text("country").orEmpty(),
             yahooTerPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100),
             marketCap = cap,
-            marketCapCurrency = if (cap == null) "" else if (inPence) "GBP" else capCurrency,
+            // A London, Johannesburg or Tel Aviv stock's price is in hundredths, but its market cap is in whole units.
+            marketCapCurrency = if (cap == null) "" else MINOR_UNITS[capCurrency] ?: capCurrency,
         )
         return if (type == "EQUITY" && ownSector != null) fund.copy(sectors = mapOf(ownSector to 1.0)) else fund
     }
@@ -106,9 +108,9 @@ object Yahoo {
         val raw = meta.double("regularMarketPrice")
         val prev = if ("chartPreviousClose" in meta) meta.double("chartPreviousClose") else null
         val currency = meta.optString("currency", "EUR")
-        val pence = currency == "GBp" || currency == "GBX"
-        val div = if (pence) 100.0 else 1.0
-        return Price(meta.optString("symbol"), raw / div, prev?.div(div), if (pence) "GBP" else currency)
+        val major = MINOR_UNITS[currency]
+        val div = if (major != null) 100.0 else 1.0
+        return Price(meta.optString("symbol"), raw / div, prev?.div(div), major ?: currency)
     }
 
     // Reads values the way Android's org.json did, which this code used before: a JSON null reads as "null".
