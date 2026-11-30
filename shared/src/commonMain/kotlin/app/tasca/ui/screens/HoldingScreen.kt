@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,15 +48,17 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import app.tasca.data.Fund
 import app.tasca.data.Holding
 import app.tasca.data.TypedDetails
-import app.tasca.domain.Money
+import app.tasca.domain.CapSize
 import app.tasca.domain.Countries
+import app.tasca.domain.Isin
+import app.tasca.domain.Money
 import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
-import app.tasca.ui.formatTwoDecimals
+import app.tasca.ui.percent
 import app.tasca.ui.plainDecimal
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
@@ -69,10 +72,15 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     val existing = holdings.firstOrNull { it.id == id }
 
     var picked by remember { mutableStateOf<SymbolHit?>(null) }
+    var pickedIsin by remember { mutableStateOf<String?>(null) }
     var livePrice by remember { mutableStateOf<Pair<Double, String>?>(null) }
     var accountId by remember { mutableStateOf<Long?>(null) }
     var quantity by remember { mutableStateOf("") }
     var avgPrice by remember { mutableStateOf("") }
+    var seeded by remember { mutableStateOf(Pair("", "")) }
+    var isin by remember { mutableStateOf("") }
+    var ter by remember { mutableStateOf("") }
+    var fundSeeded by remember { mutableStateOf(Pair("", "")) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var trading by remember { mutableStateOf<TradeSide?>(null) }
@@ -83,7 +91,16 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
             accountId = it.accountId
             quantity = plainDecimal(it.quantity)
             avgPrice = plainDecimal(it.investedCents / 100.0 / it.quantity, 2)
+            seeded = quantity to avgPrice
         }
+    }
+    val fund = existing?.let { e -> funds.firstOrNull { it.symbol == e.symbol } }
+    // A field takes the stored value only while it still shows the last one it took, so typing is never overwritten.
+    LaunchedEffect(fund?.isin, fund?.typed?.terPct) {
+        val stored = fund?.isin.orEmpty() to fund?.typed?.terPct?.let { plainDecimal(it) }.orEmpty()
+        if (isin == fundSeeded.first) isin = stored.first
+        if (ter == fundSeeded.second) ter = stored.second
+        fundSeeded = stored
     }
     LaunchedEffect(picked?.symbol) { livePrice = null; picked?.let { livePrice = vm.livePrice(it.symbol) } }
     LaunchedEffect(balances.size) { if (accountId == null) accountId = balances.firstOrNull { !it.deleted }?.id }
@@ -93,7 +110,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     }) {
         val p = picked
         if (p == null) {
-            SymbolSearch(vm) { picked = it }
+            SymbolSearch(vm) { hit, byIsin -> picked = hit; pickedIsin = byIsin }
             return@SubScreen
         }
         Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
@@ -137,21 +154,28 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                if (existing != null) FundDetails(funds.firstOrNull { it.symbol == existing.symbol }) { vm.saveFundDetails(existing.symbol, it) }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+                if (fund?.yahoo?.isStock == true) StockDetails(fund)
+                else if (existing != null) FundDetails(fund, isin, { isin = it.uppercase() }, ter, { ter = it })
             }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             Button(
                 onClick = dropUnlessResumed {
                     val qty = number(quantity)
                     val avg = number(avgPrice)
+                    val typed = typedDetails(isin, ter, fund)
                     error = when {
                         accountId == null -> "Pick an account"
                         qty == null || qty <= 0 -> "Enter how many shares"
                         avg == null || avg < 0 -> "Enter the average buy price"
+                        isin.isNotBlank() && Isin.parse(isin) == null -> "The ISIN isn't valid. Correct it or clear it."
+                        typed == null -> "Enter the TER as a percent, such as 0,22, or clear it."
                         else -> null
                     }
                     if (error == null) {
-                        vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, qty!!, Trade.cents(qty, avg!!)))
+                        val changed = existing == null || accountId != existing.accountId || (quantity to avgPrice) != seeded
+                        if (changed) vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, qty!!, Trade.cents(qty, avg!!)))
+                        if (existing != null && typed != (fund?.typed ?: TypedDetails())) vm.saveFundDetails(p.symbol, typed!!)
+                        if (existing == null) pickedIsin?.let { vm.rememberIsin(p.symbol, it) }
                         onDone()
                     }
                 },
@@ -184,44 +208,77 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     }
 }
 
-/** What Yahoo says about a single stock, or the TER the user types for a fund. */
+/** What Yahoo says about a single stock: its country, region, sector and size. */
 @Composable
-internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
-    if (fund != null && fund.yahoo.isStock) {
-        Label("About this stock")
-        Text(
-            listOfNotNull(fund.yahoo.country.ifBlank { null }, Countries.code(fund.yahoo.country)?.let(Region::of)?.label, fund.yahoo.sectors.keys.firstOrNull()?.label)
-                .joinToString(" · ").ifEmpty { "Yahoo Finance has no details for this stock" },
-        )
-        return
-    }
-    val loaded = fund != null
-    var ter by remember(loaded) { mutableStateOf(fund?.typed?.terPct?.let { plainDecimal(it, 4) }.orEmpty()) }
-    val terPct = number(ter)
-    val terOk = ter.isBlank() || (terPct != null && TypedDetails(terPct).isValid)
+private fun StockDetails(fund: Fund) {
+    Label("About this stock")
+    val y = fund.yahoo
+    Text(
+        listOfNotNull(
+            y.country.ifBlank { null },
+            Countries.code(y.country)?.let(Region::of)?.label,
+            y.sectors.keys.firstOrNull()?.label,
+            y.marketCapUsd?.let { CapSize.ofUsd(it).label },
+        ).joinToString(" · ").ifEmpty { "Yahoo Finance has no details for this stock" },
+    )
+}
 
+/** A fund's ISIN and TER as typed; the screen's Save stores them. */
+@Composable
+private fun FundDetails(fund: Fund?, isin: String, onIsin: (String) -> Unit, ter: String, onTer: (String) -> Unit) {
+    val parsed = Isin.parse(isin)
+    val isinBad = isin.isNotBlank() && parsed == null
     Label("Fund details")
     Text(
-        "Copy these from the fund's factsheet. They apply to every account holding this fund.",
+        "They apply to every account holding this fund.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedTextField(
-        ter, { ter = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("TER") }, singleLine = true,
-        suffix = { Text("%") }, isError = !terOk,
-        supportingText = { Text(fund?.yahoo?.yahooTerPct?.let { "From Yahoo: ${formatTwoDecimals(it)}%" } ?: "Yahoo has no TER for this fund") },
+        isin, onIsin, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("ISIN") }, singleLine = true,
+        placeholder = { Text("e.g. IE00BK5BQT80") }, isError = isinBad,
+        supportingText = {
+            Text(
+                when {
+                    isinBad -> "Not a valid ISIN. Check it on the fund's factsheet: 12 characters, like IE00BK5BQT80."
+                    parsed == null -> "With it, Update fund data finds the fund's regions, sectors and company sizes."
+                    fund == null || parsed != fund.isin -> "Tap Update fund data after saving to fetch this fund."
+                    fund.extraEtf.name.isBlank() -> "No data for this ISIN yet."
+                    fund.typed.isin == null -> "Matched: ${fund.extraEtf.name}. Found automatically, change it if this is the wrong fund."
+                    else -> "Matched: ${fund.extraEtf.name}"
+                },
+            )
+        },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+    )
+    val known = fund?.extraEtf?.terPct?.let { it to "extraETF" } ?: fund?.yahoo?.yahooTerPct?.let { it to "Yahoo" }
+    OutlinedTextField(
+        ter, onTer, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text("TER") }, singleLine = true,
+        suffix = { Text("%") }, isError = ter.isNotBlank() && terPct(ter) == null,
+        supportingText = {
+            Text(known?.let { (pct, source) -> "Leave empty to use ${percent(pct, 2)} from $source." } ?: "No TER known for this fund. Find it on its factsheet.")
+        },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
-    FilledTonalButton(
-        onClick = { onSave(TypedDetails(terPct.takeIf { ter.isNotBlank() }, fund?.typed?.isin)) }, Modifier.fillMaxWidth().padding(top = 8.dp),
-        enabled = terOk,
-    ) { Text("Save fund details") }
 }
 
+/**
+ * What the fields hold, or null when the ISIN or the TER isn't valid. An ISIN an update found, left as it is, stays
+ * found rather than becoming the user's.
+ */
+private fun typedDetails(isin: String, ter: String, fund: Fund?): TypedDetails? {
+    val parsedIsin = if (isin.isBlank()) null else Isin.parse(isin) ?: return null
+    val pct = if (ter.isBlank()) null else terPct(ter) ?: return null
+    return TypedDetails(pct, parsedIsin.takeUnless { fund != null && fund.typed.isin == null && it == fund.matchedIsin })
+}
+
+private fun terPct(text: String): Double? = number(text)?.takeIf { it >= 0 }
+
 @Composable
-private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
+private fun SymbolSearch(vm: AppViewModel, onPick: (hit: SymbolHit, isin: String?) -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<SymbolHit>>(emptyList()) }
+    var searched by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     fun search() {
@@ -229,7 +286,7 @@ private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
         searching = true; searchError = null
         scope.launch {
             runCatching { vm.searchSymbols(query) }
-                .onSuccess { hits = it; if (it.isEmpty()) searchError = "Nothing found for \"$query\"" }
+                .onSuccess { hits = it; searched = query; if (it.isEmpty()) searchError = "Nothing found for \"$query\"" }
                 .onFailure { searchError = "Couldn't reach Yahoo Finance" }
             searching = false
         }
@@ -253,7 +310,7 @@ private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
         )
         LazyColumn {
             items(hits, key = { it.symbol }) { h ->
-                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onPick(h) }.padding(vertical = 10.dp, horizontal = 4.dp)) {
+                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onPick(h, Isin.parse(searched)) }.padding(vertical = 10.dp, horizontal = 4.dp)) {
                     Text(h.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOf(h.symbol, h.exchange, h.type).filter { it.isNotEmpty() }.joinToString(" · "),
