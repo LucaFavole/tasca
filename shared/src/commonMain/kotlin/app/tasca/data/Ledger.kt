@@ -25,6 +25,7 @@ import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
 import app.tasca.io.ExtraEtfClient
+import app.tasca.io.FundName
 import app.tasca.io.Http
 import app.tasca.io.OnvistaClient
 import app.tasca.io.RecurringSheetRow
@@ -100,9 +101,9 @@ sealed interface Closing {
 enum class FundSource(val label: String) { YAHOO("Yahoo Finance"), EXTRA_ETF("extraETF"), ONVISTA("onvista") }
 
 /**
- * What one fund data update did. [updated] of the [held] symbols got new data from at least one source.
- * [needIsin] are the funds still without an ISIN, whose countries stay unknown until the user gives one, leaving out
- * funds whose Yahoo data says they hold no stocks;
+ * What one fund data update did. [updated] of the [held] symbols got new data from at least one source, or lost an
+ * ISIN match that no longer holds. [needIsin] are the funds still without an ISIN, whose countries stay unknown
+ * until the user gives one, leaving out funds whose Yahoo data says they hold no stocks;
  * [unknownIsin] the funds whose ISIN extraETF has no data for. [unavailable] are the sources that did not answer and
  * were not asked again. [lastFetchedAt] is when the newest stored fund data of a held symbol was fetched.
  */
@@ -208,8 +209,11 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     /**
      * Fetches what every held symbol is made of, when the user asks for it. Yahoo gives a stock's country, sector and
-     * size, and a fund's asset mix, sectors and TER. A fund without an ISIN gets one from onvista when exactly one fund
-     * matches; with an ISIN, extraETF gives its countries, sectors, sizes, currencies and largest positions.
+     * size, and a fund's asset mix, sectors and TER. With an ISIN, extraETF gives a fund's countries, sectors, sizes,
+     * currencies and largest positions.
+     * A fund without an ISIN the user set is matched again on every update: onvista must find exactly one fund with
+     * the holding's name, and extraETF's name for that ISIN must be the holding's too. Otherwise the fund keeps no
+     * matched ISIN and asks the user for one; only when onvista or extraETF can't be asked does the stored match stay.
      * Each source replaces only its own part of a fund row, and only with data: a failed, unknown or empty answer
      * keeps what is stored. A source that does not answer is not asked again in this update.
      */
@@ -238,28 +242,42 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
         for (symbol in symbols) {
             val stored = dao.fund(symbol) ?: Fund(symbol)
+            val name = names[symbol].orEmpty()
+            val userIsin = stored.typed.isin
             val profile = ask(FundSource.YAHOO) { yahoo.fundProfile(symbol) }?.takeUnless { it.isEmpty }
                 ?.let { if (it.isStock) inUsd(it, usdRates) else it }?.copy(fetchedAt = now)
             val known = profile ?: stored.yahoo
-            var matched: String? = null
+            var matched = stored.matchedIsin
             var look: LookThrough? = null
             if (!known.isStock) {
-                if (stored.isin == null) matched = ask(FundSource.ONVISTA) { onvista.findIsin(symbol, names[symbol].orEmpty()) }
-                val isin = stored.isin ?: matched
-                if (isin == null) {
-                    if (known.assets.isEmpty() || (known.assets[AssetClass.STOCKS] ?: 0.0) > 0) needIsin += symbol
-                } else ask(FundSource.EXTRA_ETF) { extraEtf.fund(isin) }?.let {
-                    if (it.isEmpty) unknownIsin += symbol else look = it.copy(fetchedAt = now)
+                if (userIsin != null) ask(FundSource.EXTRA_ETF) { extraEtf.fund(userIsin) }?.let {
+                    if (it.isEmpty) unknownIsin += symbol else look = it
+                } else {
+                    var searched = false
+                    val found = ask(FundSource.ONVISTA) { onvista.findIsin(symbol, name).also { searched = true } }
+                    val candidate = if (searched) found else stored.matchedIsin
+                    if (searched) matched = null
+                    if (candidate != null) {
+                        val answer = ask(FundSource.EXTRA_ETF) { extraEtf.fund(candidate) }
+                        when {
+                            answer == null -> matched = stored.matchedIsin
+                            !answer.isEmpty && FundName.same(answer.name, name) -> { matched = candidate; look = answer }
+                            else -> matched = null
+                        }
+                    }
+                    if (matched == null && (known.assets.isEmpty() || (known.assets[AssetClass.STOCKS] ?: 0.0) > 0)) needIsin += symbol
                 }
             }
-            if (profile == null && matched == null && look == null) continue
+            if (profile == null && look == null && matched == stored.matchedIsin) continue
             transaction {
                 val current = dao.fund(symbol) ?: Fund(symbol)
-                val withIsin = current.copy(matchedIsin = matched ?: current.matchedIsin)
-                dao.upsertFund(withIsin.copy(
-                    yahoo = profile ?: current.yahoo,
-                    extraEtf = look?.takeIf { withIsin.isin == (stored.isin ?: matched) } ?: current.extraEtf,
-                ))
+                var next = current.copy(yahoo = profile ?: current.yahoo)
+                if (current.typed.isin == userIsin) {
+                    next = next.copy(matchedIsin = matched)
+                    if (next.isin != current.isin) next = next.copy(extraEtf = LookThrough())
+                    look?.let { next = next.copy(extraEtf = it.copy(fetchedAt = now)) }
+                }
+                dao.upsertFund(next)
             }
             updated++
         }
