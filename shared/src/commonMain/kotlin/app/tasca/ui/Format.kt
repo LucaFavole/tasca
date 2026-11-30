@@ -1,5 +1,6 @@
 package app.tasca.ui
 
+import app.tasca.domain.fixed
 import kotlinx.datetime.LocalDateTime
 
 /** [time] written with a date pattern such as "EEE d MMM", in the phone's language. */
@@ -13,3 +14,6 @@ internal expect fun formatTwoDecimals(value: Double): String
 
 /** [value] rounded half up to at most [maxDecimals] decimals, without trailing zeros, with a decimal comma: "12,345678". */
 internal expect fun plainDecimal(value: Double, maxDecimals: Int = 6): String
+
+/** A percent with a decimal comma, as amounts are written: "23,4%". */
+internal fun percent(value: Double, decimals: Int = 1): String = fixed(value, decimals, ',') + "%"
