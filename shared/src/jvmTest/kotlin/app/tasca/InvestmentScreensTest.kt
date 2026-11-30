@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -34,7 +35,6 @@ import app.tasca.data.Holding
 import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Money
-import app.tasca.domain.Region
 import app.tasca.domain.Sector
 import app.tasca.ui.screens.BreakdownView
 import app.tasca.ui.screens.FundDetails
@@ -60,7 +60,6 @@ class InvestmentScreensTest {
                 type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0),
                 sectors = mapOf(Sector.TECHNOLOGY to 0.5, Sector.FINANCIAL_SERVICES to 0.5), yahooTerPct = 0.2,
             ),
-            TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)),
         ),
         Fund("BOND.MI", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0))),
     )
@@ -89,14 +88,11 @@ class InvestmentScreensTest {
         onNodeWithText("60,0%").assertExists()
         onAllNodesWithText(Money.format(600_000)).assertCountEquals(1)
         onNodeWithText("Bonds").assertExists()
-        onNodeWithText("North America").assertExists()
-        onNodeWithText("42,0%").assertExists()
         onNodeWithText("Not set").assertExists()
         onNodeWithText("Share of the stock part").assertExists()
         onAllNodesWithText("50,0%").assertCountEquals(2)
         onNodeWithText("Average TER", substring = true).assertExists()
         onNodeWithText("about ${Money.format(1_200)} a year", substring = true).assertExists()
-        onNodeWithText("Add the region split of:").assertExists()
         onNodeWithText("Add the TER of:").assertExists()
         png("breakdown-violet-light")
 
@@ -116,21 +112,18 @@ class InvestmentScreensTest {
         onNodeWithText("Asset mix").assertDoesNotExist()
     }
 
-    @Test fun fundDetailsSaveOnlyASplitThatAddsUpTo100() = runDesktopComposeUiTest(840, 2000) {
+    @Test fun fundDetailsSaveOnlyATerThatIsNotNegative() = runDesktopComposeUiTest(840, 1000) {
         var saved: TypedDetails? = null
         show { FundDetails(Fund("WORLD.MI", FundProfile(type = "ETF", yahooTerPct = 0.2))) { saved = it } }
 
         onNodeWithText("From Yahoo: ", substring = true).assertExists()
-        onNode(hasText("North America") and hasSetTextAction()).performTextInput("59,5")
-        onNode(hasText("Europe") and hasSetTextAction()).performTextInput("30")
-        onNodeWithText("Total 89,5%, needs to be 100%").assertExists()
+        onNode(hasText("TER") and hasSetTextAction()).performTextInput("-0,1")
         onNodeWithText("Save fund details").assertIsNotEnabled()
         png("fund-details-invalid")
 
-        onNode(hasText("Japan") and hasSetTextAction()).performTextInput("10,5")
-        onNodeWithText("Total 100%").assertExists()
+        onNode(hasText("TER") and hasSetTextAction()).performTextReplacement("0,1")
         onNodeWithText("Save fund details").assertIsEnabled().performClick()
-        assertEquals(TypedDetails(null, mapOf(Region.NORTH_AMERICA to 59.5, Region.EUROPE to 30.0, Region.JAPAN to 10.5)), saved)
+        assertEquals(TypedDetails(0.1), saved)
         png("fund-details-valid")
     }
 

@@ -25,7 +25,6 @@ class AllocationTest {
                 type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0),
                 sectors = mapOf(Sector.TECHNOLOGY to 0.3, Sector.FINANCIAL_SERVICES to 0.2, Sector.HEALTHCARE to 0.5), yahooTerPct = 0.2,
             ),
-            TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)),
         ),
         Fund(
             "BOND", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 0.99, AssetClass.CASH to 0.01), yahooTerPct = 0.1),
@@ -68,14 +67,13 @@ class AllocationTest {
             "the bond fund has no stock part; the holding with no data counts in full as No data",
         )
         assertEquals(
-            listOf(Slice(Region.NORTH_AMERICA, 70_000, 35.0), Slice(Region.EUROPE, 60_000, 30.0), Slice<Region>(null, 70_000, 35.0)),
+            listOf(Slice(Region.EUROPE, 30_000, 15.0), Slice<Region>(null, 170_000, 85.0)),
             b.regions,
-            "Enel is in Europe by its country; the bond fund and the holding with no data are Not set",
+            "Enel is in Europe by its country; funds have no regions yet",
         )
         assertEquals(23_500.0 / 150_000, b.averageTerPct!!, 1e-12, "the user's 0.07% beats Yahoo's 0.10%; the stock is left out")
         assertEquals(235, b.yearlyCostCents)
         assertEquals(listOf("NEW"), b.missingTer)
-        assertEquals(listOf("BOND", "NEW"), b.missingRegion, "a stock never asks for regions")
     }
 
     @Test fun aHoldingWeighsItsValueAtItsQuoteOrItsCostWithoutOne() {
@@ -94,18 +92,21 @@ class AllocationTest {
 
     @Test fun slicesAddUpToTheTotalToTheCent() {
         val thirds = Fund(
-            "T", FundProfile(type = "ETF", assets = mapOf(AssetClass.STOCKS to 0.5, AssetClass.BONDS to 0.5)),
-            TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 33.3, Region.EUROPE to 33.3, Region.JAPAN to 33.3)),
+            "T",
+            FundProfile(
+                type = "ETF", assets = mapOf(AssetClass.STOCKS to 0.5, AssetClass.BONDS to 0.5),
+                sectors = mapOf(Sector.TECHNOLOGY to 0.333, Sector.ENERGY to 0.333, Sector.UTILITIES to 0.333),
+            ),
         )
-        val b = Allocation.of(listOf(Holding(1, 1, "T", "Thirds", 1.0, 1_001)), emptyMap(), listOf(thirds))
-        assertEquals(listOf(501L, 500L), b.assets.map { it.cents })
-        assertEquals(listOf(Region.NORTH_AMERICA to 334L, Region.EUROPE to 334L, Region.JAPAN to 333L), b.regions.map { it.key to it.cents })
-        assertEquals(listOf<Slice<Sector>>(Slice(null, 501, 100.0)), b.sectors)
+        val b = Allocation.of(listOf(Holding(1, 1, "T", "Thirds", 1.0, 1_000)), emptyMap(), listOf(thirds))
+        assertEquals(listOf(500L, 500L), b.assets.map { it.cents })
+        assertEquals(listOf(Sector.TECHNOLOGY to 167L, Sector.ENERGY to 167L, Sector.UTILITIES to 166L), b.sectors.map { it.key to it.cents })
+        assertEquals(listOf<Slice<Region>>(Slice(null, 1_000, 100.0)), b.regions)
     }
 
     @Test fun anEmptyPortfolioHasNoSlicesAndNoCost() {
         assertEquals(
-            Breakdown(emptyList(), emptyList(), emptyList(), null, 0, emptyList(), emptyList(), hasFundData = false),
+            Breakdown(emptyList(), emptyList(), emptyList(), null, 0, emptyList(), hasFundData = false),
             Allocation.of(emptyList(), emptyMap(), emptyList()),
         )
     }
@@ -135,13 +136,5 @@ class AllocationTest {
         assertNull(b.averageTerPct)
         assertEquals(0, b.yearlyCostCents)
         assertEquals(emptyList(), b.missingTer)
-        assertEquals(emptyList(), b.missingRegion)
-    }
-
-    @Test fun aSplitIsBlankOrAddsUpToAHundred() {
-        assertTrue(Region.isValidSplit(emptyMap()))
-        assertTrue(Region.isValidSplit(mapOf(Region.NORTH_AMERICA to 60.0, Region.EMERGING to 39.6)))
-        assertFalse(Region.isValidSplit(mapOf(Region.NORTH_AMERICA to 60.0, Region.EMERGING to 39.4)))
-        assertFalse(Region.isValidSplit(mapOf(Region.NORTH_AMERICA to 101.0, Region.EMERGING to -1.0)))
     }
 }

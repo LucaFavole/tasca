@@ -9,7 +9,6 @@ import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Frequency
-import app.tasca.domain.Region
 import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToLong
@@ -180,15 +179,15 @@ data class FundProfile(
     val isEmpty: Boolean get() = type.isEmpty() && assets.isEmpty() && sectors.isEmpty()
 }
 
-/** The TER and the split by region, in percents, that the user typed from a fund's factsheet. */
-data class TypedDetails(val terPct: Double? = null, val regions: Map<Region, Double> = emptyMap()) {
-    /** No TER or one that isn't negative, and a split that is blank or adds up to 100. */
-    val isValid: Boolean get() = (terPct == null || terPct >= 0) && Region.isValidSplit(regions)
+/** What the user typed from a fund's factsheet: its TER, for a fund Yahoo has none for. */
+data class TypedDetails(val terPct: Double? = null) {
+    /** No TER, or one that isn't negative. */
+    val isValid: Boolean get() = terPct == null || terPct >= 0
 
-    val isEmpty: Boolean get() = terPct == null && regions.isEmpty()
+    val isEmpty: Boolean get() = terPct == null
 
     /** These details, with each one left blank here taken from [other]. */
-    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, regions.ifEmpty { other.regions })
+    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct)
 }
 
 data class AccountBalance(
@@ -241,8 +240,6 @@ class Converters {
     @TypeConverter fun stringToAssets(s: String): Map<AssetClass, Double> = decode(s)
     @TypeConverter fun sectorsToString(m: Map<Sector, Double>): String = encode(m)
     @TypeConverter fun stringToSectors(s: String): Map<Sector, Double> = decode(s)
-    @TypeConverter fun regionsToString(m: Map<Region, Double>): String = encode(m)
-    @TypeConverter fun stringToRegions(s: String): Map<Region, Double> = decode(s)
 
     /** "STOCKS=0.995;CASH=0.005"; a name that is no longer an entry is dropped on reading. */
     private fun encode(m: Map<out Enum<*>, Double>) = m.entries.joinToString(";") { "${it.key.name}=${it.value}" }

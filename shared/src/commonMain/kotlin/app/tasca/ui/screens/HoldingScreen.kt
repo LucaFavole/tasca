@@ -31,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -184,7 +183,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     }
 }
 
-/** What Yahoo says about a single stock, or the TER and region split the user types for a fund. */
+/** What Yahoo says about a single stock, or the TER the user types for a fund. */
 @Composable
 internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
     if (fund != null && fund.yahoo.isStock) {
@@ -197,14 +196,8 @@ internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
     }
     val loaded = fund != null
     var ter by remember(loaded) { mutableStateOf(fund?.typed?.terPct?.let { plainDecimal(it, 4) }.orEmpty()) }
-    val typed = remember(loaded) {
-        mutableStateListOf(*Region.entries.map { r -> fund?.typed?.regions?.get(r)?.let { plainDecimal(it, 2) }.orEmpty() }.toTypedArray())
-    }
     val terPct = number(ter)
     val terOk = ter.isBlank() || (terPct != null && TypedDetails(terPct).isValid)
-    val entered = Region.entries.zip(typed).filter { it.second.isNotBlank() }.map { (r, text) -> r to number(text) }
-    val split = entered.mapNotNull { (r, v) -> v?.let { r to it } }.toMap()
-    val splitOk = entered.size == split.size && Region.isValidSplit(split)
 
     Label("Fund details")
     Text(
@@ -217,28 +210,9 @@ internal fun FundDetails(fund: Fund?, onSave: (TypedDetails) -> Unit) {
         supportingText = { Text(fund?.yahoo?.yahooTerPct?.let { "From Yahoo: ${formatTwoDecimals(it)}%" } ?: "Yahoo has no TER for this fund") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
-    Region.entries.forEachIndexed { i, r ->
-        OutlinedTextField(
-            typed[i], { typed[i] = it }, Modifier.fillMaxWidth(), label = { Text(r.label) }, singleLine = true,
-            suffix = { Text("%") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        )
-    }
-    if (entered.isNotEmpty()) {
-        val total = "Total ${plainDecimal(split.values.sum(), 2)}%"
-        Text(
-            when {
-                splitOk -> total
-                entered.size != split.size -> "Check the numbers"
-                else -> "$total, needs to be 100%"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (splitOk) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-    }
     FilledTonalButton(
-        onClick = { onSave(TypedDetails(terPct.takeIf { ter.isNotBlank() }, split)) }, Modifier.fillMaxWidth().padding(top = 8.dp),
-        enabled = terOk && splitOk,
+        onClick = { onSave(TypedDetails(terPct.takeIf { ter.isNotBlank() })) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+        enabled = terOk,
     ) { Text("Save fund details") }
 }
 

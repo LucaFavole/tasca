@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "1d1111b62b905fe63d57d19edac1ca20",
+    "identityHash": "32009581fc61f968a955072b22d99899",
     "entities": [
       {
         "tableName": "account",
@@ -564,7 +564,7 @@
       },
       {
         "tableName": "fund",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `terPct` REAL, `regions` TEXT NOT NULL, PRIMARY KEY(`symbol`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `terPct` REAL, PRIMARY KEY(`symbol`))",
         "fields": [
           {
             "fieldPath": "symbol",
@@ -611,12 +611,6 @@
             "fieldPath": "typed.terPct",
             "columnName": "terPct",
             "affinity": "REAL"
-          },
-          {
-            "fieldPath": "typed.regions",
-            "columnName": "regions",
-            "affinity": "TEXT",
-            "notNull": true
           }
         ],
         "primaryKey": {
@@ -629,7 +623,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1d1111b62b905fe63d57d19edac1ca20')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '32009581fc61f968a955072b22d99899')"
     ]
   }
 }

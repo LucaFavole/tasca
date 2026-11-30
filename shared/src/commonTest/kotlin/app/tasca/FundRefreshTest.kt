@@ -6,7 +6,6 @@ import app.tasca.data.FundRefresh
 import app.tasca.data.Holding
 import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
-import app.tasca.domain.Region
 import app.tasca.io.HttpResponse
 import app.tasca.io.YahooClient
 import kotlinx.coroutines.test.runTest
@@ -47,10 +46,10 @@ class FundRefreshTest {
         for (s in symbols) dao.upsertHolding(Holding(accountId = main, symbol = s, name = s, quantity = 1.0, investedCents = 10_000))
     }
 
-    /** What SWDA.MI had from an earlier fetch, with what the user typed. */
+    /** What SWDA.MI had from an earlier fetch, with the TER the user typed. */
     private val stored = Fund(
         "SWDA.MI", FundProfile(type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0), yahooTerPct = 0.5),
-        TypedDetails(0.12, mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)), earlier,
+        TypedDetails(0.12), earlier,
     )
 
     @Test fun aPriceRefreshNeverAsksForFundData() = runTest {
