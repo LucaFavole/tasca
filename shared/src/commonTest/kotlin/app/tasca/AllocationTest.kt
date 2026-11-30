@@ -188,7 +188,7 @@ class AllocationTest {
         val funds = listOf(
             fund("A", TopHolding("Apple", "US0378331005", 0.1), TopHolding("Microsoft", "US5949181045", 0.05)),
             fund("B", TopHolding("Apple Inc", "US0378331005", 0.2), TopHolding("Nestle", null, 0.01)),
-            Fund("MSFT", FundProfile(type = "EQUITY")),
+            Fund("MSFT", FundProfile(type = "EQUITY", country = "United States")),
         )
         val holdings = listOf(
             Holding(1, 1, "A", "A", 1.0, 100_000), Holding(2, 1, "B", "B", 1.0, 50_000), Holding(3, 1, "MSFT", "Microsoft Corp", 1.0, 2_000),
@@ -291,7 +291,7 @@ class AllocationTest {
     @Test fun aStockTakesItsSizeFromItsMarketCapInUsd() {
         fun sizeOf(cap: Double?, currency: String) = Allocation.of(
             listOf(Holding(1, 1, "X", "X", 1.0, 10_000)), emptyMap(),
-            listOf(Fund("X", FundProfile(type = "EQUITY", marketCap = cap, marketCapCurrency = currency))),
+            listOf(Fund("X", FundProfile(type = "EQUITY", country = "Italy", marketCap = cap, marketCapCurrency = currency))),
         ).sizes.map { it.key }
         assertEquals(listOf(CapSize.LARGE), sizeOf(10e9, "USD"))
         assertEquals(listOf(CapSize.MID), sizeOf(9.9e9, "USD"))
@@ -299,6 +299,23 @@ class AllocationTest {
         assertEquals(listOf(CapSize.SMALL), sizeOf(1.9e9, "USD"))
         assertEquals(listOf<CapSize?>(null), sizeOf(95e9, "EUR"), "a cap not converted into USD is no data")
         assertEquals(listOf<CapSize?>(null), sizeOf(null, ""))
+    }
+
+    @Test fun anEquityWithoutCountryOrSectorIsAnUnknownInstrument() {
+        val gold = Fund("4GLD.DE", FundProfile(type = "EQUITY"))
+        val b = Allocation.of(listOf(Holding(1, 1, "4GLD.DE", "Xetra-Gold", 1.0, 10_000)), emptyMap(), listOf(gold))
+        assertEquals(listOf(Slice<AssetClass>(null, 10_000, 100.0)), b.assets, "not Stocks")
+        assertEquals(emptyList(), b.topCompanies, "not a company")
+        assertEquals(listOf("4GLD.DE"), b.missingIsin)
+        assertEquals(listOf("4GLD.DE"), b.missingTer)
+    }
+
+    @Test fun aCryptocurrencyIsAllOtherAndAsksForNothing() {
+        val btc = Fund("BTC-EUR", FundProfile(type = "CRYPTOCURRENCY"))
+        val b = Allocation.of(listOf(Holding(1, 1, "BTC-EUR", "Bitcoin EUR", 1.0, 10_000)), emptyMap(), listOf(btc))
+        assertEquals(listOf(Slice(AssetClass.OTHER, 10_000, 100.0)), b.assets)
+        assertEquals(0, b.stockCents)
+        assertEquals(emptyList(), b.missingIsin + b.missingTer + b.missingCountries)
     }
 
     @Test fun aStockIsAllStocksWithNoTerEvenWhenOneWasTyped() {

@@ -76,7 +76,7 @@ object Yahoo {
             marketCap = cap,
             marketCapCurrency = if (cap == null) "" else if (inPence) "GBP" else capCurrency,
         )
-        return if (fund.isStock && ownSector != null) fund.copy(sectors = mapOf(ownSector to 1.0)) else fund
+        return if (type == "EQUITY" && ownSector != null) fund.copy(sectors = mapOf(ownSector to 1.0)) else fund
     }
 
     /** The "raw" number of a Yahoo value such as {"raw": 0.002, "fmt": "0.20%"}; null when it is {}. */

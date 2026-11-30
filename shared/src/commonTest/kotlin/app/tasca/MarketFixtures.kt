@@ -14,6 +14,9 @@ internal const val EXTRAETF_GOLD = """{"count":1,"results":[{"isin":"IE00B4ND360
 
 internal const val EXTRAETF_SP500_SWAP = """{"count":1,"results":[{"isin":"IE00B3YCGJ38","fondname":"Invesco S&P 500 UCITS ETF (Acc)","ter":0.05,"asset_class":2,"portfolio_breakdown":{"asset_allocation_exposure_list":[{"code":"stock","value":100.0},{"code":"bond","value":0.0},{"code":"preferred","value":0.0},{"code":"convertible","value":0.0},{"code":"cash","value":0.0},{"code":"other","value":0.0}],"country_stocks_exposure_list":[{"code":"CH","value":0.26512},{"code":"CN","value":0.09448},{"code":"GB","value":0.03357},{"code":"IE","value":0.03462},{"code":"MX","value":0.04894},{"code":"US","value":99.52327}],"country_bond_exposure_list":[],"global_stock_exposure_list":[{"code":"basic_materials","value":1.58466},{"code":"consumer_cyclical","value":9.1933},{"code":"financial_services","value":12.03066},{"code":"real_estate","value":1.79752},{"code":"consumer_defense","value":4.88086},{"code":"healthcare","value":10.2526},{"code":"utilities","value":2.08834},{"code":"communication_services","value":8.41913},{"code":"industrials","value":7.6084},{"code":"technology","value":38.23541},{"code":"energy","value":3.90912}],"currency_allocations":[{"code":"Unbekannt","value":100.0}],"items":[{"name":"TRS S&P 500 NR USD","isin":"","weight":100.0,"breakdown_type":"derivatives"}],"index_date_last_update":"2026-10-31","marketcap_giant":44.19834,"marketcap_large":35.04352,"marketcap_medium":19.65812,"marketcap_small":1.07692,"marketcap_micro":0.0}}]}"""
 
+/** A gold note: no mix, no countries, its class says commodities. */
+internal const val EXTRAETF_XETRA_GOLD = """{"count":1,"results":[{"isin":"DE000A0S9GB0","fondname":"Xetra-Gold","ter":0.0,"asset_class":4,"portfolio_breakdown":{"asset_allocation_exposure_list":[],"country_stocks_exposure_list":[],"global_stock_exposure_list":[],"currency_allocations":[],"items":[],"index_date_last_update":null}}]}"""
+
 internal const val EXTRAETF_NOT_FOUND = """{"count":0,"next":null,"previous":null,"results":[]}"""
 
 internal const val ONVISTA_TICKER_VWCE = """{"searchValue":"VWCE","list":[{"entityType":"FUND","isin":"IE00BK5BQT80","symbol":"VWCE","name":"Vanguard FTSE All-World UCITS ETF USD Acc."}]}"""
@@ -34,6 +37,11 @@ internal const val ONVISTA_NAME_MWRD = """{"searchValue":"Amundi Core MSCI World
 internal const val ONVISTA_TICKER_SPYG = """{"searchValue":"SPYG","list":[{"entityType":"FUND","isin":"IE00B6S2Z822","symbol":"SPYG","name":"SPDR S&P UK Dividend Aristocrats UCITS ETF GBP Dis."},{"entityType":"STOCK","isin":"CA8521931011","symbol":"YSR","name":"Spyglass Resources"},{"entityType":"STOCK","isin":"US85220G1094","name":"Spyglass Pharma"},{"entityType":"FUND","isin":"IE000W45OPR2","name":"Spyglass US Growth Fund (UCITS) - A EUR ACC"},{"entityType":"FUND","isin":"IE000DPM0BI2","name":"ARAVIS FDS.-SPYGL.US GROWTH FD REG.SHS E USD ACC. ON"},{"entityType":"FUND","isin":"IE00059W02P6","name":"ARAVIS FDS.-SPYGL.US GROWTH FD REG.SHS E USD DIS. ON"},{"entityType":"FUND","isin":"IE00BNKVNL50","name":"Spyglass US Growth Fund (UCITS) - A EUR ACC H"},{"entityType":"FUND","isin":"IE00BK6SBD77","name":"Spyglass US Growth Fund (UCITS) - I EUR ACC"},{"entityType":"FUND","isin":"IE00BK6SBG09","name":"Spyglass US Growth Fund (UCITS) - I GBP ACC H"},{"entityType":"FUND","isin":"IE00BK6SBJ30","name":"Spyglass US Growth Fund (UCITS) - I GBP ACC"}]}"""
 
 internal const val ONVISTA_NAME_MEUD = """{"searchValue":"Amundi Core Stoxx Europe 600 UCITS ETF Acc","list":[]}"""
+
+/** Yahoo calls Xetra-Gold EQUITY, with no company profile. */
+internal const val XETRA_GOLD_JSON = """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"EQUITY","symbol":"4GLD.DE","longName":"Xetra-Gold"},"summaryDetail":{"currency":"EUR","marketCap":{}}}],"error":null}}"""
+
+internal const val BTC_EUR_JSON = """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"CRYPTOCURRENCY","symbol":"BTC-EUR","longName":"Bitcoin EUR"},"summaryDetail":{"currency":"EUR","marketCap":{"raw":1074377719808}},"assetProfile":{}}],"error":null}}"""
 
 internal const val ENEL_CAP_JSON = """{"quoteSummary":{"result":[{"assetProfile":{"country":"Italy","sectorKey":"utilities"},"summaryDetail":{"marketCap":{"raw":95912976384},"currency":"EUR"},"quoteType":{"quoteType":"EQUITY","symbol":"ENEL.MI"}}],"error":null}}"""
 

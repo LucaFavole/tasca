@@ -210,7 +210,8 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
     /**
      * Fetches what every held symbol is made of, when the user asks for it. Yahoo gives a stock's country, sector and
      * size, and a fund's asset mix, sectors and TER. With an ISIN, extraETF gives a fund's countries, sectors, sizes,
-     * currencies and largest positions.
+     * currencies and largest positions; an ISIN the user set is always asked for, whatever Yahoo's type. A stock, a
+     * cryptocurrency or the like, and a symbol Yahoo has never answered for, are not looked up.
      * A fund without an ISIN the user set is matched again on every update: onvista must find exactly one fund with
      * the holding's name, and extraETF's name for that ISIN must be the holding's too. Otherwise the fund keeps no
      * matched ISIN and asks the user for one; only when onvista or extraETF can't be asked does the stored match stay.
@@ -244,24 +245,26 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val stored = dao.fund(symbol) ?: Fund(symbol)
             val name = names[symbol].orEmpty()
             val userIsin = stored.typed.isin
-            val profile = ask(FundSource.YAHOO) { yahoo.fundProfile(symbol) }?.takeUnless { it.isEmpty }
-                ?.let { if (it.isStock) inUsd(it, usdRates) else it }?.copy(fetchedAt = now)
+            val answer = ask(FundSource.YAHOO) { yahoo.fundProfile(symbol) }
+            val profile = answer?.takeUnless { it.isEmpty }?.let { inUsd(it, usdRates) }?.copy(fetchedAt = now)
             val known = profile ?: stored.yahoo
             var matched = stored.matchedIsin
             var look: LookThrough? = null
-            if (!known.isStock) {
-                if (userIsin != null) ask(FundSource.EXTRA_ETF) { extraEtf.fund(userIsin) }?.let {
+            when {
+                userIsin != null -> ask(FundSource.EXTRA_ETF) { extraEtf.fund(userIsin) }?.let {
                     if (it.isEmpty) unknownIsin += symbol else look = it
-                } else {
+                }
+                answer == null && known.isEmpty || known.isStock || known.isOther -> Unit
+                else -> {
                     var searched = false
-                    val found = ask(FundSource.ONVISTA) { onvista.findIsin(symbol, name).also { searched = true } }
-                    val candidate = if (searched) found else stored.matchedIsin
+                    val onvistaIsin = ask(FundSource.ONVISTA) { onvista.findIsin(symbol, name).also { searched = true } }
+                    val candidate = if (searched) onvistaIsin else stored.matchedIsin
                     if (searched) matched = null
                     if (candidate != null) {
-                        val answer = ask(FundSource.EXTRA_ETF) { extraEtf.fund(candidate) }
+                        val found = ask(FundSource.EXTRA_ETF) { extraEtf.fund(candidate) }
                         when {
-                            answer == null -> matched = stored.matchedIsin
-                            !answer.isEmpty && FundName.same(answer.name, name) -> { matched = candidate; look = answer }
+                            found == null -> matched = stored.matchedIsin
+                            !found.isEmpty && FundName.same(found.name, name) -> { matched = candidate; look = found }
                             else -> matched = null
                         }
                     }
