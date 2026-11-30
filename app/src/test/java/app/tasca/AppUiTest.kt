@@ -5,9 +5,12 @@ import android.app.Application
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -16,20 +19,27 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tasca.data.Account
+import app.tasca.data.Fund
+import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.get
+import app.tasca.domain.AssetClass
 import app.tasca.domain.Money
 import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
+import app.tasca.domain.Region
+import app.tasca.domain.Sector
 import app.tasca.domain.today
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -276,6 +286,103 @@ class DefaultAccountTest {
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.openKeypad()
             compose.onNodeWithText("Carta").assertIsSelected()
+        }
+    }
+}
+
+/** Made-up holdings in Main: a stock ETF with a region split and Yahoo's TER, and a bond ETF with neither. */
+private fun seedInvestments(app: Application) = runBlocking {
+    val ledger = Ledger.get(app)
+    ledger.ensureSeeded()
+    val main = ledger.dao.accounts().single().id
+    ledger.dao.upsertHolding(Holding(1, main, "TASCA-WORLD.TEST", "World ETF", 10.0, 600_000))
+    ledger.dao.upsertHolding(Holding(2, main, "TASCA-BOND.TEST", "Bond ETF", 5.0, 400_000))
+    val now = System.currentTimeMillis()
+    ledger.dao.upsertFund(Fund(
+        "TASCA-WORLD.TEST", type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0), sectors = mapOf(Sector.TECHNOLOGY to 1.0),
+        yahooTerPct = 0.2, regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0), fetchedAt = now,
+    ))
+    ledger.dao.upsertFund(Fund("TASCA-BOND.TEST", type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0), fetchedAt = now))
+}
+
+private fun ComposeTestRule.openInvestments() {
+    waitUntilAtLeastOneExists(hasText("Accounts"), 30_000)
+    onNodeWithText("Accounts").performClick()
+    waitUntilAtLeastOneExists(hasText("Investments"), 30_000)
+    onNodeWithText("Investments").performClick()
+    waitUntilAtLeastOneExists(hasText("Breakdown"), 30_000)
+}
+
+/** Investments switches to Breakdown, which splits the holdings and lists the fund without a region split. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class InvestmentBreakdownTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun breakdownShowsTheSplitAndOpensAFundMissingItsRegions() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedInvestments(app)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.openInvestments()
+            compose.onNodeWithText("Holdings").assertIsSelected()
+            compose.waitUntilAtLeastOneExists(hasText("World ETF"), 30_000)
+
+            compose.onNodeWithText("Breakdown").performClick()
+            compose.onNodeWithText("Breakdown").assertIsSelected()
+            compose.waitUntilAtLeastOneExists(hasText("Asset mix"), 30_000)
+            compose.onNodeWithText("Stocks").assertExists()
+            compose.onNodeWithText("60,0%").assertExists()
+            compose.onNodeWithText(Money.format(600_000)).assertExists()
+            compose.onNodeWithText("North America").assertExists()
+            compose.onNodeWithText("42,0%").assertExists()
+            compose.onNodeWithText("Not set").assertExists()
+            compose.onNodeWithText("Technology").assertExists()
+            compose.onNodeWithText("about ${Money.format(1_200)} a year", substring = true).assertExists()
+            compose.onNodeWithText("World ETF").assertDoesNotExist()
+
+            compose.onNodeWithText("Add the region split of:").assertExists()
+            compose.onAllNodesWithText("Bond ETF")[0].performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
+            compose.onNodeWithText("Yahoo has no TER for this fund").assertExists()
+        }
+    }
+}
+
+/** The Fund details of a holding save a region split that adds up to 100% and refuse one that doesn't. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class FundDetailsTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private fun type(label: String, text: String) =
+        compose.onNode(hasText(label) and hasSetTextAction()).performScrollTo().performTextInput(text)
+
+    @Test fun savesOnlyASplitThatAddsUpTo100() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedInvestments(app)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.openInvestments()
+            compose.waitUntilAtLeastOneExists(hasText("Bond ETF"), 30_000)
+            compose.onNodeWithText("Bond ETF").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
+            compose.onNodeWithText("They apply to every account holding this fund", substring = true).assertExists()
+
+            type("TER", "0,1")
+            type("North America", "59,5")
+            type("Europe", "30")
+            compose.onNodeWithText("Total 89,5%, needs to be 100%").performScrollTo().assertExists()
+            compose.onNodeWithText("Save fund details").performScrollTo().assertIsNotEnabled()
+
+            type("Emerging markets", "10,5")
+            compose.onNodeWithText("Total 100%").assertExists()
+            compose.onNodeWithText("Save fund details").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Fund details saved"), 30_000)
+            val saved = runBlocking { Ledger.get(app).dao.fund("TASCA-BOND.TEST") }!!
+            assertEquals(0.1, saved.terPct)
+            assertEquals(mapOf(Region.NORTH_AMERICA to 59.5, Region.EUROPE to 30.0, Region.EMERGING to 10.5), saved.regions)
+            assertEquals(mapOf(AssetClass.BONDS to 1.0), saved.assets)
         }
     }
 }
