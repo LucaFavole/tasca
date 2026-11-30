@@ -11,7 +11,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-data class SymbolHit(val symbol: String, val name: String, val exchange: String, val type: String)
+/**
+ * One listing a symbol search found. [isin] is the searched ISIN when Yahoo listed this hit for it, so it is that
+ * security; null for a search by ticker or name, and for the funds with a similar name an ISIN search adds.
+ */
+data class SymbolHit(val symbol: String, val name: String, val exchange: String, val type: String, val isin: String? = null)
 
 /** A price in the instrument's own currency, already corrected for quotes in pence. */
 data class Price(val symbol: String, val price: Double, val previousClose: Double?, val currency: String)

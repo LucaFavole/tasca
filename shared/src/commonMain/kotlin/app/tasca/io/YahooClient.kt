@@ -15,14 +15,16 @@ class YahooClient(private val http: Http = ::httpGet) {
 
     /**
      * An ISIN search often returns only a foreign listing, so the fund's name is searched too and the
-     * listings are merged with euro exchanges first.
+     * listings are merged with euro exchanges first. Only the listings found by the ISIN itself carry it: the name
+     * search can add sibling funds, such as a fund's High Dividend Yield version.
      */
     fun search(query: String): List<SymbolHit> {
         val q = query.trim()
         val direct = Yahoo.parseSearch(get(SEARCH + Yahoo.enc(q)))
-        if (Isin.parse(q) == null || direct.isEmpty()) return direct
+        val isin = Isin.parse(q)
+        if (isin == null || direct.isEmpty()) return direct
         val byName = runCatching { Yahoo.parseSearch(get(SEARCH + Yahoo.enc(direct.first().name))) }.getOrDefault(emptyList())
-        return Yahoo.rank(direct + byName)
+        return Yahoo.rank(direct.map { it.copy(isin = isin) } + byName)
     }
 
     fun price(symbol: String): Price =
