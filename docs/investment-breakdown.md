@@ -42,49 +42,14 @@ The User-Agent `Mozilla/5.0` that the app sends today works for all three.
 - **Backup.** The values the user typed (TER, regions) go into a new optional "Fund details" sheet of the Excel export. Older files without that sheet import as before. Yahoo data is not exported; it is fetched again.
 - **Money** stays `Long` cents. Fractions and percents are `Double`.
 
-## Types (as built in step 2)
+## Types
 
-```kotlin
-// data/Entities.kt — Room table "fund", DB version 4 -> 5 by AutoMigration. Maps are stored as "KEY=value;KEY=value".
-@Entity(tableName = "fund")
-data class Fund(
-    @PrimaryKey val symbol: String,
-    val type: String = "",                              // Yahoo quoteType; "" when Yahoo has no data
-    val assets: Map<AssetClass, Double> = emptyMap(),   // Yahoo, fractions
-    val sectors: Map<Sector, Double> = emptyMap(),      // Yahoo, fractions; a stock has its own sector at 1
-    val country: String = "",                           // Yahoo, single stocks only
-    val yahooTerPct: Double? = null,
-    val terPct: Double? = null,                         // typed by the user, wins over yahooTerPct
-    val regions: Map<Region, Double> = emptyMap(),      // typed by the user, percents
-    val fetchedAt: Long = 0,
-)
-fun Holding.valueCents(quote: Quote?): Long            // market value in the app currency, or the cost
+Read the code for the signatures:
 
-// io/Yahoo.kt
-data class FundProfile(val type: String, val assets: Map<AssetClass, Double>, val sectors: Map<Sector, Double>,
-                       val country: String, val terPct: Double?)
-fun Yahoo.fundProfile(symbol: String): FundProfile?    // null when Yahoo has no such quote
-fun Yahoo.parseFundProfile(json: String): FundProfile?
-
-// domain/Allocation.kt — pure
-enum class AssetClass(val label: String) { STOCKS, BONDS, CASH, OTHER }
-enum class Sector(val label: String) { TECHNOLOGY, ..., UTILITIES; companion object { fun ofYahoo(key: String): Sector? } }
-enum class Region(val label: String) { NORTH_AMERICA, EUROPE, JAPAN, PACIFIC, EMERGING
-    companion object { fun ofCountry(country: String): Region?; fun isValidSplit(percents: Map<Region, Double>): Boolean } }
-
-data class Exposure(val assets: Map<AssetClass, Double>, val sectors: Map<Sector, Double>,
-                    val regions: Map<Region, Double>, val terPct: Double?, val isFund: Boolean)  // maps normalised to 1
-fun Fund.exposure(): Exposure                           // applies the stock rules and "user TER wins"
-data class Slice<K>(val key: K?, val cents: Long, val pct: Double)   // key == null: Unknown / No data / Not set
-data class Breakdown(val assets: List<Slice<AssetClass>>, val sectors: List<Slice<Sector>>,
-                     val regions: List<Slice<Region>>, val averageTerPct: Double?, val yearlyCostCents: Long,
-                     val missingTer: List<String>, val missingRegion: List<String>)
-object Allocation { fun of(positions: List<Pair<String, Long>>, exposures: Map<String, Exposure>): Breakdown }
-
-// data/Dao.kt and data/Ledger.kt
-fun LedgerDao.fundsFlow(): Flow<List<Fund>>
-suspend fun Ledger.saveFundDetails(symbol: String, terPct: Double?, regions: Map<Region, Double>)
-```
+- `data/Entities.kt`: `Fund` (Room table `fund`, DB 4 -> 5 by AutoMigration) embeds `FundProfile` (what Yahoo says, with `isStock` and `isEmpty`) and `TypedDetails` (the user's TER and region split, with `isValid` and `orElse`). Maps are stored as "KEY=value;KEY=value". `Holding.valueCents(quote)` is the market value or the cost.
+- `io/Yahoo.kt`: the parsers. `io/YahooClient.kt`: the requests and the session; `SessionRefused` when Yahoo gives no session.
+- `domain/Allocation.kt`: `AssetClass`, `Sector`, `Region`, `Slice`, `Breakdown` and `Allocation.of(holdings, quotes, funds)`.
+- `data/Ledger.kt`: `refreshFunds` (on the user's request only), `saveFundDetails(symbol, TypedDetails)`; `Ledger` takes the `YahooClient`.
 
 The slices of one breakdown add up to its total in cents exactly (largest remainder). Each list is sorted largest first with the null row last. `missingTer` and `missingRegion` hold symbols, largest first.
 
@@ -112,6 +77,8 @@ Details settled while building:
   - `InvestmentScreensTest` in `shared/src/jvmTest` renders both on the desktop JVM and writes PNGs to `shared/build/screenshots`. The Robolectric tests `InvestmentBreakdownTest` and `FundDetailsTest` in `AppUiTest.kt` were written without the Android SDK and have not run yet.
 - [ ] 4. Audit: thermo-nuclear bug and security review plus code quality review of `main...investment-breakdown`
 - [ ] 5. Fix the accepted findings
+  - Data, domain and io done: the fund row split into Yahoo's and the user's parts, `YahooClient` injected into `Ledger`, `Allocation.of(holdings, quotes, funds)`, the literal Fund details header, the tests split into `InvestmentsTest` (parsers), `YahooClientTest` and `FundRefreshTest`. Fund data is now fetched only on the user's request (`AppViewModel.refreshFunds`, `updatingFunds`).
+  - Left for the UI fix: the "Update fund data" button on the Breakdown view, and the Breakdown's empty hint, which still says fund data comes with the prices.
 - [ ] 6. Agent C, check: every test suite, `assembleDebug`, iOS compile, the live Yahoo flow through the app's own Kotlin HTTP code, emulator screenshots if an emulator exists
 - [ ] 7. Report to Luca. No push or PR until he asks.
 
