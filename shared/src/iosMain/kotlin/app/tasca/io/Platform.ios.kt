@@ -11,6 +11,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
+import platform.Foundation.HTTPShouldHandleCookies
 import platform.Foundation.NSData
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSHTTPURLResponse
@@ -104,7 +105,7 @@ internal actual fun httpGet(url: String, cookie: String?): HttpResponse {
     val nsUrl = NSURL(string = url)
     val request = NSMutableURLRequest(uRL = nsUrl).apply {
         setValue("Mozilla/5.0", forHTTPHeaderField = "User-Agent")
-        setHTTPShouldHandleCookies(false)
+        HTTPShouldHandleCookies = false
         if (cookie != null) setValue(cookie, forHTTPHeaderField = "Cookie")
         setTimeoutInterval(10.0)
     }
