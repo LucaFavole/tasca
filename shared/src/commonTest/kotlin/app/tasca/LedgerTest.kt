@@ -269,12 +269,9 @@ class LedgerTest {
         dao.upsertFund(Fund("ENEL.MI", FundProfile(type = "EQUITY", country = "Italy", fetchedAt = 1)))
         val backup = Xlsx.write(ledger.exportBook("EUR"))
         assertEquals(
-            listOf(
-                FundSheetRow("SWDA.MI", TypedDetails(0.2)), FundSheetRow("VWCE.DE", TypedDetails(0.19, "IE00BK5BQT80")),
-                FundSheetRow("XDWD.DE", TypedDetails(isin = "IE00BJ0KDQ92")),
-            ),
+            listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2)), FundSheetRow("VWCE.DE", TypedDetails(0.19, "IE00BK5BQT80"))),
             LedgerSheets.read(Xlsx.read(backup)).config.funds,
-            "the fetched data is fetched again, not backed up; a matched ISIN is",
+            "the fetched data and a matched ISIN are found again, not backed up, so a restore never makes a match the user's",
         )
 
         val phone = inMemoryLedger()
@@ -287,7 +284,6 @@ class LedgerTest {
                 listOf(
                     Fund("SWDA.MI", typed = TypedDetails(0.12, "IE00B4L5Y983")),
                     Fund("VWCE.DE", typed = TypedDetails(0.19, "IE00B3RBWM25")),
-                    Fund("XDWD.DE", typed = TypedDetails(isin = "IE00BJ0KDQ92")),
                 ),
                 phone.dao.funds(),
             )
