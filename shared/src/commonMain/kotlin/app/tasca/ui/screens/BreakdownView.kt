@@ -45,7 +45,6 @@ fun BreakdownView(holdings: List<Holding>, quotes: Map<String, Quote>, funds: Li
         SectionCard(title = "Asset mix") { Slices(b.assets, "Unknown") { it.label } }
         SectionCard(title = "Regions") {
             Slices(b.regions, "Not set") { it.label }
-            Missing("Add the region split of", b.missingRegion, bySymbol, onEdit)
         }
         SectionCard(title = "Sectors") {
             Text("Share of the stock part", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

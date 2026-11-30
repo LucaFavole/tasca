@@ -13,7 +13,6 @@ import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
-import app.tasca.domain.Region
 import app.tasca.domain.TradeSide
 import app.tasca.io.AccountSheetRow
 import app.tasca.io.Config
@@ -228,29 +227,27 @@ class LedgerTest {
 
     @Test fun theUsersFundDetailsAreSavedForTheSymbolAndChecked() = runTest {
         dao.upsertFund(Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), fetchedAt = 1))
-        val split = mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.2)
-        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.12, split))
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.12))
         ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19))
         assertEquals(
             listOf(
-                Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), TypedDetails(0.12, split), 1),
+                Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), TypedDetails(0.12), 1),
                 Fund("VWCE.DE", typed = TypedDetails(0.19)),
             ),
             dao.funds(),
         )
-        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(null, mapOf(Region.EUROPE to 90.0))) }
         assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(-0.1)) }
-        assertEquals(TypedDetails(0.12, split), dao.fund("SWDA.MI")!!.typed)
+        assertEquals(TypedDetails(0.12), dao.fund("SWDA.MI")!!.typed)
     }
 
     @Test fun fundDetailsRestoreOnlyWhatThePhoneHasNotTyped() = runTest {
         ledger.ensureSeeded()
-        val split = mapOf(Region.NORTH_AMERICA to 60.0, Region.EUROPE to 40.0)
-        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2, split))
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2))
+        ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19))
         dao.upsertFund(Fund("ENEL.MI", FundProfile(type = "EQUITY", country = "Italy"), fetchedAt = 1))
         val backup = Xlsx.write(ledger.exportBook("EUR"))
         assertEquals(
-            listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, split))),
+            listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2)), FundSheetRow("VWCE.DE", TypedDetails(0.19))),
             LedgerSheets.read(Xlsx.read(backup)).config.funds,
             "Yahoo's data is fetched again, not backed up",
         )
@@ -258,9 +255,9 @@ class LedgerTest {
         val phone = inMemoryLedger()
         try {
             phone.ensureSeeded()
-            phone.saveFundDetails("SWDA.MI", TypedDetails(0.12, emptyMap()))
+            phone.saveFundDetails("SWDA.MI", TypedDetails(0.12))
             phone.import(LedgerSheets.read(Xlsx.read(backup)))
-            assertEquals(listOf(Fund("SWDA.MI", typed = TypedDetails(0.12, split))), phone.dao.funds())
+            assertEquals(listOf(Fund("SWDA.MI", typed = TypedDetails(0.12)), Fund("VWCE.DE", typed = TypedDetails(0.19))), phone.dao.funds())
         } finally {
             phone.close()
         }
@@ -269,7 +266,7 @@ class LedgerTest {
     @Test fun erasingLeavesAnEmptyLedgerThatSeedsAgain() = runTest {
         ledger.ensureSeeded()
         ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR")))))
-        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2, emptyMap()))
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2))
         ledger.eraseAll()
         assertEquals(emptyList(), dao.allTxns())
         assertEquals(emptyList(), dao.funds())

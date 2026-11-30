@@ -51,10 +51,6 @@ enum class Region(val label: String) {
 
         /** The region of a company's home country as Yahoo writes it, "Italy" for example; any other country is emerging. */
         fun ofCountry(country: String): Region? = if (country.isBlank()) null else byCountry[country.trim()] ?: EMERGING
-
-        /** A typed split is all blank, or percents that add up to 100 give or take half a point. */
-        fun isValidSplit(percents: Map<Region, Double>): Boolean =
-            percents.isEmpty() || (percents.values.all { it >= 0 } && percents.values.sum() in 99.5..100.5)
     }
 }
 
@@ -67,14 +63,14 @@ private data class Exposure(
     val isFund: Boolean,
 ) {
     companion object {
-        /** An instrument nothing is known about yet, taken to be a fund so that it asks for its TER and regions. */
+        /** An instrument nothing is known about yet, taken to be a fund so that it asks for its TER. */
         val UNKNOWN = Exposure(emptyMap(), emptyMap(), emptyMap(), null, isFund = true)
     }
 }
 
 /**
  * A single stock is all stocks, in its own sector and its country's region, with no TER. A fund takes Yahoo's
- * asset mix and sectors and the regions the user typed; the user's TER wins over Yahoo's.
+ * asset mix and sectors, and no regions yet; the user's TER wins over Yahoo's.
  */
 private fun Fund.exposure(): Exposure =
     if (yahoo.isStock) Exposure(
@@ -82,7 +78,7 @@ private fun Fund.exposure(): Exposure =
         terPct = null, isFund = false,
     )
     else Exposure(
-        yahoo.assets.normalized(), yahoo.sectors.normalized(), typed.regions.normalized(), typed.terPct ?: yahoo.yahooTerPct, isFund = true,
+        yahoo.assets.normalized(), yahoo.sectors.normalized(), emptyMap(), typed.terPct ?: yahoo.yahooTerPct, isFund = true,
     )
 
 private fun <K> Map<K, Double>.normalized(): Map<K, Double> {
@@ -96,7 +92,7 @@ data class Slice<K>(val key: K?, val cents: Long, val pct: Double)
 
 /**
  * The portfolio split three ways, each list largest first with the null row last, and what it costs a year.
- * [missingTer] and [missingRegion] are the funds without a TER or a region split, largest first.
+ * [missingTer] are the funds without a TER, largest first.
  * [hasFundData] is false while no held symbol has a fund row yet.
  */
 data class Breakdown(
@@ -106,7 +102,6 @@ data class Breakdown(
     val averageTerPct: Double?,
     val yearlyCostCents: Long,
     val missingTer: List<String>,
-    val missingRegion: List<String>,
     val hasFundData: Boolean,
 )
 
@@ -130,7 +125,6 @@ object Allocation {
         var terWeight = 0L
         var terSum = 0.0
         val missingTer = mutableListOf<String>()
-        val missingRegion = mutableListOf<String>()
         for ((symbol, cents) in bySymbol) {
             if (cents <= 0) continue
             val e = exposures[symbol] ?: Exposure.UNKNOWN
@@ -141,7 +135,6 @@ object Allocation {
             spread(regions, value, e.regions)
             if (e.isFund) {
                 if (e.terPct != null) { terWeight += cents; terSum += value * e.terPct } else missingTer += symbol
-                if (e.regions.isEmpty()) missingRegion += symbol
             }
         }
         return Breakdown(
@@ -151,7 +144,6 @@ object Allocation {
             if (terWeight > 0) terSum / terWeight else null,
             (terSum / 100).roundToLong(),
             missingTer,
-            missingRegion,
             hasFundData = holdings.any { it.symbol in exposures },
         )
     }

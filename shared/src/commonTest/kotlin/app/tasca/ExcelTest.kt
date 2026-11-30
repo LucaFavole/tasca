@@ -4,15 +4,16 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.TxnKind
 import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
-import app.tasca.domain.Region
 import app.tasca.io.AccountSheetRow
 import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
+import app.tasca.io.Cell
 import app.tasca.io.Config
 import app.tasca.io.FundSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.RecurringSheetRow
+import app.tasca.io.Sheet
 import app.tasca.io.SheetRow
 import app.tasca.io.Xlsx
 import kotlinx.datetime.LocalDate
@@ -75,9 +76,8 @@ class ExcelTest {
     }
 
     private val funds = listOf(
-        FundSheetRow("SWDA.MI", TypedDetails(0.2, mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.0))),
-        FundSheetRow("VWCE.DE", TypedDetails(0.19, emptyMap())),
-        FundSheetRow("XEON.DE", TypedDetails(null, mapOf(Region.EUROPE to 100.0))),
+        FundSheetRow("SWDA.MI", TypedDetails(0.2)),
+        FundSheetRow("VWCE.DE", TypedDetails(0.19)),
     )
 
     @Test fun backupKeepsFundDetails() {
@@ -96,8 +96,25 @@ class ExcelTest {
         assertEquals(rows.size, parsed.rows.size)
     }
 
-    @Test fun aSplitThatDoesNotAddUpIsReported() {
-        val bad = listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, mapOf(Region.NORTH_AMERICA to 70.0))), funds[1])
+    @Test fun aFileWithTheOldRegionColumnsReadsItsTer() {
+        val old = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "TER %", "North America %", "Europe %", "Japan %", "Asia-Pacific developed %", "Emerging markets %")
+                    .map { Cell.Text(it) },
+                listOf(Cell.Text("SWDA.MI"), Cell.Num(0.2), Cell.Num(72.4), Cell.Num(15.1), Cell.Num(5.5), Cell.Num(3.0), Cell.Num(4.0)),
+                listOf(Cell.Text("VWCE.DE"), Cell.Num(0.19), Cell.Empty, Cell.Empty, Cell.Empty, Cell.Empty, Cell.Empty),
+            ),
+        )
+        val book = LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + old
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(book)))
+        assertEquals(emptyList(), parsed.problems)
+        assertEquals(funds, parsed.config.funds)
+    }
+
+    @Test fun aNegativeTerIsReported() {
+        val bad = listOf(FundSheetRow("SWDA.MI", TypedDetails(-0.2)), funds[1])
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = bad)))))
         assertEquals(listOf("Fund details row 3: unreadable"), parsed.problems)
         assertEquals(listOf(funds[1]), parsed.config.funds)

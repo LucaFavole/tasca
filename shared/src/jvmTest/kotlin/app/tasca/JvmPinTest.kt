@@ -6,7 +6,6 @@ import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
 import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
-import app.tasca.domain.Region
 import app.tasca.io.AccountSheetRow
 import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
@@ -61,8 +60,8 @@ class JvmPinTest {
             budgets = listOf(BudgetSheetRow("Casa", 90_000)),
             settings = mapOf("currency" to "EUR", "theme" to "DARK", "taxRate" to "26.0", "reminder" to "true"),
             funds = listOf(
-                FundSheetRow("SPYY.DE", TypedDetails(0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0))),
-                FundSheetRow("VWCE.DE", TypedDetails(0.19, emptyMap())),
+                FundSheetRow("SPYY.DE", TypedDetails(0.4)),
+                FundSheetRow("VWCE.DE", TypedDetails(0.19)),
             ),
         )
         val hashes = mutableMapOf<String, String>()
@@ -88,7 +87,7 @@ class JvmPinTest {
                 "xl/worksheets/sheet7.xml" to "0aaf46de933d5ef3cd39ea9f56152557661369a9c6bd34cfa6aaf913ae3d0fd5",
                 "xl/worksheets/sheet8.xml" to "d84bd0947371f46dac6959b1094b204c0e29c5c9493665be8ad560445ca8cab6",
                 "xl/worksheets/sheet9.xml" to "27d1c98e8368ac5481d0bbb2d97d839f6a9d24efefeac47c575ac6224a2d58bf",
-                "xl/worksheets/sheet10.xml" to "ba3f39580e43497998dee7e9c43bae7d05ebd68616d0c3fdd90fdc6d9c29ec12",
+                "xl/worksheets/sheet10.xml" to "12d0091a73fd3f5935350a7553de061674cb4024d06825a0502c5867a8b23b40",
             ),
             hashes,
         )

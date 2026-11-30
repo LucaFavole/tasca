@@ -5,7 +5,6 @@ import app.tasca.data.TypedDetails
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
 import app.tasca.domain.Money
-import app.tasca.domain.Region
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.math.abs
@@ -113,11 +112,8 @@ object LedgerSheets {
     private val CATEGORIES_HEADER = listOf("Category", "Type", "Color", "Icon")
     private val BUDGETS_HEADER = listOf("Category", "Monthly budget")
     private val SETTINGS_HEADER = listOf("Setting", "Value")
-    private val FUNDS_HEADER =
-        listOf("Symbol", "TER %", "North America %", "Europe %", "Japan %", "Asia-Pacific developed %", "Emerging markets %")
-
-    /** The region in each column of the Fund details sheet after Symbol and TER, fixed so old backups read the same. */
-    private val FUND_REGION_COLUMNS = listOf(Region.NORTH_AMERICA, Region.EUROPE, Region.JAPAN, Region.PACIFIC, Region.EMERGING)
+    /** Files from before regions came from a data source have region columns after these; reading ignores them. */
+    private val FUNDS_HEADER = listOf("Symbol", "TER %")
 
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
     private val CONFIG_SHEETS = setOf("accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details")
@@ -175,7 +171,7 @@ object LedgerSheets {
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
             table("Fund details", FUNDS_HEADER, config.funds.map { f ->
-                listOf(text(f.symbol), f.typed.terPct.cell()) + FUND_REGION_COLUMNS.map { f.typed.regions[it].cell() }
+                listOf(text(f.symbol), f.typed.terPct.cell())
             }),
         )
     }
@@ -293,8 +289,7 @@ object LedgerSheets {
         }.toMap()
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
-            val regions = FUND_REGION_COLUMNS.withIndex().mapNotNull { (c, region) -> r.getOrNull(c + 2)?.num()?.let { region to it } }.toMap()
-            val typed = TypedDetails(r.getOrNull(1)?.num(), regions)
+            val typed = TypedDetails(r.getOrNull(1)?.num())
             val valid = symbol.isNotEmpty() && typed.isValid
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
             FundSheetRow(symbol, typed).takeIf { valid }

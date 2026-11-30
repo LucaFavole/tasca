@@ -201,7 +201,7 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
 
     /** Saves what the user typed for [symbol], for every account holding it; Yahoo's data stays as it is. */
     suspend fun saveFundDetails(symbol: String, typed: TypedDetails) = transaction {
-        require(typed.isValid) { "The TER can't be negative and the regions must add up to 100%" }
+        require(typed.isValid) { "The TER can't be negative" }
         dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(typed = typed))
     }
 
@@ -256,8 +256,8 @@ class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
      * so restoring an old backup never overwrites what changed on the phone since. Likewise categories keep their
      * look, a regular payment already present (same name, type, account and start) is skipped, and a budget is
      * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
-     * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
-     * regions fill in only what the phone has not typed for that symbol yet.
+     * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER
+     * fills in only a symbol the phone has no TER typed for yet.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
