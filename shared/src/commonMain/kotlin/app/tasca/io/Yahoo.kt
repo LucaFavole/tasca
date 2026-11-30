@@ -16,33 +16,8 @@ data class SymbolHit(val symbol: String, val name: String, val exchange: String,
 /** A price in the instrument's own currency, already corrected for quotes in pence. */
 data class Price(val symbol: String, val price: Double, val previousClose: Double?, val currency: String)
 
-/** Yahoo Finance's public endpoints: symbol search (by ISIN, ticker or name), last price and fund make-up. */
+/** Reads Yahoo Finance's answers; [YahooClient] makes the requests. */
 object Yahoo {
-    /** How requests go out; tests put canned responses here. Changing it drops the session. */
-    internal var http: (url: String, cookie: String?) -> HttpResponse = ::httpGet
-        set(value) { field = value; session = null }
-
-    /** The cookie and crumb the fund endpoint asks for, kept until Yahoo refuses the crumb. */
-    private var session: Pair<String, String>? = null
-
-    private fun get(url: String): String = http(url, null).body
-
-    private const val SEARCH = "https://query2.finance.yahoo.com/v1/finance/search?quotesCount=10&newsCount=0&q="
-
-    private val ISIN = Regex("^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
-
-    /**
-     * An ISIN search often returns only a foreign listing, so the fund's name is searched too and the
-     * listings are merged with euro exchanges first.
-     */
-    fun search(query: String): List<SymbolHit> {
-        val q = query.trim()
-        val direct = parseSearch(get(SEARCH + enc(q)))
-        if (!ISIN.matches(q.uppercase()) || direct.isEmpty()) return direct
-        val byName = runCatching { parseSearch(get(SEARCH + enc(direct.first().name))) }.getOrDefault(emptyList())
-        return rank(direct + byName)
-    }
-
     private val exchangeOrder = listOf("XETRA", "Milan", "Paris", "Amsterdam", "Brussels", "Vienna", "Swiss", "London")
 
     fun rank(hits: List<SymbolHit>): List<SymbolHit> = hits
@@ -50,42 +25,15 @@ object Yahoo {
         .filterNot { it.name.contains("iNAV", ignoreCase = true) }
         .sortedBy { h -> exchangeOrder.indexOf(h.exchange).let { if (it < 0) exchangeOrder.size else it } }
 
-    fun price(symbol: String): Price =
-        parseChart(get("https://query1.finance.yahoo.com/v8/finance/chart/${enc(symbol)}?range=1d&interval=1d"))
-
-    /** How many units of [to] one unit of [from] is worth. */
-    fun rate(from: String, to: String): Double = if (from == to) 1.0 else price("$from$to=X").price
-
-    /** The make-up of [symbol]; empty when Yahoo has no such quote. */
-    fun fundProfile(symbol: String): FundProfile {
-        val url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/${enc(symbol)}" +
-            "?modules=quoteType,topHoldings,fundProfile,assetProfile&crumb="
-        val first = session ?: newSession()
-        val json = http(url + enc(first.second), first.first).body
-        if (!isInvalidCrumb(json)) return parseFundProfile(json)
-        val fresh = newSession()
-        return parseFundProfile(http(url + enc(fresh.second), fresh.first).body)
-    }
-
-    private fun newSession(): Pair<String, String> {
-        session = null
-        val cookie = http("https://fc.yahoo.com", null).cookies.firstOrNull { it.startsWith("A3=") }
-            ?: error("Yahoo gave no session cookie")
-        val crumb = http("https://query2.finance.yahoo.com/v1/test/getcrumb", cookie).body.trim()
-        check(crumb.isNotEmpty() && crumb.none { it.isWhitespace() || it == '{' }) { "Yahoo gave no crumb" }
-        return (cookie to crumb).also { session = it }
-    }
-
-    private fun isInvalidCrumb(json: String): Boolean =
-        runCatching { Json.parseToJsonElement(json).jsonObject["finance"].error()?.optString("description") == "Invalid Crumb" }
-            .getOrDefault(false)
-
     private fun JsonElement?.error(): JsonObject? = (this as? JsonObject)?.get("error") as? JsonObject
 
     fun parseFundProfile(json: String): FundProfile {
         val root = Json.parseToJsonElement(json).jsonObject
-        val summary = root["quoteSummary"] as? JsonObject
-            ?: error(root["finance"].error()?.optString("description") ?: "No fund data")
+        val summary = root["quoteSummary"] as? JsonObject ?: run {
+            val description = root["finance"].error()?.optString("description")
+            if (description == "Invalid Crumb") throw SessionRefused(description)
+            error(description ?: "No fund data")
+        }
         val result = (summary["result"] as? JsonArray)?.getOrNull(0) as? JsonObject
         if (result == null) {
             val e = summary.error()
@@ -183,9 +131,3 @@ object Yahoo {
 
     private const val HEX = "0123456789ABCDEF"
 }
-
-/** The body of a response, error bodies too, and the cookies it set as "name=value". */
-internal class HttpResponse(val body: String, val cookies: List<String> = emptyList())
-
-/** A GET to [url] with a browser user agent, 10 second timeouts and [cookie] as its Cookie header. */
-internal expect fun httpGet(url: String, cookie: String?): HttpResponse

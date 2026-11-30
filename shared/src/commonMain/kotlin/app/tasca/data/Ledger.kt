@@ -26,7 +26,7 @@ import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
 import app.tasca.io.RecurringSheetRow
 import app.tasca.io.SheetRow
-import app.tasca.io.Yahoo
+import app.tasca.io.YahooClient
 import app.tasca.domain.today
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -88,8 +88,8 @@ sealed interface Closing {
     data class MergeInto(val accountId: Long) : Closing
 }
 
-/** The single entry point for reading and changing the user's money data. */
-class Ledger(private val db: AppDb) {
+/** The single entry point for reading and changing the user's money data; [yahoo] fetches the market data. */
+class Ledger(private val db: AppDb, val yahoo: YahooClient = YahooClient()) {
     val dao = db.dao()
 
     suspend fun ensureSeeded() = transaction {
@@ -169,8 +169,8 @@ class Ledger(private val db: AppDb) {
         val symbols = dao.heldSymbols()
         val quotes = symbols.mapNotNull { symbol ->
             runCatching {
-                val p = Yahoo.price(symbol)
-                val rate = rates.getOrPut(p.currency) { Yahoo.rate(p.currency, appCurrency) }
+                val p = yahoo.price(symbol)
+                val rate = rates.getOrPut(p.currency) { yahoo.rate(p.currency, appCurrency) }
                 Quote(symbol, p.price, p.previousClose, p.currency, rate, now)
             }.onFailure { failed += symbol; lastError = it }.getOrNull()
         }
@@ -178,7 +178,7 @@ class Ledger(private val db: AppDb) {
         dao.upsertQuotes(quotes)
         val fresh = dao.funds().filter { now - it.fetchedAt < FUND_DATA_DAYS * 86_400_000L }.map { it.symbol }.toSet()
         for (symbol in symbols - fresh) {
-            val profile = runCatching { Yahoo.fundProfile(symbol) }.getOrNull() ?: continue
+            val profile = runCatching { yahoo.fundProfile(symbol) }.getOrNull() ?: continue
             transaction { dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(yahoo = profile, fetchedAt = now)) }
         }
         return failed
@@ -405,8 +405,8 @@ class Ledger(private val db: AppDb) {
         const val FUND_DATA_DAYS = 30
 
         /** The ledger in [builder]'s database, opened the same way on every platform. */
-        fun open(builder: RoomDatabase.Builder<AppDb>): Ledger =
-            Ledger(builder.setDriver(sqliteDriver()).setQueryCoroutineContext(Dispatchers.IO).build())
+        fun open(builder: RoomDatabase.Builder<AppDb>, yahoo: YahooClient = YahooClient()): Ledger =
+            Ledger(builder.setDriver(sqliteDriver()).setQueryCoroutineContext(Dispatchers.IO).build(), yahoo)
     }
 }
 

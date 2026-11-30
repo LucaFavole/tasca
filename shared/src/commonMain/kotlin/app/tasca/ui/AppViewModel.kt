@@ -25,7 +25,6 @@ import app.tasca.domain.isoCurrency
 import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
-import app.tasca.io.Yahoo
 import app.tasca.io.Xlsx
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
@@ -189,7 +188,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         }
     }
 
-    suspend fun searchSymbols(query: String): List<SymbolHit> = withContext(Dispatchers.IO) { Yahoo.search(query) }
+    suspend fun searchSymbols(query: String): List<SymbolHit> = withContext(Dispatchers.IO) { ledger.yahoo.search(query) }
 
     fun saveHolding(h: Holding) {
         io { dao.upsertHolding(h) }.invokeOnCompletion { refreshQuotes() }
@@ -217,8 +216,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     suspend fun livePrice(symbol: String): Pair<Double, String>? = withContext(Dispatchers.IO) {
         runCatching {
-            val p = Yahoo.price(symbol)
-            p.price * Yahoo.rate(p.currency, _currency.value) to p.currency
+            val p = ledger.yahoo.price(symbol)
+            p.price * ledger.yahoo.rate(p.currency, _currency.value) to p.currency
         }.getOrNull()
     }
 

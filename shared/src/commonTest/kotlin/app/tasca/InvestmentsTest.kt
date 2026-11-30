@@ -1,10 +1,14 @@
 package app.tasca
 
+import app.tasca.data.FundProfile
 import app.tasca.data.Holding
 import app.tasca.data.Portfolio
 import app.tasca.data.Quote
+import app.tasca.domain.AssetClass
+import app.tasca.domain.Sector
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
+import app.tasca.io.SessionRefused
 import app.tasca.io.SymbolHit
 import app.tasca.io.Yahoo
 import kotlin.test.Test
@@ -58,6 +62,34 @@ class InvestmentsTest {
             Yahoo.parseChart("""{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found"}}}""")
         }
         assertEquals("No data found", e.message)
+    }
+
+    @Test fun anEtfHasItsAssetMixSectorsAndTer() {
+        assertEquals(SWDA_PROFILE, Yahoo.parseFundProfile(SWDA_JSON))
+    }
+
+    @Test fun anEtfWithoutTerCountsPreferredSharesAsOther() {
+        val vwce = Yahoo.parseFundProfile(VWCE_JSON)
+        assertNull(vwce.yahooTerPct)
+        assertEquals(mapOf(AssetClass.STOCKS to 0.9995, AssetClass.OTHER to 2.9999999E-4 + 2.0E-4), vwce.assets)
+        assertEquals(11, vwce.sectors.size)
+        assertEquals(0.3149, vwce.sectors[Sector.TECHNOLOGY])
+    }
+
+    @Test fun aBondEtfHasNoSectors() {
+        assertEquals(
+            FundProfile("ETF", mapOf(AssetClass.BONDS to 0.9915, AssetClass.CASH to 0.0085), emptyMap(), "", 0.1),
+            Yahoo.parseFundProfile(AGGH_JSON),
+        )
+    }
+
+    @Test fun aStockIsAllItsOwnSectorAndHasItsCountry() {
+        assertEquals(ENEL_PROFILE, Yahoo.parseFundProfile(ENEL_JSON))
+    }
+
+    @Test fun anUnknownSymbolHasAnEmptyProfileAndARefusedCrumbFails() {
+        assertEquals(FundProfile(), Yahoo.parseFundProfile(UNKNOWN_JSON))
+        assertEquals("Invalid Crumb", assertFailsWith<SessionRefused> { Yahoo.parseFundProfile(INVALID_CRUMB_JSON) }.message)
     }
 
     @Test fun gainIsValueInAppCurrencyMinusCost() {
