@@ -29,7 +29,9 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.tasca.data.Fund
+import app.tasca.data.FundProfile
 import app.tasca.data.Holding
+import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Money
 import app.tasca.domain.Region
@@ -43,7 +45,6 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 /** The Breakdown view and the Fund details section, rendered on the desktop JVM; PNGs land in build/screenshots. */
 @OptIn(ExperimentalTestApi::class)
@@ -54,11 +55,14 @@ class InvestmentScreensTest {
     )
     private val funds = listOf(
         Fund(
-            "WORLD.MI", type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0),
-            sectors = mapOf(Sector.TECHNOLOGY to 0.5, Sector.FINANCIAL_SERVICES to 0.5), yahooTerPct = 0.2,
-            regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0),
+            "WORLD.MI",
+            FundProfile(
+                type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0),
+                sectors = mapOf(Sector.TECHNOLOGY to 0.5, Sector.FINANCIAL_SERVICES to 0.5), yahooTerPct = 0.2,
+            ),
+            TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)),
         ),
-        Fund("BOND.MI", type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0)),
+        Fund("BOND.MI", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0))),
     )
 
     private fun ComposeUiTest.show(theme: ColorTheme = ColorTheme.VIOLET, mode: ThemeMode = ThemeMode.LIGHT, content: @Composable () -> Unit) =
@@ -113,8 +117,8 @@ class InvestmentScreensTest {
     }
 
     @Test fun fundDetailsSaveOnlyASplitThatAddsUpTo100() = runDesktopComposeUiTest(840, 2000) {
-        var saved: Pair<Double?, Map<Region, Double>>? = null
-        show { FundDetails(Fund("WORLD.MI", type = "ETF", yahooTerPct = 0.2)) { ter, regions -> saved = ter to regions } }
+        var saved: TypedDetails? = null
+        show { FundDetails(Fund("WORLD.MI", FundProfile(type = "ETF", yahooTerPct = 0.2))) { saved = it } }
 
         onNodeWithText("From Yahoo: ", substring = true).assertExists()
         onNode(hasText("North America") and hasSetTextAction()).performTextInput("59,5")
@@ -126,14 +130,12 @@ class InvestmentScreensTest {
         onNode(hasText("Japan") and hasSetTextAction()).performTextInput("10,5")
         onNodeWithText("Total 100%").assertExists()
         onNodeWithText("Save fund details").assertIsEnabled().performClick()
-        val (ter, regions) = saved!!
-        assertNull(ter)
-        assertEquals(mapOf(Region.NORTH_AMERICA to 59.5, Region.EUROPE to 30.0, Region.JAPAN to 10.5), regions)
+        assertEquals(TypedDetails(null, mapOf(Region.NORTH_AMERICA to 59.5, Region.EUROPE to 30.0, Region.JAPAN to 10.5)), saved)
         png("fund-details-valid")
     }
 
     @Test fun aSingleStockShowsItsCountryRegionAndSector() = runDesktopComposeUiTest(840, 600) {
-        show { FundDetails(Fund("ACME.MI", type = "EQUITY", sectors = mapOf(Sector.UTILITIES to 1.0), country = "Italy")) { _, _ -> } }
+        show { FundDetails(Fund("ACME.MI", FundProfile(type = "EQUITY", sectors = mapOf(Sector.UTILITIES to 1.0), country = "Italy"))) {} }
         onNodeWithText("Italy · Europe · Utilities").assertExists()
         onNodeWithText("Save fund details").assertDoesNotExist()
     }

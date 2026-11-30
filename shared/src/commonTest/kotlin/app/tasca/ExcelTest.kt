@@ -2,6 +2,7 @@ package app.tasca
 
 import app.tasca.data.CategoryKind
 import app.tasca.data.TxnKind
+import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
 import app.tasca.domain.Region
 import app.tasca.io.AccountSheetRow
@@ -74,9 +75,9 @@ class ExcelTest {
     }
 
     private val funds = listOf(
-        FundSheetRow("SWDA.MI", 0.2, mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.0)),
-        FundSheetRow("VWCE.DE", 0.19, emptyMap()),
-        FundSheetRow("XEON.DE", null, mapOf(Region.EUROPE to 100.0)),
+        FundSheetRow("SWDA.MI", TypedDetails(0.2, mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.0))),
+        FundSheetRow("VWCE.DE", TypedDetails(0.19, emptyMap())),
+        FundSheetRow("XEON.DE", TypedDetails(null, mapOf(Region.EUROPE to 100.0))),
     )
 
     @Test fun backupKeepsFundDetails() {
@@ -96,7 +97,7 @@ class ExcelTest {
     }
 
     @Test fun aSplitThatDoesNotAddUpIsReported() {
-        val bad = listOf(FundSheetRow("SWDA.MI", 0.2, mapOf(Region.NORTH_AMERICA to 70.0)), funds[1])
+        val bad = listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, mapOf(Region.NORTH_AMERICA to 70.0))), funds[1])
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = bad)))))
         assertEquals(listOf("Fund details row 3: unreadable"), parsed.problems)
         assertEquals(listOf(funds[1]), parsed.config.funds)

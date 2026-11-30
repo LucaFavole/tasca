@@ -29,10 +29,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tasca.data.Account
 import app.tasca.data.Fund
+import app.tasca.data.FundProfile
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
+import app.tasca.data.TypedDetails
 import app.tasca.data.get
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Money
@@ -299,10 +301,12 @@ private fun seedInvestments(app: Application) = runBlocking {
     ledger.dao.upsertHolding(Holding(2, main, "TASCA-BOND.TEST", "Bond ETF", 5.0, 400_000))
     val now = System.currentTimeMillis()
     ledger.dao.upsertFund(Fund(
-        "TASCA-WORLD.TEST", type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0), sectors = mapOf(Sector.TECHNOLOGY to 1.0),
-        yahooTerPct = 0.2, regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0), fetchedAt = now,
+        "TASCA-WORLD.TEST",
+        FundProfile(type = "ETF", assets = mapOf(AssetClass.STOCKS to 1.0), sectors = mapOf(Sector.TECHNOLOGY to 1.0), yahooTerPct = 0.2),
+        TypedDetails(regions = mapOf(Region.NORTH_AMERICA to 70.0, Region.EUROPE to 30.0)),
+        fetchedAt = now,
     ))
-    ledger.dao.upsertFund(Fund("TASCA-BOND.TEST", type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0), fetchedAt = now))
+    ledger.dao.upsertFund(Fund("TASCA-BOND.TEST", FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0)), fetchedAt = now))
 }
 
 private fun ComposeTestRule.openInvestments() {
@@ -380,9 +384,8 @@ class FundDetailsTest {
             compose.onNodeWithText("Save fund details").performScrollTo().assertIsEnabled().performClick()
             compose.waitUntilAtLeastOneExists(hasText("Fund details saved"), 30_000)
             val saved = runBlocking { Ledger.get(app).dao.fund("TASCA-BOND.TEST") }!!
-            assertEquals(0.1, saved.terPct)
-            assertEquals(mapOf(Region.NORTH_AMERICA to 59.5, Region.EUROPE to 30.0, Region.EMERGING to 10.5), saved.regions)
-            assertEquals(mapOf(AssetClass.BONDS to 1.0), saved.assets)
+            assertEquals(TypedDetails(0.1, mapOf(Region.NORTH_AMERICA to 59.5, Region.EUROPE to 30.0, Region.EMERGING to 10.5)), saved.typed)
+            assertEquals(mapOf(AssetClass.BONDS to 1.0), saved.yahoo.assets)
         }
     }
 }

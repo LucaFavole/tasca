@@ -2,6 +2,7 @@ package app.tasca
 
 import app.tasca.data.CategoryKind
 import app.tasca.data.TxnKind
+import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
 import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
@@ -60,8 +61,8 @@ class JvmPinTest {
             budgets = listOf(BudgetSheetRow("Casa", 90_000)),
             settings = mapOf("currency" to "EUR", "theme" to "DARK", "taxRate" to "26.0", "reminder" to "true"),
             funds = listOf(
-                FundSheetRow("SPYY.DE", 0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0)),
-                FundSheetRow("VWCE.DE", 0.19, emptyMap()),
+                FundSheetRow("SPYY.DE", TypedDetails(0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0))),
+                FundSheetRow("VWCE.DE", TypedDetails(0.19, emptyMap())),
             ),
         )
         val hashes = mutableMapOf<String, String>()

@@ -12,10 +12,10 @@ import app.tasca.data.Ledger
 import app.tasca.data.Recurring
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
+import app.tasca.data.TypedDetails
 import app.tasca.domain.InsightsCalc
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
-import app.tasca.domain.Region
 import app.tasca.domain.Spoken
 import app.tasca.domain.SpokenParser
 import app.tasca.domain.TradeSide
@@ -197,8 +197,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun deleteHolding(id: Long) = io { dao.deleteHolding(id) }
 
     /** The TER and region split typed for [symbol], shared by every account holding it. */
-    fun saveFundDetails(symbol: String, terPct: Double?, regions: Map<Region, Double>) = io {
-        ledger.saveFundDetails(symbol, terPct, regions)
+    fun saveFundDetails(symbol: String, typed: TypedDetails) = io {
+        ledger.saveFundDetails(symbol, typed)
         say("Fund details saved")
     }
 

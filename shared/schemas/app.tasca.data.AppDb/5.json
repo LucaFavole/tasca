@@ -564,7 +564,7 @@
       },
       {
         "tableName": "fund",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `terPct` REAL, `regions` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`symbol`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `terPct` REAL, `regions` TEXT NOT NULL, PRIMARY KEY(`symbol`))",
         "fields": [
           {
             "fieldPath": "symbol",
@@ -573,49 +573,49 @@
             "notNull": true
           },
           {
-            "fieldPath": "type",
+            "fieldPath": "fetchedAt",
+            "columnName": "fetchedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "yahoo.type",
             "columnName": "type",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "assets",
+            "fieldPath": "yahoo.assets",
             "columnName": "assets",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "sectors",
+            "fieldPath": "yahoo.sectors",
             "columnName": "sectors",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "country",
+            "fieldPath": "yahoo.country",
             "columnName": "country",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "yahooTerPct",
+            "fieldPath": "yahoo.yahooTerPct",
             "columnName": "yahooTerPct",
             "affinity": "REAL"
           },
           {
-            "fieldPath": "terPct",
+            "fieldPath": "typed.terPct",
             "columnName": "terPct",
             "affinity": "REAL"
           },
           {
-            "fieldPath": "regions",
+            "fieldPath": "typed.regions",
             "columnName": "regions",
             "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fetchedAt",
-            "columnName": "fetchedAt",
-            "affinity": "INTEGER",
             "notNull": true
           }
         ],

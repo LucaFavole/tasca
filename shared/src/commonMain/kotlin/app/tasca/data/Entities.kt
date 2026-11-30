@@ -1,6 +1,7 @@
 package app.tasca.data
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -150,26 +151,42 @@ data class Quote(
 }
 
 /**
- * What one instrument is made of, shared by every account holding it. Yahoo's columns come with the price refresh
- * every 30 days; [terPct] and [regions] are typed by the user and no refresh touches them.
+ * What one instrument is made of, shared by every account holding it. [yahoo] comes with the price refresh every
+ * 30 days; [typed] is what the user typed, and no refresh touches it.
  */
 @Entity(tableName = "fund")
 data class Fund(
     @PrimaryKey val symbol: String,
-    /** Yahoo's quoteType, such as ETF, EQUITY or MUTUALFUND; empty when Yahoo has no data. */
+    @Embedded val yahoo: FundProfile = FundProfile(),
+    @Embedded val typed: TypedDetails = TypedDetails(),
+    val fetchedAt: Long = 0,
+)
+
+/** What Yahoo says about an instrument; everything is empty when Yahoo has no data. */
+data class FundProfile(
+    /** Yahoo's quoteType, such as ETF, EQUITY or MUTUALFUND. */
     val type: String = "",
-    /** Fractions of the fund in each asset class; empty when unknown. */
+    /** Fractions of the fund in each asset class. */
     val assets: Map<AssetClass, Double> = emptyMap(),
     /** Fractions of the stock part in each sector; a single stock has its own sector at 1. */
     val sectors: Map<Sector, Double> = emptyMap(),
     /** A single stock's home country, such as "Italy". */
     val country: String = "",
     val yahooTerPct: Double? = null,
-    val terPct: Double? = null,
-    /** Percents typed from the fund's factsheet. */
-    val regions: Map<Region, Double> = emptyMap(),
-    val fetchedAt: Long = 0,
-)
+) {
+    val isStock: Boolean get() = type == "EQUITY"
+}
+
+/** The TER and the split by region, in percents, that the user typed from a fund's factsheet. */
+data class TypedDetails(val terPct: Double? = null, val regions: Map<Region, Double> = emptyMap()) {
+    /** No TER or one that isn't negative, and a split that is blank or adds up to 100. */
+    val isValid: Boolean get() = (terPct == null || terPct >= 0) && Region.isValidSplit(regions)
+
+    val isEmpty: Boolean get() = terPct == null && regions.isEmpty()
+
+    /** These details, with each one left blank here taken from [other]. */
+    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, regions.ifEmpty { other.regions })
+}
 
 data class AccountBalance(
     val id: Long,

@@ -1,5 +1,6 @@
 package app.tasca.io
 
+import app.tasca.data.FundProfile
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Sector
 import kotlinx.serialization.json.Json
@@ -14,18 +15,6 @@ data class SymbolHit(val symbol: String, val name: String, val exchange: String,
 
 /** A price in the instrument's own currency, already corrected for quotes in pence. */
 data class Price(val symbol: String, val price: Double, val previousClose: Double?, val currency: String)
-
-/**
- * What Yahoo knows about an instrument's make-up: [type] is its quoteType, such as ETF or EQUITY; [assets] and
- * [sectors] are fractions, empty when Yahoo has none; a single stock has its own sector at 1 and its [country].
- */
-data class FundProfile(
-    val type: String,
-    val assets: Map<AssetClass, Double>,
-    val sectors: Map<Sector, Double>,
-    val country: String,
-    val terPct: Double?,
-)
 
 /** Yahoo Finance's public endpoints: symbol search (by ISIN, ticker or name), last price and fund make-up. */
 object Yahoo {
@@ -67,8 +56,8 @@ object Yahoo {
     /** How many units of [to] one unit of [from] is worth. */
     fun rate(from: String, to: String): Double = if (from == to) 1.0 else price("$from$to=X").price
 
-    /** The make-up of [symbol], or null when Yahoo has no such quote. */
-    fun fundProfile(symbol: String): FundProfile? {
+    /** The make-up of [symbol]; empty when Yahoo has no such quote. */
+    fun fundProfile(symbol: String): FundProfile {
         val url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/${enc(symbol)}" +
             "?modules=quoteType,topHoldings,fundProfile,assetProfile&crumb="
         val first = session ?: newSession()
@@ -93,14 +82,14 @@ object Yahoo {
 
     private fun JsonElement?.error(): JsonObject? = (this as? JsonObject)?.get("error") as? JsonObject
 
-    fun parseFundProfile(json: String): FundProfile? {
+    fun parseFundProfile(json: String): FundProfile {
         val root = Json.parseToJsonElement(json).jsonObject
         val summary = root["quoteSummary"] as? JsonObject
             ?: error(root["finance"].error()?.optString("description") ?: "No fund data")
         val result = (summary["result"] as? JsonArray)?.getOrNull(0) as? JsonObject
         if (result == null) {
             val e = summary.error()
-            return if (e?.optString("code") == "Not Found") null else error(e?.optString("description") ?: "No fund data")
+            return if (e?.optString("code") == "Not Found") FundProfile() else error(e?.optString("description") ?: "No fund data")
         }
         val type = result.obj("quoteType")?.optString("quoteType").orEmpty()
         val holdings = result.obj("topHoldings")
@@ -117,13 +106,14 @@ object Yahoo {
             .mapNotNull { (key, v) -> Sector.ofYahoo(key)?.let { s -> (v as? JsonObject)?.raw()?.let { s to it } } }
             .filter { it.second > 0 }.toMap()
         val ownSector = profile?.optString("sectorKey")?.let(Sector::ofYahoo)
-        return FundProfile(
+        val fund = FundProfile(
             type = type,
             assets = assets,
-            sectors = if (ownSector != null && type == "EQUITY") mapOf(ownSector to 1.0) else weightings,
+            sectors = weightings,
             country = profile?.optString("country").orEmpty(),
-            terPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100),
+            yahooTerPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100),
         )
+        return if (fund.isStock && ownSector != null) fund.copy(sectors = mapOf(ownSector to 1.0)) else fund
     }
 
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
