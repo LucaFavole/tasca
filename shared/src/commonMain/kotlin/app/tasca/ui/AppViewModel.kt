@@ -15,6 +15,7 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.InsightsCalc
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
+import app.tasca.domain.Region
 import app.tasca.domain.Spoken
 import app.tasca.domain.SpokenParser
 import app.tasca.domain.TradeSide
@@ -173,6 +174,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val holdings = dao.holdingsFlow().state(emptyList())
     val quotes = dao.quotesFlow().state(emptyList())
+    val funds = dao.fundsFlow().state(emptyList())
     val refreshing = MutableStateFlow(false)
 
     /** Fetches prices for every held symbol. Called on opening the Investments page and from its refresh button. */
@@ -193,6 +195,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         io { dao.upsertHolding(h) }.invokeOnCompletion { refreshQuotes() }
     }
     fun deleteHolding(id: Long) = io { dao.deleteHolding(id) }
+
+    /** The TER and region split typed for [symbol], shared by every account holding it. */
+    fun saveFundDetails(symbol: String, terPct: Double?, regions: Map<Region, Double>) = io {
+        ledger.saveFundDetails(symbol, terPct, regions)
+        say("Fund details saved")
+    }
 
     /** Capital gains tax rate used to prefill sales; 26% is the usual Italian rate on ETFs and stocks. */
     var taxRatePct: Double = stored.taxRatePct

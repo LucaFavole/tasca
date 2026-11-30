@@ -26,6 +26,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,8 +77,10 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
     val holdings by vm.holdings.collectAsStateWithLifecycle()
     val quotes by vm.quotes.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
+    val funds by vm.funds.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     var fetched by rememberSaveable { mutableStateOf(false) }
+    var breakdown by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!fetched) { fetched = true; vm.refreshQuotes() } }
 
     val bySymbol = quotes.associateBy { it.symbol }
@@ -88,6 +93,13 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
         else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, "Refresh prices") }
     }) {
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {
+            item {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false to "Holdings", true to "Breakdown").forEachIndexed { i, (b, label) ->
+                        SegmentedButton(breakdown == b, { breakdown = b }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                    }
+                }
+            }
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Total with gains", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -113,29 +125,32 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
                     FilledTonalButton(onClick = { onEdit(null) }) { Icon(Icons.Outlined.Add, null); Text("Add stock or ETF") }
                 }
             }
-            if (holdings.isEmpty()) item {
-                Text(
-                    "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
-                val p = Portfolio.of(list, bySymbol)
-                item(key = "a$accountId") {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            balances.firstOrNull { it.id == accountId }?.name.orEmpty(), Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                        )
-                        val cashCents = (balances.firstOrNull { it.id == accountId }?.balanceCents ?: 0) - p.investedCents
-                        Text(
-                            "cash ${Money.format(cashCents)} · ${Money.format(p.valueCents)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (cashCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+            when {
+                holdings.isEmpty() -> item {
+                    Text(
+                        "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                items(list, key = { it.id }) { h -> HoldingRow(h, bySymbol[h.symbol]) { onEdit(h.id) } }
+                breakdown -> item { BreakdownView(holdings, bySymbol, funds) { onEdit(it) } }
+                else -> holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
+                    val p = Portfolio.of(list, bySymbol)
+                    item(key = "a$accountId") {
+                        Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                balances.firstOrNull { it.id == accountId }?.name.orEmpty(), Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            )
+                            val cashCents = (balances.firstOrNull { it.id == accountId }?.balanceCents ?: 0) - p.investedCents
+                            Text(
+                                "cash ${Money.format(cashCents)} · ${Money.format(p.valueCents)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (cashCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    items(list, key = { it.id }) { h -> HoldingRow(h, bySymbol[h.symbol]) { onEdit(h.id) } }
+                }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
