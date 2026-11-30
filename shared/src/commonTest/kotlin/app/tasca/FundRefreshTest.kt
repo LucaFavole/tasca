@@ -36,6 +36,8 @@ class FundRefreshTest {
         "VWCE.DE" to "Vanguard FTSE All-World UCITS ETF USD Accumulation",
         "SWDA.MI" to "iShares Core MSCI World UCITS ETF USD (Acc)",
         "AGGH.MI" to "iShares Core Global Aggregate Bond UCITS ETF EUR Hedged (Acc)",
+        "IUSE.MI" to "iShares S&P 500 EUR Hedged UCITS ETF (Acc)",
+        "MWRD.MI" to "Amundi Core MSCI World UCITS ETF Acc",
     )
 
     private fun market(url: String) = when {
@@ -48,10 +50,13 @@ class FundRefreshTest {
         url.contains("/quoteSummary/VWCE.DE?") -> body(VWCE_JSON)
         url.contains("/quoteSummary/AGGH.MI?") -> body(AGGH_JSON)
         url.contains("/quoteSummary/ENEL.MI?") || url.contains("/quoteSummary/ISP.MI?") -> body(ENEL_JSON)
+        url.contains("/quoteSummary/IUSE.MI?") || url.contains("/quoteSummary/MWRD.MI?") -> body(SWDA_JSON)
         url.contains("/quoteSummary/") -> body(UNKNOWN_JSON)
         url.startsWith(ONVISTA) -> body(
             when (url.removePrefix(ONVISTA)) {
                 "VWCE" -> ONVISTA_TICKER_VWCE
+                "IUSE" -> ONVISTA_TICKER_IUSE
+                "Amundi+Core+MSCI+World+UCITS+ETF+Acc" -> ONVISTA_NAME_MWRD
                 "iShares+Core+MSCI+World+UCITS+ETF+USD+%28Acc%29" -> ONVISTA_NAME_SWDA
                 else -> """{"searchValue":"x"}"""
             },
@@ -125,6 +130,65 @@ class FundRefreshTest {
         )
         assertEquals(listOf("IE00B4L5Y983", "IE00BK5BQT80"), asked(EXTRAETF).map { it.removePrefix(EXTRAETF) }.sorted())
         assertEquals(emptyList(), dao.quotes(), "updating fund data fetches no prices")
+    }
+
+    @Test fun aTickerHitOnAnotherFundOrAHedgedSiblingStoresNoIsin() = runTest {
+        hold("IUSE.MI", "MWRD.MI")
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(listOf("IUSE.MI", "MWRD.MI"), r.needIsin)
+        assertEquals(listOf(null, null), dao.funds().map { it.isin })
+        assertEquals(emptyList(), asked(EXTRAETF), "no fund matched, so there is nothing to fetch")
+    }
+
+    @Test fun aMatchIsKeptOnlyWhenExtraEtfNamesTheSameFund() = runTest {
+        hold("VWCE.DE")
+        answer = { url -> if (url == EXTRAETF + "IE00BK5BQT80") body(SWDA_EXTRAETF.replace("IE00B4L5Y983", "IE00BK5BQT80")) else market(url) }
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(listOf("VWCE.DE"), r.needIsin)
+        val vwce = dao.fund("VWCE.DE")!!
+        assertEquals(null to LookThrough(), vwce.matchedIsin to vwce.extraEtf, "extraETF's fund is iShares Core MSCI World")
+    }
+
+    @Test fun aStoredMatchThatNoLongerHoldsIsDropped() = runTest {
+        hold("IUSE.MI")
+        val wrong = LookThrough(name = "iShares MSCI Emerging Markets Islamic UCITS ETF", assets = mapOf(AssetClass.STOCKS to 1.0), countries = mapOf("KR" to 1.0), fetchedAt = earlier)
+        dao.upsertFund(Fund("IUSE.MI", extraEtf = wrong, matchedIsin = "IE00B27YCP72"))
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(listOf("IUSE.MI") to 1, r.needIsin to r.updated)
+        val iuse = dao.fund("IUSE.MI")!!
+        assertNull(iuse.matchedIsin)
+        assertEquals(LookThrough(), iuse.extraEtf, "the data of the wrong fund goes with its ISIN")
+    }
+
+    @Test fun onvistaDownKeepsTheStoredMatchAndRefreshesItsData() = runTest {
+        hold("VWCE.DE")
+        dao.upsertFund(Fund("VWCE.DE", extraEtf = stored.extraEtf, matchedIsin = "IE00BK5BQT80"))
+        answer = { url -> if (url.startsWith(ONVISTA)) error("Timeout") else market(url) }
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(emptyList(), r.needIsin)
+        val vwce = dao.fund("VWCE.DE")!!
+        assertEquals("IE00BK5BQT80", vwce.matchedIsin)
+        assertEquals("Vanguard FTSE All-World UCITS ETF (Acc)" to now, vwce.extraEtf.name to vwce.extraEtf.fetchedAt)
+    }
+
+    @Test fun extraEtfDownKeepsTheStoredMatch() = runTest {
+        hold("VWCE.DE")
+        val matched = Fund("VWCE.DE", extraEtf = stored.extraEtf, matchedIsin = "IE00BK5BQT80")
+        dao.upsertFund(matched)
+        answer = { url -> if (url.startsWith(EXTRAETF) || url.contains("yahoo.com")) error("Timeout") else market(url) }
+
+        val r = ledger.refreshFunds(now)
+
+        assertEquals(0 to emptyList<String>(), r.updated to r.needIsin)
+        assertEquals(matched, dao.fund("VWCE.DE"))
     }
 
     @Test fun theIsinTheUserSetIsUsedAndNeverReplaced() = runTest {
