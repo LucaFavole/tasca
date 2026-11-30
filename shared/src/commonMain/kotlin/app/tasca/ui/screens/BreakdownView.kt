@@ -27,7 +27,6 @@ import app.tasca.data.Quote
 import app.tasca.domain.Allocation
 import app.tasca.domain.Money
 import app.tasca.domain.Slice
-import app.tasca.domain.exposure
 import app.tasca.domain.oneDecimal
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.SectionCard
@@ -36,12 +35,10 @@ import app.tasca.ui.formatTwoDecimals
 /** The portfolio split by asset class, region and sector, and what its funds cost a year. */
 @Composable
 fun BreakdownView(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>, onEdit: (Long) -> Unit) {
-    if (funds.none { f -> holdings.any { it.symbol == f.symbol } }) {
+    val b = remember(holdings, quotes, funds) { Allocation.of(holdings, quotes, funds) }
+    if (!b.hasFundData) {
         EmptyHint("Fund data is fetched from Yahoo Finance with the prices.")
         return
-    }
-    val b = remember(holdings, quotes, funds) {
-        Allocation.of(holdings.map { it.symbol to it.valueCents(quotes[it.symbol]) }, funds.associate { it.symbol to it.exposure() })
     }
     val bySymbol = holdings.associateBy { it.symbol }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,9 +1,12 @@
 package app.tasca.domain
 
 import app.tasca.data.Fund
+import app.tasca.data.Holding
+import app.tasca.data.Quote
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
+/** What a fund holds: shares, bonds, cash or anything else. */
 enum class AssetClass(val label: String) { STOCKS("Stocks"), BONDS("Bonds"), CASH("Cash"), OTHER("Other") }
 
 /** Morningstar's sectors, as Yahoo names them in a fund's weightings and a stock's profile. */
@@ -56,7 +59,7 @@ enum class Region(val label: String) {
 }
 
 /** What one instrument is made of; every map holds fractions summing to 1, or is empty when unknown. */
-data class Exposure(
+private data class Exposure(
     val assets: Map<AssetClass, Double>,
     val sectors: Map<Sector, Double>,
     val regions: Map<Region, Double>,
@@ -73,7 +76,7 @@ data class Exposure(
  * A single stock is all stocks, in its own sector and its country's region, with no TER. A fund takes Yahoo's
  * asset mix and sectors and the regions the user typed; the user's TER wins over Yahoo's.
  */
-fun Fund.exposure(): Exposure =
+private fun Fund.exposure(): Exposure =
     if (yahoo.isStock) Exposure(
         mapOf(AssetClass.STOCKS to 1.0), yahoo.sectors.normalized(), listOfNotNull(Region.ofCountry(yahoo.country)).associateWith { 1.0 },
         terPct = null, isFund = false,
@@ -94,6 +97,7 @@ data class Slice<K>(val key: K?, val cents: Long, val pct: Double)
 /**
  * The portfolio split three ways, each list largest first with the null row last, and what it costs a year.
  * [missingTer] and [missingRegion] are the funds without a TER or a region split, largest first.
+ * [hasFundData] is false while no held symbol has a fund row yet.
  */
 data class Breakdown(
     val assets: List<Slice<AssetClass>>,
@@ -103,17 +107,21 @@ data class Breakdown(
     val yearlyCostCents: Long,
     val missingTer: List<String>,
     val missingRegion: List<String>,
+    val hasFundData: Boolean,
 )
 
+/** Splits a portfolio by asset class, region and sector, and works out what its funds cost. */
 object Allocation {
     /**
-     * [positions] are symbols with their value in the app currency, one per holding; the same symbol may come
-     * more than once. A symbol missing from [exposures] counts as [Exposure.UNKNOWN].
-     * Assets and regions split the whole value; sectors split the stock part, and a holding whose asset mix is
-     * unknown counts in full towards their No data row. The TER average is over the funds that have one.
+     * Each holding weighs its value at its quote in the app currency, or its cost without one; holdings of the same
+     * symbol add up. A symbol without a row in [funds] counts as a fund nothing is known about.
+     * Assets and regions split the whole value; sectors split the stock part. A holding whose asset mix is unknown
+     * counts in full towards the sectors, spread over its sectors when it has them and in No data when it has none.
+     * The TER average is over the funds that have one.
      */
-    fun of(positions: List<Pair<String, Long>>, exposures: Map<String, Exposure>): Breakdown {
-        val bySymbol = positions.groupingBy { it.first }.fold(0L) { sum, p -> sum + p.second }
+    fun of(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>): Breakdown {
+        val exposures = funds.associate { it.symbol to it.exposure() }
+        val bySymbol = holdings.groupingBy { it.symbol }.fold(0L) { sum, h -> sum + h.valueCents(quotes[h.symbol]) }
             .entries.sortedByDescending { it.value }
         val total = bySymbol.sumOf { it.value }
         val assets = HashMap<AssetClass?, Double>()
@@ -144,6 +152,7 @@ object Allocation {
             (terSum / 100).roundToLong(),
             missingTer,
             missingRegion,
+            hasFundData = holdings.any { it.symbol in exposures },
         )
     }
 
