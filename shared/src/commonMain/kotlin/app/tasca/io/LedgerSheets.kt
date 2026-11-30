@@ -4,6 +4,7 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
 import app.tasca.domain.Money
+import app.tasca.domain.Region
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.math.abs
@@ -48,6 +49,9 @@ data class RecurringSheetRow(
 
 data class CategorySheetRow(val name: String, val kind: CategoryKind, val color: Int, val icon: String)
 
+/** What the user typed for an instrument: its TER and its split by region, in percents. */
+data class FundSheetRow(val symbol: String, val terPct: Double?, val regions: Map<Region, Double>)
+
 /** A monthly limit on an expense category. */
 data class BudgetSheetRow(val category: String, val monthlyCents: Long)
 
@@ -60,6 +64,7 @@ data class Config(
     val budgets: List<BudgetSheetRow> = emptyList(),
     /** App settings by key, e.g. "currency" to "EUR". */
     val settings: Map<String, String> = emptyMap(),
+    val funds: List<FundSheetRow> = emptyList(),
 )
 
 data class ParsedWorkbook(val rows: List<SheetRow>, val problems: List<String>, val config: Config = Config())
@@ -107,9 +112,10 @@ object LedgerSheets {
     private val CATEGORIES_HEADER = listOf("Category", "Type", "Color", "Icon")
     private val BUDGETS_HEADER = listOf("Category", "Monthly budget")
     private val SETTINGS_HEADER = listOf("Setting", "Value")
+    private val FUNDS_HEADER = listOf("Symbol", "TER %") + Region.entries.map { "${it.label} %" }
 
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
-    private val CONFIG_SHEETS = setOf("accounts", "investments", "regular payments", "categories", "budgets", "settings")
+    private val CONFIG_SHEETS = setOf("accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details")
 
     private fun table(name: String, header: List<String>, rows: List<List<Cell>>) =
         Sheet(name, listOf(listOf(Cell.Text(name.lowercase())), header.map { Cell.Text(it) }) + rows)
@@ -117,6 +123,7 @@ object LedgerSheets {
     private fun text(s: String?) = Cell.Text(s.orEmpty())
     private fun yes(b: Boolean) = Cell.Text(if (b) "yes" else "")
     private fun money(cents: Long) = Cell.Num(Money.toDouble(cents))
+    private fun Double?.cell() = if (this == null) Cell.Empty else Cell.Num(this)
 
     fun write(rows: List<SheetRow>, currency: String, config: Config = Config()): List<Sheet> {
         fun txnSheet(name: String, title: String, kind: TxnKind) = Sheet(
@@ -162,6 +169,9 @@ object LedgerSheets {
             }),
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
+            table("Fund details", FUNDS_HEADER, config.funds.map { f ->
+                listOf(text(f.symbol), f.terPct.cell()) + Region.entries.map { f.regions[it].cell() }
+            }),
         )
     }
 
@@ -276,7 +286,15 @@ object LedgerSheets {
         val settings = body(sheets, "Settings", "Setting").mapNotNull { r ->
             r.getOrNull(0)?.text()?.ifEmpty { null }?.let { it to r.getOrNull(1)?.text().orEmpty() }
         }.toMap()
-        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings))
+        val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
+            val symbol = r.getOrNull(0)?.text().orEmpty()
+            val ter = r.getOrNull(1)?.num()
+            val regions = Region.entries.withIndex().mapNotNull { (c, region) -> r.getOrNull(c + 2)?.num()?.let { region to it } }.toMap()
+            val valid = symbol.isNotEmpty() && (ter == null || ter >= 0) && Region.isValidSplit(regions)
+            if (!valid) problems += "Fund details row ${i + 3}: unreadable"
+            FundSheetRow(symbol, ter, regions).takeIf { valid }
+        }
+        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds))
     }
 
     private fun Field.matches(s: String) = names.contains(s.trim().lowercase())

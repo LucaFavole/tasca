@@ -3,10 +3,12 @@ package app.tasca
 import app.tasca.data.CategoryKind
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
+import app.tasca.domain.Region
 import app.tasca.io.AccountSheetRow
 import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
 import app.tasca.io.Config
+import app.tasca.io.FundSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.RecurringSheetRow
@@ -69,5 +71,34 @@ class ExcelTest {
         assertEquals(emptyList(), parsed.problems)
         assertEquals(config, parsed.config)
         assertEquals(rows.size, parsed.rows.size, "a payment named Data is not read as a transaction")
+    }
+
+    private val funds = listOf(
+        FundSheetRow("SWDA.MI", 0.2, mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.0)),
+        FundSheetRow("VWCE.DE", 0.19, emptyMap()),
+        FundSheetRow("XEON.DE", null, mapOf(Region.EUROPE to 100.0)),
+    )
+
+    @Test fun backupKeepsFundDetails() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = funds)))))
+        assertEquals(emptyList(), parsed.problems)
+        assertEquals(funds, parsed.config.funds)
+        assertEquals(rows.size, parsed.rows.size)
+    }
+
+    @Test fun aFileWithoutFundDetailsReadsAsBefore() {
+        val config = Config(holdings = listOf(HoldingSheetRow("Main", "SWDA.MI", "World", 2.0, 20_000)), funds = funds)
+        val old = LedgerSheets.write(rows, "EUR", config).filterNot { it.name == "Fund details" }
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(old)))
+        assertEquals(emptyList(), parsed.problems)
+        assertEquals(config.copy(funds = emptyList()), parsed.config)
+        assertEquals(rows.size, parsed.rows.size)
+    }
+
+    @Test fun aSplitThatDoesNotAddUpIsReported() {
+        val bad = listOf(FundSheetRow("SWDA.MI", 0.2, mapOf(Region.NORTH_AMERICA to 70.0)), funds[1])
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = bad)))))
+        assertEquals(listOf("Fund details row 3: unreadable"), parsed.problems)
+        assertEquals(listOf(funds[1]), parsed.config.funds)
     }
 }

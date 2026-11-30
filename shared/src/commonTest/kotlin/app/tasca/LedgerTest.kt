@@ -5,14 +5,17 @@ import app.tasca.data.Budget
 import app.tasca.data.CategoryKind
 import app.tasca.data.Closing
 import app.tasca.data.Defaults
+import app.tasca.data.Fund
 import app.tasca.data.Holding
 import app.tasca.data.Recurring
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
+import app.tasca.domain.Region
 import app.tasca.domain.TradeSide
 import app.tasca.io.AccountSheetRow
 import app.tasca.io.Config
+import app.tasca.io.FundSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
 import app.tasca.io.SheetRow
@@ -221,11 +224,36 @@ class LedgerTest {
         }
     }
 
+    @Test fun fundDetailsRestoreOnlyWhatThePhoneHasNotTyped() = runTest {
+        ledger.ensureSeeded()
+        val split = mapOf(Region.NORTH_AMERICA to 60.0, Region.EUROPE to 40.0)
+        ledger.saveFundDetails("SWDA.MI", 0.2, split)
+        dao.upsertFund(Fund("ENEL.MI", type = "EQUITY", country = "Italy", fetchedAt = 1))
+        val backup = Xlsx.write(ledger.exportBook("EUR"))
+        assertEquals(
+            listOf(FundSheetRow("SWDA.MI", 0.2, split)),
+            LedgerSheets.read(Xlsx.read(backup)).config.funds,
+            "Yahoo's data is fetched again, not backed up",
+        )
+
+        val phone = inMemoryLedger()
+        try {
+            phone.ensureSeeded()
+            phone.saveFundDetails("SWDA.MI", 0.12, emptyMap())
+            phone.import(LedgerSheets.read(Xlsx.read(backup)))
+            assertEquals(listOf(Fund("SWDA.MI", terPct = 0.12, regions = split)), phone.dao.funds())
+        } finally {
+            phone.close()
+        }
+    }
+
     @Test fun erasingLeavesAnEmptyLedgerThatSeedsAgain() = runTest {
         ledger.ensureSeeded()
         ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR")))))
+        ledger.saveFundDetails("SWDA.MI", 0.2, emptyMap())
         ledger.eraseAll()
         assertEquals(emptyList(), dao.allTxns())
+        assertEquals(emptyList(), dao.funds())
         assertEquals(emptyList(), dao.accounts())
         ledger.ensureSeeded()
         assertEquals(listOf("Main"), dao.accounts().map { it.name })

@@ -21,6 +21,7 @@ import app.tasca.io.AccountSheetRow
 import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
 import app.tasca.io.Config
+import app.tasca.io.FundSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
@@ -250,7 +251,8 @@ class Ledger(private val db: AppDb) {
      * so restoring an old backup never overwrites what changed on the phone since. Likewise categories keep their
      * look, a regular payment already present (same name, type, account and start) is skipped, and a budget is
      * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
-     * already in the file are not posted again.
+     * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
+     * regions fill in only what the phone has not typed for that symbol yet.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -336,6 +338,11 @@ class Ledger(private val db: AppDb) {
             ))
             newRecurring++
         }
+        for (f in config.funds) {
+            val old = dao.fund(f.symbol) ?: Fund(f.symbol)
+            val merged = old.copy(terPct = old.terPct ?: f.terPct, regions = old.regions.ifEmpty { f.regions })
+            if (merged != old) dao.upsertFund(merged)
+        }
         val budgeted = dao.budgets().map { it.categoryId }.toMutableSet()
         var newBudgets = 0
         for (b in config.budgets) {
@@ -371,6 +378,7 @@ class Ledger(private val db: AppDb) {
                     .map { CategorySheetRow(it.name, it.kind, it.color, it.icon) },
                 budgets = dao.budgets().map { BudgetSheetRow(categoryById.getValue(it.categoryId).name, it.monthlyCents) },
                 settings = settings,
+                funds = dao.funds().filter { it.terPct != null || it.regions.isNotEmpty() }.map { FundSheetRow(it.symbol, it.terPct, it.regions) },
             ),
         )
     }
