@@ -68,6 +68,27 @@ class ExtraEtfTest {
         assertEquals(mapOf(AssetClass.COMMODITIES to 1.0), ExtraEtf.parse(EXTRAETF_GOLD, "IE00B4ND3602").assets)
     }
 
+    @Test fun aHedgedFundsCurrencyForwardsAreNotCash() {
+        fun assets(vararg mix: Pair<String, Double>) = ExtraEtf.parse(
+            """{"count":1,"results":[{"isin":"IE00B3ZW0K18","asset_class":2,"portfolio_breakdown":{"asset_allocation_exposure_list":[""" +
+                mix.joinToString(",") { """{"code":"${it.first}","value":${it.second}}""" } + "]}}]}",
+            "IE00B3ZW0K18",
+        ).assets
+        assertEquals(mapOf(AssetClass.STOCKS to 1.0), assets("stock" to 101.29265, "cash" to 112.86297), "iShares S&P 500 EUR Hedged")
+        assertNear(
+            mapOf(AssetClass.STOCKS to 100.34452 / 100.38253, AssetClass.OTHER to 0.03801 / 100.38253),
+            assets("stock" to 100.34452, "cash" to 102.56174, "other" to 0.03801),
+            "iShares MSCI World EUR Hedged: stocks and other are scaled to the whole",
+        )
+        assertEquals(mapOf(AssetClass.BONDS to 1.0), assets("bond" to 101.88322, "cash" to 105.26691), "iShares J.P. Morgan EM Bond EUR Hedged")
+        assertNear(mapOf(AssetClass.STOCKS to 0.95, AssetClass.CASH to 0.05), assets("stock" to 95.0, "cash" to 120.0), "cash is the rest")
+        assertNear(
+            mapOf(AssetClass.BONDS to 0.9886528, AssetClass.CASH to 0.0326294),
+            assets("bond" to 98.86528, "cash" to 3.26294),
+            "a mix a little over the whole is left as it is",
+        )
+    }
+
     @Test fun onlyTheOtherShareTakesTheFundsClass() {
         fun assets(assetClass: Int, vararg mix: Pair<String, Double>) = ExtraEtf.parse(
             """{"count":1,"results":[{"isin":"LU0292106753","asset_class":$assetClass,"portfolio_breakdown":{"asset_allocation_exposure_list":[""" +

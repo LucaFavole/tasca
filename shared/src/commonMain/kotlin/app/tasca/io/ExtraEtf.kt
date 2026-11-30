@@ -40,8 +40,10 @@ object ExtraEtf {
             a.text("code")?.let { it to v / 100 }
         }.groupingBy { it.first }.fold(0.0) { sum, a -> sum + a.second }
             .ifEmpty { if (other == AssetClass.OTHER) emptyMap() else mapOf("other" to 1.0) }
-        val assets = mix.mapNotNull { (code, v) -> (if (code == "other") other else ASSET_CODES[code])?.let { it to v } }
-            .groupingBy { it.first }.fold(0.0) { sum, a -> sum + a.second }
+        val assets = cashAsRest(
+            mix.mapNotNull { (code, v) -> (if (code == "other") other else ASSET_CODES[code])?.let { it to v } }
+                .groupingBy { it.first }.fold(0.0) { sum, a -> sum + a.second },
+        )
         val sizes = listOf(
             CapSize.LARGE to p.number("marketcap_giant"), CapSize.LARGE to p.number("marketcap_large"),
             CapSize.MID to p.number("marketcap_medium"),
@@ -66,6 +68,21 @@ object ExtraEtf {
             asOf = p.text("index_date_last_update")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
         )
     }
+
+    /**
+     * [parts] of a fund whose mix may count its currency forwards as cash: a currency-hedged fund reports about 100%
+     * stocks or bonds plus about 100% cash. When the parts sum to more than [OVERFULL], cash is what the other parts
+     * leave of the fund, never below nothing, and those are scaled down to the whole only if they alone exceed it. A
+     * mix a little over the whole, from rounding or leverage, is left as it is.
+     */
+    private fun cashAsRest(parts: Map<AssetClass, Double>): Map<AssetClass, Double> {
+        if (parts.values.sum() <= OVERFULL) return parts
+        val held = parts - AssetClass.CASH
+        val sum = held.values.sum()
+        return if (sum >= 1) held.mapValues { it.value / sum } else held + (AssetClass.CASH to 1 - sum)
+    }
+
+    private const val OVERFULL = 1.1
 
     /**
      * The stock countries as fractions of the fund's stock part. The list holds percents of the whole fund, summing to
