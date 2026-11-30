@@ -106,7 +106,9 @@ Details settled while building:
 
 - [x] 1. Data check against the live Yahoo endpoints (this document)
 - [x] 2. Agent A, data and domain: cookie-aware HTTP, `Yahoo.fundProfile` and its parser, the `fund` table and migration, `Allocation`, refresh in `Ledger`, the Excel sheet, tests
-- [ ] 3. Agent B, UI: the toggle, the Breakdown view, the Fund details section, Robolectric screen tests
+- [x] 3. Agent B, UI: the toggle, the Breakdown view, the Fund details section, Robolectric screen tests
+  - The Breakdown view is `ui/screens/BreakdownView.kt`; the Fund details section is `FundDetails` in `ui/screens/HoldingScreen.kt`, with its own "Save fund details" button so that saving a fund's details never rewrites the holding.
+  - `InvestmentScreensTest` in `shared/src/jvmTest` renders both on the desktop JVM and writes PNGs to `shared/build/screenshots`. The Robolectric tests `InvestmentBreakdownTest` and `FundDetailsTest` in `AppUiTest.kt` were written without the Android SDK and have not run yet.
 - [ ] 4. Audit: thermo-nuclear bug and security review plus code quality review of `main...investment-breakdown`
 - [ ] 5. Fix the accepted findings
 - [ ] 6. Agent C, check: every test suite, `assembleDebug`, iOS compile, the live Yahoo flow through the app's own Kotlin HTTP code, emulator screenshots if an emulator exists
