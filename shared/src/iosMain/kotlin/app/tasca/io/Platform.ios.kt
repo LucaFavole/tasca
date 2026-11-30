@@ -12,6 +12,8 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
+import platform.Foundation.NSHTTPCookie
+import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
@@ -96,20 +98,30 @@ internal fun ByteArray.toNSData(): NSData =
 internal fun NSData.toByteArray(): ByteArray =
     ByteArray(length.toInt()).also { out -> if (out.isNotEmpty()) out.usePinned { memcpy(it.addressOf(0), bytes, length) } }
 
+// To verify on a Mac: the Set-Cookie of fc.yahoo.com comes back as "A3=...", and a Cookie header passed in is sent as given.
 @OptIn(BetaInteropApi::class)
-internal actual fun httpGet(url: String): String {
-    val request = NSMutableURLRequest(uRL = NSURL(string = url)).apply {
+internal actual fun httpGet(url: String, cookie: String?): HttpResponse {
+    val nsUrl = NSURL(string = url)
+    val request = NSMutableURLRequest(uRL = nsUrl).apply {
         setValue("Mozilla/5.0", forHTTPHeaderField = "User-Agent")
+        setHTTPShouldHandleCookies(false)
+        if (cookie != null) setValue(cookie, forHTTPHeaderField = "Cookie")
         setTimeoutInterval(10.0)
     }
     val done = dispatch_semaphore_create(0)
-    var body: String? = null
+    var response: HttpResponse? = null
     var failure: String? = null
-    NSURLSession.sharedSession.dataTaskWithRequest(request) { data, _, error ->
+    NSURLSession.sharedSession.dataTaskWithRequest(request) { data, head, error ->
         if (error != null) failure = error.localizedDescription
-        else body = data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding)?.toString() }.orEmpty()
+        else {
+            val fields = (head as? NSHTTPURLResponse)?.allHeaderFields.orEmpty()
+            val cookies = NSHTTPCookie.cookiesWithResponseHeaderFields(fields, forURL = nsUrl)
+                .map { (it as NSHTTPCookie).let { c -> "${c.name}=${c.value}" } }
+            val body = data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding)?.toString() }.orEmpty()
+            response = HttpResponse(body, cookies)
+        }
         dispatch_semaphore_signal(done)
     }.resume()
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER)
-    return body ?: error(failure ?: "No response from $url")
+    return response ?: error(failure ?: "No response from $url")
 }

@@ -167,10 +167,16 @@ interface LedgerDao {
     @Query("SELECT * FROM quote") suspend fun quotes(): List<Quote>
     @Upsert suspend fun upsertQuotes(q: List<Quote>)
 
+    @Query("SELECT * FROM fund ORDER BY symbol") fun fundsFlow(): Flow<List<Fund>>
+    @Query("SELECT * FROM fund ORDER BY symbol") suspend fun funds(): List<Fund>
+    @Query("SELECT * FROM fund WHERE symbol = :symbol") suspend fun fund(symbol: String): Fund?
+    @Upsert suspend fun upsertFund(f: Fund)
+
     @Query("DELETE FROM holding") suspend fun clearHoldings()
     @Query("DELETE FROM txn") suspend fun clearTxns()
     @Query("DELETE FROM recurring") suspend fun clearRecurring()
     @Query("DELETE FROM budget") suspend fun clearBudgets()
     @Query("DELETE FROM account") suspend fun clearAccounts()
     @Query("DELETE FROM category") suspend fun clearCategories()
+    @Query("DELETE FROM fund") suspend fun clearFunds()
 }

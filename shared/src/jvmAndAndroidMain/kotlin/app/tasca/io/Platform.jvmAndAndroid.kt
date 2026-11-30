@@ -44,14 +44,17 @@ internal actual fun zip(entries: List<Pair<String, ByteArray>>): ByteArray {
     return out.toByteArray()
 }
 
-internal actual fun httpGet(url: String): String {
+internal actual fun httpGet(url: String, cookie: String?): HttpResponse {
     val c = URL(url).openConnection() as HttpURLConnection
     c.setRequestProperty("User-Agent", "Mozilla/5.0")
+    if (cookie != null) c.setRequestProperty("Cookie", cookie)
     c.connectTimeout = 10_000
     c.readTimeout = 10_000
     return try {
-        val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream ?: error("HTTP ${c.responseCode}")
-        stream.bufferedReader().use { it.readText() }
+        val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        val cookies = c.headerFields.filterKeys { it.equals("Set-Cookie", ignoreCase = true) }.values.flatten()
+            .map { it.substringBefore(';').trim() }
+        HttpResponse(stream?.bufferedReader()?.use { it.readText() }.orEmpty(), cookies)
     } finally {
         c.disconnect()
     }

@@ -14,6 +14,7 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.execSQL
+import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
 import app.tasca.io.AccountSheetRow
@@ -34,13 +35,14 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 @Database(
-    entities = [Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class],
-    version = 4,
+    entities = [Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class],
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDb.TotalIsEverything::class),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4, spec = AppDb.AccountCodes::class),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 @TypeConverters(Converters::class)
@@ -156,8 +158,11 @@ class Ledger(private val db: AppDb) {
         }
     }
 
-    /** Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that failed. */
-    suspend fun refreshQuotes(appCurrency: String): List<String> {
+    /**
+     * Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that failed.
+     * Then fetches the make-up of each symbol whose fund data is missing or 30 days old; a failure there changes nothing.
+     */
+    suspend fun refreshQuotes(appCurrency: String, now: Long = Clock.System.now().toEpochMilliseconds()): List<String> {
         val rates = HashMap<String, Double>()
         val failed = mutableListOf<String>()
         var lastError: Throwable? = null
@@ -166,12 +171,32 @@ class Ledger(private val db: AppDb) {
             runCatching {
                 val p = Yahoo.price(symbol)
                 val rate = rates.getOrPut(p.currency) { Yahoo.rate(p.currency, appCurrency) }
-                Quote(symbol, p.price, p.previousClose, p.currency, rate, Clock.System.now().toEpochMilliseconds())
+                Quote(symbol, p.price, p.previousClose, p.currency, rate, now)
             }.onFailure { failed += symbol; lastError = it }.getOrNull()
         }
         if (symbols.isNotEmpty() && quotes.isEmpty()) throw lastError!!
         dao.upsertQuotes(quotes)
+        val fresh = dao.funds().filter { now - it.fetchedAt < FUND_DATA_DAYS * 86_400_000L }.map { it.symbol }.toSet()
+        for (symbol in symbols - fresh) {
+            val fetched = runCatching { Yahoo.fundProfile(symbol) }
+            if (fetched.isFailure) continue
+            val profile = fetched.getOrNull()
+            transaction {
+                val old = dao.fund(symbol) ?: Fund(symbol)
+                dao.upsertFund(old.copy(
+                    type = profile?.type.orEmpty(), assets = profile?.assets.orEmpty(), sectors = profile?.sectors.orEmpty(),
+                    country = profile?.country.orEmpty(), yahooTerPct = profile?.terPct, fetchedAt = now,
+                ))
+            }
+        }
         return failed
+    }
+
+    /** Saves what the user typed for [symbol], for every account holding it; Yahoo's data stays as it is. */
+    suspend fun saveFundDetails(symbol: String, terPct: Double?, regions: Map<Region, Double>) = transaction {
+        require(terPct == null || terPct >= 0) { "The TER can't be negative" }
+        require(Region.isValidSplit(regions)) { "The regions must add up to 100%" }
+        dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).copy(terPct = terPct, regions = regions))
     }
 
     /**
@@ -213,6 +238,7 @@ class Ledger(private val db: AppDb) {
 
     suspend fun eraseAll() = transaction {
         dao.clearHoldings(); dao.clearTxns(); dao.clearRecurring(); dao.clearBudgets(); dao.clearAccounts(); dao.clearCategories()
+        dao.clearFunds()
     }
 
     /**
@@ -377,6 +403,9 @@ class Ledger(private val db: AppDb) {
         db.useWriterConnection { it.immediateTransaction { block() } }
 
     companion object {
+        /** How old fund data may get before a refresh fetches it again. */
+        const val FUND_DATA_DAYS = 30
+
         /** The ledger in [builder]'s database, opened the same way on every platform. */
         fun open(builder: RoomDatabase.Builder<AppDb>): Ledger =
             Ledger(builder.setDriver(sqliteDriver()).setQueryCoroutineContext(Dispatchers.IO).build())

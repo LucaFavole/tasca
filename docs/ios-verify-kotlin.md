@@ -15,6 +15,7 @@ The Swift side, under `iosApp/`, has its own checklist in `docs/ios-verify.md`. 
 | `ios/WidgetSnapshot.kt` | Writes `widget.json` to the App Group `group.app.tasca`, then calls `reloadWidgets`. The shared `widgetSnapshot` in `shared/src/commonMain/kotlin/app/tasca/ui/WidgetSnapshot.kt` builds the file, and `WidgetSnapshotTest` pins its format on the JVM. |
 | `ui/Format.ios.kt`, `domain/Locale.ios.kt` | Dates, quantities, decimals and currency codes through `NSDateFormatter`, `NSNumberFormatter` and `NSLocale`. |
 | `ui/Ime.ios.kt` | Tells the keypad whether the keyboard is up. |
+| `io/Platform.ios.kt` | `httpGet`, the GET behind every Yahoo call. It sends a Cookie header it is given and returns the cookies a response sets, without the shared cookie storage. |
 
 ## Build the framework
 
@@ -85,6 +86,10 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 - [ ] **After a change.** Add an expense in the app. Within a second `widget.json` changes, and the balance and recent activity widgets on the Home Screen update. Refresh the prices on the Investments page: `netWorth` changes too.
 - [ ] **Recurring payments on foreground.** Create a monthly payment starting tomorrow. Send Tasca to the background, set the date to tomorrow in Settings > General > Date & Time, and return to Tasca. The payment appears on Home and the widget amount changes. On Android this happens at 23:00 instead.
 - [ ] **Colour themes.** Settings > Appearance lists Violet, Professional, Forest, Graphite and Midnight, with no Wallpaper. Each one recolours the app at once and is still set after a restart. With Midnight the Light, Dark and System buttons are greyed out. Set the phone to light mode and pick Midnight, then set the phone to dark mode and pick Light: in both cases the clock and battery at the top stay readable. If they don't, set the status bar style from the app's theme in `SystemBarIcons` in `Theme.ios.kt`.
+
+### Fund data from Yahoo
+
+- [ ] **Cookie and crumb.** Open Investments with an ETF held, for example `SWDA.MI`, and tap refresh. The prices update as before. Then the Breakdown view shows its sectors and asset mix, and its TER of 0.20%. If the prices update but the fund data never comes, put a breakpoint in `httpGet` in `Platform.ios.kt`: the call to `https://fc.yahoo.com` must return a cookie starting with `A3=`, and the next call must send it in its Cookie header. An empty cookie list means `NSHTTPCookie.cookiesWithResponseHeaderFields` did not read the 404 response's headers.
 
 ## Likely first fixes
 

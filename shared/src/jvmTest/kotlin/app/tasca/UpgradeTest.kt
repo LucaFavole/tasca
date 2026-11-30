@@ -5,8 +5,10 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import app.tasca.data.AppDb
+import app.tasca.data.Fund
 import app.tasca.data.Ledger
 import app.tasca.domain.Frequency
+import app.tasca.domain.Region
 import app.tasca.io.LedgerSheets
 import app.tasca.io.Xlsx
 import kotlinx.coroutines.flow.first
@@ -63,7 +65,7 @@ class UpgradeTest {
 
     private fun SQLiteConnection.single(sql: String): String = prepare(sql).use { it.step(); it.getText(0) }
 
-    @Test fun aVersion4DatabaseOpensWithItsDataAndNoMigration() = runTest {
+    @Test fun aVersion4DatabaseKeepsItsDataAndGetsTheFundTable() = runTest {
         val file = oldDatabase(4) {
             execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code) VALUES (1, 'Main', 0, 'wallet', 10000, 0, 'A1'), (2, 'Risparmi', 0, 'savings', 0, 0, 'A2')")
             execSQL("INSERT INTO category (id, name, kind, color, icon) VALUES (1, 'Casa', 'EXPENSE', 0, 'home'), (2, 'Stipendio', 'INCOME', 0, 'work')")
@@ -88,13 +90,16 @@ class UpgradeTest {
             val exported = LedgerSheets.read(Xlsx.read(Xlsx.write(ledger.exportBook("EUR"))))
             assertEquals(3, exported.rows.size)
             assertEquals(listOf(90_000L), exported.config.budgets.map { it.monthlyCents })
+            assertEquals(emptyList(), ledger.dao.funds())
+            ledger.saveFundDetails("SPYY.DE", 0.4, mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0))
+            assertEquals(listOf(Fund("SPYY.DE", terPct = 0.4, regions = mapOf(Region.NORTH_AMERICA to 64.0, Region.EMERGING to 36.0))), ledger.dao.funds())
         } finally {
             ledger.close()
         }
         val connection = BundledSQLiteDriver().open(file.path)
         try {
-            assertEquals("4", connection.single("PRAGMA user_version"))
-            assertEquals(schema(4).getValue("identityHash").jsonPrimitive.content, connection.single("SELECT identity_hash FROM room_master_table WHERE id = 42"))
+            assertEquals("5", connection.single("PRAGMA user_version"))
+            assertEquals(schema(5).getValue("identityHash").jsonPrimitive.content, connection.single("SELECT identity_hash FROM room_master_table WHERE id = 42"))
             assertEquals("it_IT", connection.single("SELECT locale FROM android_metadata"))
         } finally {
             connection.close()
