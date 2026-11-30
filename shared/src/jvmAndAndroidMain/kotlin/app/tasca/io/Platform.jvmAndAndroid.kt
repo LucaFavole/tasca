@@ -51,10 +51,11 @@ internal actual fun httpGet(url: String, cookie: String?): HttpResponse {
     c.connectTimeout = 10_000
     c.readTimeout = 10_000
     return try {
-        val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        val status = c.responseCode
+        val stream = if (status in 200..299) c.inputStream else c.errorStream
         val cookies = c.headerFields.filterKeys { it.equals("Set-Cookie", ignoreCase = true) }.values.flatten()
             .map { it.substringBefore(';').trim() }
-        HttpResponse(stream?.bufferedReader()?.use { it.readText() }.orEmpty(), cookies)
+        HttpResponse(stream?.bufferedReader()?.use { it.readText() }.orEmpty(), cookies, status)
     } finally {
         c.disconnect()
     }

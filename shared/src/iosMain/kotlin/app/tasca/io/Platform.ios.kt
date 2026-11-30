@@ -115,11 +115,13 @@ internal actual fun httpGet(url: String, cookie: String?): HttpResponse {
     NSURLSession.sharedSession.dataTaskWithRequest(request) { data, head, error ->
         if (error != null) failure = error.localizedDescription
         else {
-            val fields = (head as? NSHTTPURLResponse)?.allHeaderFields.orEmpty()
+            val http = head as? NSHTTPURLResponse
+            val fields = http?.allHeaderFields.orEmpty()
             val cookies = NSHTTPCookie.cookiesWithResponseHeaderFields(fields, forURL = nsUrl)
                 .map { (it as NSHTTPCookie).let { c -> "${c.name}=${c.value}" } }
             val body = data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding)?.toString() }.orEmpty()
-            response = HttpResponse(body, cookies)
+            // To verify on a Mac: statusCode is the HTTP status, such as 404 for a symbol Yahoo doesn't know.
+            response = HttpResponse(body, cookies, http?.statusCode?.toInt() ?: 200)
         }
         dispatch_semaphore_signal(done)
     }.resume()
