@@ -50,7 +50,7 @@ data class RecurringSheetRow(
 
 data class CategorySheetRow(val name: String, val kind: CategoryKind, val color: Int, val icon: String)
 
-/** What the user typed for an instrument, with the ISIN an update matched when the user set none. */
+/** What the user typed or picked for an instrument; an ISIN an update matched is not backed up, it is matched again. */
 data class FundSheetRow(val symbol: String, val typed: TypedDetails)
 
 /** A monthly limit on an expense category. */

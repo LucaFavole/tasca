@@ -490,7 +490,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                     .map { CategorySheetRow(it.name, it.kind, it.color, it.icon) },
                 budgets = dao.budgets().map { BudgetSheetRow(categoryById.getValue(it.categoryId).name, it.monthlyCents) },
                 settings = settings,
-                funds = dao.funds().filter { !it.typed.isEmpty || it.isin != null }.map { FundSheetRow(it.symbol, it.typed.copy(isin = it.isin)) },
+                funds = dao.funds().filter { !it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
             ),
         )
     }
