@@ -6,7 +6,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import app.tasca.domain.AssetClass
 import app.tasca.domain.Frequency
+import app.tasca.domain.Region
+import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToLong
 import kotlin.time.Clock
@@ -128,7 +131,10 @@ data class Holding(
     val name: String,
     val quantity: Double,
     val investedCents: Long,
-)
+) {
+    /** The market value in the app currency at [quote], or the cost while there is no price. */
+    fun valueCents(quote: Quote?): Long = quote?.valueCents(quantity) ?: investedCents
+}
 
 /** Last fetched price of a symbol, with the rate that converts it into the app currency. */
 @Entity(tableName = "quote")
@@ -142,6 +148,28 @@ data class Quote(
 ) {
     fun valueCents(quantity: Double): Long = (quantity * price * rateToApp * 100).roundToLong()
 }
+
+/**
+ * What one instrument is made of, shared by every account holding it. Yahoo's columns come with the price refresh
+ * every 30 days; [terPct] and [regions] are typed by the user and no refresh touches them.
+ */
+@Entity(tableName = "fund")
+data class Fund(
+    @PrimaryKey val symbol: String,
+    /** Yahoo's quoteType, such as ETF, EQUITY or MUTUALFUND; empty when Yahoo has no data. */
+    val type: String = "",
+    /** Fractions of the fund in each asset class; empty when unknown. */
+    val assets: Map<AssetClass, Double> = emptyMap(),
+    /** Fractions of the stock part in each sector; a single stock has its own sector at 1. */
+    val sectors: Map<Sector, Double> = emptyMap(),
+    /** A single stock's home country, such as "Italy". */
+    val country: String = "",
+    val yahooTerPct: Double? = null,
+    val terPct: Double? = null,
+    /** Percents typed from the fund's factsheet. */
+    val regions: Map<Region, Double> = emptyMap(),
+    val fetchedAt: Long = 0,
+)
 
 data class AccountBalance(
     val id: Long,
@@ -189,6 +217,21 @@ class Converters {
     @TypeConverter fun longToDate(v: Long?): LocalDate? = v?.let { LocalDate.fromEpochDays(it) }
     @TypeConverter fun freqToString(f: Frequency): String = f.name
     @TypeConverter fun stringToFreq(s: String): Frequency = Frequency.valueOf(s)
+    @TypeConverter fun assetsToString(m: Map<AssetClass, Double>): String = encode(m)
+    @TypeConverter fun stringToAssets(s: String): Map<AssetClass, Double> = decode(s)
+    @TypeConverter fun sectorsToString(m: Map<Sector, Double>): String = encode(m)
+    @TypeConverter fun stringToSectors(s: String): Map<Sector, Double> = decode(s)
+    @TypeConverter fun regionsToString(m: Map<Region, Double>): String = encode(m)
+    @TypeConverter fun stringToRegions(s: String): Map<Region, Double> = decode(s)
+
+    /** "STOCKS=0.995;CASH=0.005"; a name that is no longer an entry is dropped on reading. */
+    private fun encode(m: Map<out Enum<*>, Double>) = m.entries.joinToString(";") { "${it.key.name}=${it.value}" }
+
+    private inline fun <reified E : Enum<E>> decode(s: String): Map<E, Double> = s.split(';').mapNotNull { part ->
+        val key = enumValues<E>().firstOrNull { it.name == part.substringBefore('=') }
+        val value = part.substringAfter('=', "").toDoubleOrNull()
+        if (key == null || value == null) null else key to value
+    }.toMap()
 }
 
 /** Market value against cost for a set of holdings; holdings without a price yet count at cost. */
@@ -203,7 +246,7 @@ data class Portfolio(val valueCents: Long, val investedCents: Long, val unpriced
             for (h in holdings) {
                 val q = quotes[h.symbol]
                 if (q == null) unpriced++
-                value += q?.valueCents(h.quantity) ?: h.investedCents
+                value += h.valueCents(q)
             }
             return Portfolio(value, holdings.sumOf { it.investedCents }, unpriced)
         }
