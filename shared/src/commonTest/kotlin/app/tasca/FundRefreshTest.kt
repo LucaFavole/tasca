@@ -51,6 +51,8 @@ class FundRefreshTest {
         url.contains("/chart/SWDA.MI?") -> body(chartJson("SWDA.MI", 100.0))
         url.contains("/chart/ENEL.MI?") -> body(chartJson("ENEL.MI", 8.0))
         url.contains("/chart/EURUSD%3DX?") -> body(chartJson("EURUSD=X", 1.25))
+        url.contains("/chart/ZARUSD%3DX?") -> body(chartJson("ZARUSD=X", 0.05))
+        url.contains("/quoteSummary/NPN.JO?") -> body(NASPERS_JSON)
         url.contains("/quoteSummary/SWDA.MI?") -> body(SWDA_JSON)
         url.contains("/quoteSummary/VWCE.DE?") -> body(VWCE_JSON)
         url.contains("/quoteSummary/AGGH.MI?") -> body(AGGH_JSON)
@@ -233,6 +235,15 @@ class FundRefreshTest {
 
         assertEquals(emptyList(), r.needIsin, "it may be a stock")
         assertEquals(emptyList(), asked(ONVISTA))
+    }
+
+    @Test fun aJohannesburgStockIsSizedInRand() = runTest {
+        hold("NPN.JO")
+
+        ledger.refreshFunds(now)
+
+        assertEquals(470_417_539_072.0 * 0.05, dao.fund("NPN.JO")!!.yahoo.marketCapUsd!!, 1.0)
+        assertEquals(listOf("ZARUSD%3DX"), requests.filter { it.contains("/chart/") }.map { it.substringAfter("/chart/").substringBefore('?') })
     }
 
     @Test fun theIsinTheUserSetIsUsedAndNeverReplaced() = runTest {
