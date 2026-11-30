@@ -68,6 +68,23 @@ class ExtraEtfTest {
         assertEquals(mapOf(AssetClass.COMMODITIES to 1.0), ExtraEtf.parse(EXTRAETF_GOLD, "IE00B4ND3602").assets)
     }
 
+    @Test fun onlyTheOtherShareTakesTheFundsClass() {
+        fun assets(assetClass: Int, vararg mix: Pair<String, Double>) = ExtraEtf.parse(
+            """{"count":1,"results":[{"isin":"LU0292106753","asset_class":$assetClass,"portfolio_breakdown":{"asset_allocation_exposure_list":[""" +
+                mix.joinToString(",") { """{"code":"${it.first}","value":${it.second}}""" } + "]}}]}",
+            "LU0292106753",
+        ).assets
+        assertEquals(mapOf(AssetClass.OTHER to 1.0), assets(2, "other" to 100.0), "a short or leveraged swap ETF holds no stocks of its own")
+        assertNear(
+            mapOf(AssetClass.COMMODITIES to 0.9682387, AssetClass.BONDS to 0.0314966, AssetClass.CASH to 0.0002647),
+            assets(4, "bond" to 3.14966, "cash" to 0.02647, "other" to 96.82387),
+            "iShares Diversified Commodity Swap",
+        )
+        assertEquals(mapOf(AssetClass.COMMODITIES to 1.0), assets(4), "Xetra-Gold sends no mix at all")
+        assertEquals(emptyMap(), assets(2), "an equity fund without a mix has none")
+        assertEquals(mapOf(AssetClass.OTHER to 1.0), assets(4, "preferred" to 100.0), "preferred shares are never commodities")
+    }
+
     @Test fun aSwapBasedEtfReportsItsIndex() {
         val spx = ExtraEtf.parse(EXTRAETF_SP500_SWAP, "IE00B3YCGJ38")
         assertEquals(mapOf(AssetClass.STOCKS to 1.0), spx.assets)

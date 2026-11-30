@@ -14,12 +14,14 @@ import kotlinx.serialization.json.JsonObject
 /** Reads extraETF's fund detail answers; [ExtraEtfClient] makes the requests. */
 object ExtraEtf {
     private val ASSET_CODES = mapOf(
-        "stock" to AssetClass.STOCKS, "bond" to AssetClass.BONDS, "cash" to AssetClass.CASH,
-        "other" to AssetClass.OTHER, "preferred" to AssetClass.OTHER,
+        "stock" to AssetClass.STOCKS, "bond" to AssetClass.BONDS, "cash" to AssetClass.CASH, "preferred" to AssetClass.OTHER,
     )
 
-    /** extraETF's asset_class of a fund, for funds whose asset mix is all "other", as money market funds and ETCs. */
-    private val FUND_CLASSES = mapOf(2 to AssetClass.STOCKS, 3 to AssetClass.BONDS, 4 to AssetClass.COMMODITIES, 5 to AssetClass.CASH)
+    /**
+     * What the "other" share of a fund holds, by extraETF's asset_class: money market funds and commodity ETCs report
+     * what they hold as other. In a fund of any other class, such as a short or leveraged swap ETF, it stays Other.
+     */
+    private val OTHER_BY_FUND_CLASS = mapOf(4 to AssetClass.COMMODITIES, 5 to AssetClass.CASH)
 
     /**
      * What the fund with [isin] holds; empty when extraETF has no such fund (it lists no US-listed ones). Percents
@@ -32,14 +34,14 @@ object ExtraEtf {
         val fund = results.firstOrNull() as? JsonObject ?: return LookThrough()
         if (fund.text("isin") != isin) return LookThrough()
         val p = fund.obj("portfolio_breakdown") ?: error("extraETF sent no portfolio for $isin")
+        val other = fund.number("asset_class")?.toInt()?.let(OTHER_BY_FUND_CLASS::get) ?: AssetClass.OTHER
         val mix = p.array("asset_allocation_exposure_list").mapNotNull { a ->
             val v = a.number("value")?.takeIf { it > 0 } ?: return@mapNotNull null
             a.text("code")?.let { it to v / 100 }
         }.groupingBy { it.first }.fold(0.0) { sum, a -> sum + a.second }
-        val listed = mix.mapNotNull { (code, v) -> ASSET_CODES[code]?.let { it to v } }
+            .ifEmpty { if (other == AssetClass.OTHER) emptyMap() else mapOf("other" to 1.0) }
+        val assets = mix.mapNotNull { (code, v) -> (if (code == "other") other else ASSET_CODES[code])?.let { it to v } }
             .groupingBy { it.first }.fold(0.0) { sum, a -> sum + a.second }
-        val byClass = fund.number("asset_class")?.toInt()?.let(FUND_CLASSES::get)
-        val assets = if (byClass != null && listed.keys.all { it == AssetClass.OTHER }) mapOf(byClass to 1.0) else listed
         val sizes = listOf(
             CapSize.LARGE to p.number("marketcap_giant"), CapSize.LARGE to p.number("marketcap_large"),
             CapSize.MID to p.number("marketcap_medium"),
