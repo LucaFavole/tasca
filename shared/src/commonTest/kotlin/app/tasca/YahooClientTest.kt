@@ -2,6 +2,7 @@ package app.tasca
 
 import app.tasca.io.HttpResponse
 import app.tasca.io.SessionRefused
+import app.tasca.io.SymbolHit
 import app.tasca.io.YahooClient
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +52,28 @@ class YahooClientTest {
         }
         assertFailsWith<SessionRefused> { yahoo.fundProfile("SWDA.MI") }
         assertEquals(6, requests.size)
+    }
+
+    @Test fun onlyTheListingsFoundByAnIsinCarryIt() {
+        val yahoo = yahoo { url, _ ->
+            body(
+                when (url.substringAfter("&q=").uppercase()) {
+                    "IE00BK5BQT80" -> """{"quotes":[{"symbol":"VWRA.L","longname":"Vanguard FTSE All-World UCITS ETF","exchDisp":"London","typeDisp":"ETF"}]}"""
+                    else -> """{"quotes":[{"symbol":"VWCE.DE","longname":"Vanguard FTSE All-World UCITS ETF","exchDisp":"XETRA","typeDisp":"ETF"},""" +
+                        """{"symbol":"VHYL.MI","longname":"Vanguard FTSE All-World High Dividend Yield UCITS ETF","exchDisp":"Milan","typeDisp":"ETF"}]}"""
+                },
+            )
+        }
+        assertEquals(
+            listOf(
+                SymbolHit("VWCE.DE", "Vanguard FTSE All-World UCITS ETF", "XETRA", "ETF"),
+                SymbolHit("VHYL.MI", "Vanguard FTSE All-World High Dividend Yield UCITS ETF", "Milan", "ETF"),
+                SymbolHit("VWRA.L", "Vanguard FTSE All-World UCITS ETF", "London", "ETF", isin = "IE00BK5BQT80"),
+            ),
+            yahoo.search(" ie00bk5bqt80 "),
+            "the name search adds the High Dividend Yield sibling, which is another fund",
+        )
+        assertEquals(null, yahoo.search("Vanguard").first().isin, "a name search names no ISIN")
     }
 
     @Test fun noSessionCookieFailsWithoutAskingForTheFund() {
