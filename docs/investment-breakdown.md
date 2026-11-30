@@ -4,69 +4,78 @@ Branch: `investment-breakdown`. Status: **in progress**. Update the checkboxes a
 
 ## Goal
 
-A toggle at the top of the Investments page switches between **Holdings** (today's list) and **Breakdown**. Breakdown shows how the portfolio splits by asset class, region and sector, and what it costs: the average TER and the yearly cost in money.
+A toggle at the top of the Investments page switches between **Holdings** (today's list) and **Breakdown**. Breakdown shows what the portfolio is made of, with no breakdown typed by hand: regions first, then sectors, then company size (large, mid, small), plus countries, developed against emerging markets, currencies, the largest companies, the asset mix, and what the funds cost (average TER and the yearly cost in money).
 
-## What Yahoo Finance has (checked on 2026-11-30)
+## Sources (checked on 2026-11-30)
 
-The fund data comes from `https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}?modules=quoteType,topHoldings,fundProfile,assetProfile&crumb={crumb}`.
-
-| Data | Where | Coverage |
+| Source | Used for | Request |
 |---|---|---|
-| Sectors of an ETF | `topHoldings.sectorWeightings`: a list of one-key objects, for example `{"technology": {"raw": 0.3149}}` | All equity ETFs tried, UCITS ones included (VWCE.DE, SWDA.MI, CSPX.L, EIMI.MI, XDWD.DE). Bond ETFs have an empty list. |
-| Asset mix | `topHoldings.stockPosition`, `bondPosition`, `cashPosition`, `otherPosition` (`raw` fractions) | All ETFs tried. |
-| TER | `fundProfile.feesExpensesInvestment.annualReportExpenseRatio.raw` (a fraction: 0.002 is 0.20%) | Most ETFs. **Missing for VWCE.DE**, so the user can type it. |
-| Type | `quoteType.quoteType`: `ETF`, `EQUITY`, `MUTUALFUND`, ... | All. |
-| Country and sector of a single stock | `assetProfile.country` ("Italy"), `assetProfile.sectorKey` ("utilities") | All stocks tried. |
-| **Regions or countries of an ETF** | **Not available** in any quoteSummary module. | None. |
+| **extraETF** (primary for funds) | A fund's asset mix and asset class, stock countries, sectors, company sizes, currencies, ten largest positions, TER and portfolio date | `GET https://extraetf.com/api-v2/detail/?isin={ISIN}`, JSON, no key, no cookie |
+| **Yahoo Finance** | A single stock's country, sector and market cap; a fund's asset mix, sectors and TER as the fallback when extraETF has nothing | `quoteSummary/{symbol}?modules=quoteType,topHoldings,fundProfile,assetProfile,summaryDetail&crumb=` with the cookie and crumb below |
+| **onvista** | Only to find a fund's ISIN from its Yahoo symbol or name | `GET https://api.onvista.de/api/v1/instruments/query?searchValue={text}` |
+| onvista breakdowns (backup, not used) | Countries by ISIN, if extraETF ever goes away | `GET https://api.onvista.de/api/v1/funds/{entityValue}/breakdowns` |
 
-**Access.** The endpoint answers `Invalid Crumb` without a session. The session works this way:
+All requests send the User-Agent `Mozilla/5.0`. Only tickers, fund names and ISINs leave the phone.
+
+**extraETF.** `{"count":1,"results":[{...}]}`; an unknown ISIN, or a US-listed ETF, gives `{"count":0,"results":[]}`. In `results[0]`: `fondname`, `isin`, `ter` (a percent), `asset_class` (2 stocks, 3 bonds, 4 commodities, 5 money market), and `portfolio_breakdown` with `asset_allocation_exposure_list`, `country_stocks_exposure_list` (ISO alpha-2 codes), `global_stock_exposure_list` (11 sectors; `real_estate` and `consumer_defense` are spelled differently from Yahoo), `marketcap_giant|large|medium|small|micro` (percents of the stock part), `currency_allocations` (ISO 4217), `items` (the ten largest positions; `breakdown_type` is `stock` for a company) and `index_date_last_update`, the portfolio's date. Lists do not always sum to 100, values can be null, and the stock country list holds percents of the whole fund, summing to its stock share. A money market fund (XEON) and a gold ETC report their asset mix as 100% `other`; swap-based equity ETFs report their index's countries and sectors like any equity fund, and a swap as their one position.
+
+**Yahoo.** The endpoint answers `Invalid Crumb` without a session:
 
 1. `GET https://fc.yahoo.com` returns 404 but sets the `A3` cookie.
 2. `GET https://query2.finance.yahoo.com/v1/test/getcrumb` with `Cookie: A3=...` returns the crumb as plain text.
 3. quoteSummary calls send the same cookie and `&crumb=`.
 
-The User-Agent `Mozilla/5.0` that the app sends today works for all three.
+Yahoo has the sectors and asset mix of UCITS ETFs and the TER of most (not VWCE.DE), but no countries and no size split for any ETF. A stock's `summaryDetail.marketCap` is in `summaryDetail.currency`; a London stock says `GBp` but its market cap is in pounds (Shell: 271 bn USD).
 
-**Regions.** justETF has a country table, but its page shows only the top 4 countries plus "Other" (about 27% for VWCE). The full list loads through a Wicket AJAX call, which is fragile, and the lookup needs an ISIN, which holdings do not store. Decision (revised): the user does not type regions. An ETF's regions will come from onvista's JSON API, keyed by ISIN, in a later step. A single stock gets its region automatically from its country.
+**onvista search.** `{"list":[{entityType, isin, symbol, name}]}`; the `list` key is absent or empty when nothing matches. The bare ticker finds VWCE; the holding's name (Yahoo's long name) finds SWDA, EIMI, CSPX, AGGH, XDWD and XEON. It finds nothing for "Amundi Core Stoxx Europe 600 UCITS ETF Acc" (onvista calls it "Amundi STOXX EUROPE 600 UCITS ETF Acc."), and a name search can return sibling funds on other indexes.
 
 ## Decisions
 
-- **Per instrument, not per holding.** Fund data and the typed values are keyed by symbol. The same ETF in two accounts shares them.
-- **Weights** are market value in the app currency, falling back to the cost when there is no price yet, as `Portfolio.of` does.
-- **Regions.** Five buckets, following MSCI's split: North America, Europe (developed Europe and Israel), Japan, Asia-Pacific developed (Australia, Hong Kong, Singapore, New Zealand), Emerging markets (everything else). A stock maps its `assetProfile.country` through a fixed table. An ETF has no regions until the onvista step lands, so it goes to the "Not set" row.
-- **Sectors** are a share of the stock part. A holding adds `weight × stockPosition × sector fraction` (sector fractions normalised to sum to 1). Stock value without sector data goes to a "No data" row. A single stock is 100% of its `sectorKey`.
-- **Asset mix** is a share of the whole portfolio. A stock is 100% stocks. A holding without data goes to an "Unknown" row.
-- **TER.** The user's value wins over Yahoo's. The average is weighted by value over funds only. Single stocks have no TER and are left out of the average. Yearly cost = Σ value × TER. Funds without a TER are listed so the user can add it.
-- **Refresh.** Prices refresh as today and never fetch fund data. Fund data is fetched only when the user taps "Update fund data", for every held symbol. Only a fetch that brings data replaces Yahoo's part of a fund row; a failed or empty fetch (an error, "Quote not found", or an answer with no type, asset mix or sectors) keeps the previous data. The values the user typed are never touched.
-- **Source.** Yahoo's JSON quoteSummary endpoint. It is unofficial and can change: Yahoo added the crumb in 2023. There is no HTML scraping anywhere.
-- **Backup.** The TER the user typed goes into a new optional "Fund details" sheet (Symbol, TER %) of the Excel export. Files written while regions were typed have region columns after those two; they are ignored. Older files without that sheet import as before. Yahoo data is not exported; it is fetched again.
-- **Money** stays `Long` cents. Fractions and percents are `Double`.
+- **Per instrument, not per holding.** Fund data and what the user typed are keyed by symbol. The same ETF in two accounts shares them.
+- **Each source replaces only its own data.** The `fund` row embeds `FundProfile` (Yahoo's part) and `LookThrough` (extraETF's part, columns prefixed `etf_`), each with its own `fetchedAt`, plus `TypedDetails` (the user's TER and ISIN) and `matchedIsin`. A failed or empty extraETF fetch keeps the stored extraETF data even when Yahoo succeeded, and the other way round. DB version stays 5 (unshipped).
+- **ISIN.** Stored per symbol, from, in order: what the user typed (`TypedDetails.isin`), what was picked when the holding was added through an ISIN search (`Ledger.rememberIsin`, which fills in only an empty `TypedDetails.isin`), or a strict onvista match during an update (`Fund.matchedIsin`). `Fund.isin` is the user's, else the matched one; no update ever writes the user's. Saving another ISIN drops the stored extraETF data, which described the old fund. Validation is in one place, `Isin`: the format `^[A-Z]{2}[A-Z0-9]{9}[0-9]$` and the ISO 6166 check digit.
+- **Strict onvista match.** A ticker hit counts only when its `symbol` equals the ticker (the Yahoo symbol before the dot) and it is the only FUND with that symbol. A name hit counts only when exactly one FUND's name equals the holding's name once case, punctuation and share-class words (UCITS, ETF, USD, EUR, GBP, CHF, JPY, Acc, Accumulating, Accumulation, Dis, Dist, Distributing, Distribution, 1C, 1D, Hedged) are set aside. In doubt, no match: the user is asked for the ISIN. A wrong match would silently show another fund's regions. Stocks are never looked up.
+- **Update fund data** is manual only: `Ledger.refreshFunds`, triggered by the user. `refreshQuotes` makes no fund request. For each held symbol: Yahoo; then, unless Yahoo says it is a stock, onvista when it has no ISIN, then extraETF when it has one. A failed, unknown or empty answer never replaces stored data. A source that gives no answer at all (or Yahoo no session) is not asked again in that update; one unknown fund does not stop the others. A stock's market cap is converted into USD with `YahooClient.rate`, once per currency per update.
+- **Stocks only, except the asset mix and costs.** Regions, countries, developed against emerging, sectors, sizes, currencies and the top companies are shares of the **stock part**: each holding adds `value × its stock share` (a single stock is 100% stocks; preferred shares count as Other, as in Yahoo's data). So bond funds, money market funds and commodity ETCs stay out of them, and each list sums exactly to the stock total in cents. `Breakdown.stockCents` and `leftOutCents` let the screen say "Based on your stocks: X of Y". A holding whose asset mix is unknown counts in full as stocks, in the No data rows.
+- **Asset mix** splits the whole portfolio. extraETF's mix wins over Yahoo's. A mix that is all `other` takes its class from `asset_class`: money market is **Cash and money market**, commodities are **Commodities**; any other class stays Other. Convertibles are left out, as they overlap the bonds.
+- **Countries** are ISO alpha-2 codes, as fractions of a fund's stock part, from `country_stocks_exposure_list` only. A list summing to more than the stock share is read as percents of the stock part. The unclassified rest goes to the Other row. A single stock takes Yahoo's English country name, mapped to its code by `Countries`.
+- **Regions** are derived from the countries at computation time by one table (`Region.of`), so the bucketing can change without fetching again:
+
+  | Region | Countries |
+  |---|---|
+  | North America | US, CA (and PR, GU, VI, which are the US) |
+  | Europe | AT BE CH DE DK ES FI FR GB IE IT LU NL NO PT SE, IS LI MC AD SM VA FO GL, the French overseas departments, and IL (MSCI groups Israel with developed Europe) |
+  | Japan | JP |
+  | Asia-Pacific developed | AU NZ HK SG, and MO (Macau's companies list in Hong Kong and sit in MSCI World) |
+  | Emerging markets | Every other real country in the table, Korea included (MSCI: emerging). Greece, Poland, Czechia, Hungary and the euro members MSCI calls frontier or leaves out (the Baltics, Slovenia, Slovakia, Croatia, Cyprus, Malta) are here too. |
+  | Other (null) | Offshore domiciles (KY BM JE GG IM VG PA BS MU LR MH CW GI and similar), codes not in the table, and the unclassified rest. Never Emerging. |
+
+  Developed markets are the four developed regions. `Countries.name(code)` gives the English name, or the code when unknown.
+- **Company size** (`CapSize`) is a share of the stock part. extraETF: giant + large is Large, medium is Mid, small + micro is Small. A single stock: its market cap in USD, Large from 10 bn, Mid from 2 bn, Small below. Stock value without size data goes to No data.
+- **Sectors** are a share of the stock part; extraETF's win over Yahoo's. A single stock is 100% its `sectorKey`.
+- **Currencies** are a share of the stock part. A fund's `currency_allocations` (of the whole fund) is normalised and applied to its stock part; a single stock is 100% its trading currency (from its quote). extraETF sends "Unbekannt" for swap ETFs and ETCs, which reads as No data.
+- **Top companies** are a look-through of each fund's ten largest stock positions (value × weight), merged by ISIN across funds. A directly held stock merges in when its ISIN is known, otherwise it is its own row. Since only each fund's top ten are known, the list is a lower bound; the ten largest are shown, as percents of the stock part.
+- **TER.** The user's TER wins over extraETF's, which wins over Yahoo's. The average is weighted by value over all funds (bond and money market funds cost too); single stocks are left out. Yearly cost = Σ value × TER.
+- **As of.** `Breakdown.asOf` spans the portfolio dates of the funds whose stock data is shown.
+- **Attention lists** (symbols, largest first): `missingTer`, funds without a TER; `missingIsin`, funds without an ISIN unless their data says they hold no stocks (a fund nothing is known about is listed); `missingCountries`, holdings with a stock part whose countries are unknown.
+- **Weights** are market value in the app currency, falling back to the cost when there is no price yet, as `Portfolio.of` does. **Money** stays `Long` cents; fractions and percents are `Double`. Every slice list adds up to its total to the cent (largest remainder), sorted largest first with the null row last.
+- **Backup.** The optional "Fund details" sheet has the literal header Symbol, ISIN, TER %; it holds the user's ISIN, or the matched one when the user set none. Columns are read by header, so older files (Symbol, TER %, some with region columns after) still import, and files without the sheet import as before. On import, the file's TER and ISIN each fill in only a symbol with none set on the phone; a row with a negative TER or a wrong ISIN is reported and skipped. Fetched data is not exported; it is fetched again.
+- **Erase all** also deletes the fund table, since it holds what the user typed.
 
 ## Types
 
 Read the code for the signatures:
 
-- `data/Entities.kt`: `Fund` (Room table `fund`, DB 4 -> 5 by AutoMigration) embeds `FundProfile` (what Yahoo says, with `isStock` and `isEmpty`) and `TypedDetails` (the TER the user typed, with `isValid` and `orElse`). Maps are stored as "KEY=value;KEY=value". `Holding.valueCents(quote)` is the market value or the cost.
-- `io/Yahoo.kt`: the parsers. `io/YahooClient.kt`: the requests and the session; `SessionRefused` when Yahoo gives no session.
-- `domain/Allocation.kt`: `AssetClass`, `Sector`, `Region`, `Slice`, `Breakdown` and `Allocation.of(holdings, quotes, funds)`.
-- `data/Ledger.kt`: `refreshFunds` (on the user's request only), `saveFundDetails(symbol, TypedDetails)`; `Ledger` takes the `YahooClient`.
-
-The slices of one breakdown add up to its total in cents exactly (largest remainder). Each list is sorted largest first with the null row last. `missingTer` holds symbols, largest first.
-
-Details settled while building:
-
-- **Unknown instruments.** A symbol with no fund row, or a row with no Yahoo data, counts as a fund with nothing known: Unknown asset mix, Not set region, and it is listed as missing a TER. Its whole value goes to the sectors' No data row, because its stock part is not known.
-- **Asset mix.** Yahoo's `preferredPosition` is added to Other; `convertiblePosition` is ignored, as it overlaps the bonds. Each mix is normalised to sum to 1.
-- **Not found.** When Yahoo answers "Quote not found", nothing is stored; a symbol with no row shows as having no data.
-- **Session.** The cookie and crumb are kept in memory for the life of the process. On "Invalid Crumb" a new session is fetched once and the call retried. When Yahoo gives no session, or refuses the fresh one, the update stops and the symbols left keep their data.
-- **Import of fund details.** They are keyed by symbol, so the "fresh account" rule does not apply. The file's TER fills in only a symbol with no TER typed on the phone. Rows with a negative TER are reported and skipped.
-- **Erase all** also deletes the fund table, since it holds what the user typed.
+- `data/Entities.kt`: `Fund` (`yahoo: FundProfile`, `extraEtf: LookThrough`, `typed: TypedDetails`, `matchedIsin`, `isin`, `withTyped`), `TopHolding`. Maps are stored as "KEY=value;KEY=value", the top positions as a JSON array.
+- `domain/Allocation.kt`: `AssetClass`, `Sector`, `CapSize`, `Slice`, `Company`, `Breakdown`, `Allocation.of(holdings, quotes, funds)`, the single entry point. `domain/Exposure.kt`: what one instrument is made of. `domain/Geography.kt`: `Region`, `Market`, `Countries`. `domain/Isin.kt`.
+- `io/Http.kt`: the `Http` seam, `SourceUnavailable`. `io/Yahoo.kt`, `io/YahooClient.kt`, `io/ExtraEtf.kt` (`ExtraEtf.parse`, `ExtraEtfClient`), `io/Onvista.kt` (`Onvista.matchTicker`, `matchName`, `OnvistaClient.findIsin`).
+- `data/Ledger.kt`: `Ledger(db, http)` builds the three clients from one `Http`, so tests pass one fake. `refreshFunds(): FundRefresh` (`updated`, `held`, `needIsin`, `unknownIsin`, `unavailable: Set<FundSource>`, `lastFetchedAt`), `saveFundDetails(symbol, TypedDetails)`, `rememberIsin(symbol, isin)`.
 
 ## Screens
 
 - **Investments page.** A `SingleChoiceSegmentedButtonRow` with **Holdings | Breakdown** at the top, saved with `rememberSaveable`. The totals header stays in both views.
-- **Breakdown.** Cards for Asset mix, Regions, Sectors and Costs. Each row has a label, a bar, the percent and the amount. Rows are sorted largest first, with Unknown, Not set and No data last. Under Costs, the funds missing a TER are listed. Tapping one opens its edit screen.
-- **Edit holding.** A "Fund details" section. For a fund: a TER field showing Yahoo's value as its hint. Saving needs it blank or not negative. The copy says that the values apply to every account holding this symbol. For a stock: a read-only line such as "Italy · Europe · Utilities".
+- **Breakdown.** Cards for each split. Each row has a label, a bar, the percent and the amount, largest first with Other and No data last. Under the stock-based cards, a line says what they are based on. Under Costs, the funds missing a TER; elsewhere, the funds needing an ISIN. Tapping one opens its edit screen. An "Update fund data" button.
+- **Edit holding.** A "Fund details" section. For a fund: its ISIN and TER fields; the copy says that the values apply to every account holding this symbol. For a stock: a read-only line such as "Italy · Europe · Utilities".
 
 ## Steps
 
@@ -74,24 +83,26 @@ Details settled while building:
 - [x] 2. Agent A, data and domain: cookie-aware HTTP, `Yahoo.fundProfile` and its parser, the `fund` table and migration, `Allocation`, refresh in `Ledger`, the Excel sheet, tests
 - [x] 3. Agent B, UI: the toggle, the Breakdown view, the Fund details section, Robolectric screen tests
   - The Breakdown view is `ui/screens/BreakdownView.kt`; the Fund details section is `FundDetails` in `ui/screens/HoldingScreen.kt`, with its own "Save fund details" button so that saving a fund's details never rewrites the holding.
-  - `InvestmentScreensTest` in `shared/src/jvmTest` renders both on the desktop JVM and writes PNGs to `shared/build/screenshots`. The Robolectric tests `InvestmentBreakdownTest` and `FundDetailsTest` in `AppUiTest.kt` were written without the Android SDK and have not run yet.
+  - `InvestmentScreensTest` in `shared/src/jvmTest` renders both on the desktop JVM and writes PNGs to `shared/build/screenshots`.
 - [ ] 4. Audit: thermo-nuclear bug and security review plus code quality review of `main...investment-breakdown`
 - [ ] 5. Fix the accepted findings
-  - Data, domain and io done: the fund row split into Yahoo's and the user's parts, `YahooClient` injected into `Ledger`, `Allocation.of(holdings, quotes, funds)`, the literal Fund details header, the tests split into `InvestmentsTest` (parsers), `YahooClientTest` and `FundRefreshTest`. Fund data is now fetched only on the user's request (`AppViewModel.refreshFunds`, `updatingFunds`). Typed regions are gone: `TypedDetails` holds only the TER, and ETFs show as Not set until the onvista step.
-  - Left for the UI fix: the "Update fund data" button on the Breakdown view, the Breakdown's empty hint (it still says fund data comes with the prices), and the rest of the Fund details section now that it has only the TER.
-- [ ] 6. Agent C, check: every test suite, `assembleDebug`, iOS compile, the live Yahoo flow through the app's own Kotlin HTTP code, emulator screenshots if an emulator exists
-- [ ] 7. Report to Luca. No push or PR until he asks.
+  - Data, domain and io done: the fund row split into Yahoo's and the user's parts, the injected HTTP seam, `Allocation.of(holdings, quotes, funds)`, the literal Fund details header, fund data fetched only on the user's request. Typed regions are gone.
+- [x] 6. Look-through data and domain: extraETF by ISIN, the strict onvista ISIN match, stock-only regions, countries, markets, sectors, sizes, currencies and top companies, the ISIN in the Fund details sheet, tests. Checked live through the app's JVM HTTP code on 2026-11-30 (VWCE.DE, SWDA.MI, AGGH.MI, XEON.DE, ENEL.MI, SHEL.L).
+- [ ] 7. UI for step 6: the new cards, the "based on your stocks" line, the ISIN field and the lists needing attention, the "Update fund data" button and its result message, the empty hint, and `rememberIsin` when a holding is added through an ISIN search.
+- [ ] 8. Check: every test suite, `assembleDebug`, iOS compile, the live flow through the app's own Kotlin HTTP code, emulator screenshots if an emulator exists
+- [ ] 9. Report to Luca. No push or PR until he asks.
 
 ## Rules for every agent
 
 - Everything written is in English: code, comments, UI text, commits, docs.
 - Never read, copy or commit the personal files at the repo root (`*.jpg`, `Resources/`, any Excel export). Tests use made-up amounts only.
 - Stage files by name; never `git add -A` or `git add .`.
-- Small commits in the repo's style: an imperative sentence that says what the user gets, for example "Show the portfolio's split by sector and region". End each with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Small commits in the repo's style: an imperative sentence that says what the user gets, for example "Show the portfolio's split by sector and region".
 - No push, no PR.
 - iOS code cannot run on Windows. Mark new iOS code `// To verify on a Mac` and add it to `docs/ios-verify-kotlin.md`.
 
-## Follow-ups (not in this branch)
+## Risks
 
-- Look-through of the largest companies across funds (`topHoldings.holdings` gives each fund's top 10).
-- Regions of an ETF from onvista's JSON API by ISIN (needs the ISIN stored per holding).
+- extraETF, onvista and Yahoo are unofficial JSON endpoints and can change or block clients. Each failure keeps the stored data; the onvista breakdowns endpoint is the backup for countries.
+- extraETF lists no US-listed ETFs; their countries stay unknown and they show in `missingCountries`.
+- Top companies are a lower bound, from each fund's ten largest positions only.
