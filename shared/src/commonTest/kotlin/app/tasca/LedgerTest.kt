@@ -226,6 +226,23 @@ class LedgerTest {
         }
     }
 
+    @Test fun theUsersFundDetailsAreSavedForTheSymbolAndChecked() = runTest {
+        dao.upsertFund(Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), fetchedAt = 1))
+        val split = mapOf(Region.NORTH_AMERICA to 72.4, Region.EUROPE to 15.1, Region.JAPAN to 5.5, Region.PACIFIC to 3.0, Region.EMERGING to 4.2)
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.12, split))
+        ledger.saveFundDetails("VWCE.DE", TypedDetails(0.19))
+        assertEquals(
+            listOf(
+                Fund("SWDA.MI", FundProfile(type = "ETF", yahooTerPct = 0.2), TypedDetails(0.12, split), 1),
+                Fund("VWCE.DE", typed = TypedDetails(0.19)),
+            ),
+            dao.funds(),
+        )
+        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(null, mapOf(Region.EUROPE to 90.0))) }
+        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(-0.1)) }
+        assertEquals(TypedDetails(0.12, split), dao.fund("SWDA.MI")!!.typed)
+    }
+
     @Test fun fundDetailsRestoreOnlyWhatThePhoneHasNotTyped() = runTest {
         ledger.ensureSeeded()
         val split = mapOf(Region.NORTH_AMERICA to 60.0, Region.EUROPE to 40.0)
