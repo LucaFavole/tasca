@@ -162,9 +162,9 @@ data class Quote(
 @Entity(tableName = "fund")
 data class Fund(
     @PrimaryKey val symbol: String,
-    @Embedded val yahoo: FundProfile = FundProfile(),
+    @Embedded(prefix = "yahoo_") val yahoo: FundProfile = FundProfile(),
     @Embedded(prefix = "etf_") val extraEtf: LookThrough = LookThrough(),
-    @Embedded val typed: TypedDetails = TypedDetails(),
+    @Embedded(prefix = "user_") val typed: TypedDetails = TypedDetails(),
     val matchedIsin: String? = null,
 ) {
     /** The ISIN the user set, else the one an update matched. */
@@ -187,7 +187,7 @@ data class FundProfile(
     val sectors: Map<Sector, Double> = emptyMap(),
     /** A single stock's home country, such as "Italy". */
     val country: String = "",
-    val yahooTerPct: Double? = null,
+    @ColumnInfo(name = "terPct") val yahooTerPct: Double? = null,
     /** A single stock's market value in [marketCapCurrency]; an update converts it into USD. */
     val marketCap: Double? = null,
     val marketCapCurrency: String = "",
@@ -204,14 +204,14 @@ data class FundProfile(
 
 /**
  * What extraETF says a fund holds, by its ISIN; everything is empty when extraETF has no data. Every fraction is of
- * the whole fund, except [sectors] and [sizes], which are of its stock part. A list that leaves part of the fund
- * unclassified sums to less than 1.
+ * the whole fund, except [countries], which are of its stock part. A list that leaves part of the fund unclassified
+ * sums to less than 1.
  */
 data class LookThrough(
     /** extraETF's name for the fund, to show which fund the ISIN found. */
     val name: String = "",
     val assets: Map<AssetClass, Double> = emptyMap(),
-    /** By ISO 3166 alpha-2 code; stocks and bonds together. */
+    /** Where its stocks' companies are, by ISO 3166 alpha-2 code. */
     val countries: Map<String, Double> = emptyMap(),
     val sectors: Map<Sector, Double> = emptyMap(),
     val sizes: Map<CapSize, Double> = emptyMap(),

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "724c67e0b3297303d5796325721870a9",
+    "identityHash": "ca80b866c535adbecd89fdbc8ae78fe1",
     "entities": [
       {
         "tableName": "account",
@@ -564,7 +564,7 @@
       },
       {
         "tableName": "fund",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `matchedIsin` TEXT, `type` TEXT NOT NULL, `assets` TEXT NOT NULL, `sectors` TEXT NOT NULL, `country` TEXT NOT NULL, `yahooTerPct` REAL, `marketCap` REAL, `marketCapCurrency` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, `etf_name` TEXT NOT NULL, `etf_assets` TEXT NOT NULL, `etf_countries` TEXT NOT NULL, `etf_sectors` TEXT NOT NULL, `etf_sizes` TEXT NOT NULL, `etf_currencies` TEXT NOT NULL, `etf_top` TEXT NOT NULL, `etf_terPct` REAL, `etf_asOf` INTEGER, `etf_fetchedAt` INTEGER NOT NULL, `terPct` REAL, `isin` TEXT, PRIMARY KEY(`symbol`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `matchedIsin` TEXT, `yahoo_type` TEXT NOT NULL, `yahoo_assets` TEXT NOT NULL, `yahoo_sectors` TEXT NOT NULL, `yahoo_country` TEXT NOT NULL, `yahoo_terPct` REAL, `yahoo_marketCap` REAL, `yahoo_marketCapCurrency` TEXT NOT NULL, `yahoo_fetchedAt` INTEGER NOT NULL, `etf_name` TEXT NOT NULL, `etf_assets` TEXT NOT NULL, `etf_countries` TEXT NOT NULL, `etf_sectors` TEXT NOT NULL, `etf_sizes` TEXT NOT NULL, `etf_currencies` TEXT NOT NULL, `etf_top` TEXT NOT NULL, `etf_terPct` REAL, `etf_asOf` INTEGER, `etf_fetchedAt` INTEGER NOT NULL, `user_terPct` REAL, `user_isin` TEXT, PRIMARY KEY(`symbol`))",
         "fields": [
           {
             "fieldPath": "symbol",
@@ -579,47 +579,47 @@
           },
           {
             "fieldPath": "yahoo.type",
-            "columnName": "type",
+            "columnName": "yahoo_type",
             "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "yahoo.assets",
-            "columnName": "assets",
+            "columnName": "yahoo_assets",
             "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "yahoo.sectors",
-            "columnName": "sectors",
+            "columnName": "yahoo_sectors",
             "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "yahoo.country",
-            "columnName": "country",
+            "columnName": "yahoo_country",
             "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "yahoo.yahooTerPct",
-            "columnName": "yahooTerPct",
+            "columnName": "yahoo_terPct",
             "affinity": "REAL"
           },
           {
             "fieldPath": "yahoo.marketCap",
-            "columnName": "marketCap",
+            "columnName": "yahoo_marketCap",
             "affinity": "REAL"
           },
           {
             "fieldPath": "yahoo.marketCapCurrency",
-            "columnName": "marketCapCurrency",
+            "columnName": "yahoo_marketCapCurrency",
             "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "yahoo.fetchedAt",
-            "columnName": "fetchedAt",
+            "columnName": "yahoo_fetchedAt",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -683,12 +683,12 @@
           },
           {
             "fieldPath": "typed.terPct",
-            "columnName": "terPct",
+            "columnName": "user_terPct",
             "affinity": "REAL"
           },
           {
             "fieldPath": "typed.isin",
-            "columnName": "isin",
+            "columnName": "user_isin",
             "affinity": "TEXT"
           }
         ],
@@ -702,7 +702,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '724c67e0b3297303d5796325721870a9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ca80b866c535adbecd89fdbc8ae78fe1')"
     ]
   }
 }
