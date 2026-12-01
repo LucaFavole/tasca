@@ -140,12 +140,13 @@ class ExtraEtfTest {
             "asset_allocation_exposure_list":[{"code":"stock","value":"60"},{"code":"bond","value":null},{"code":7,"value":40}],
             "country_stocks_exposure_list":[{"code":"US","value":30},{"code":null,"value":10},{"code":"usa","value":5},{"code":"JP"}],
             "global_stock_exposure_list":{"technology":1},"marketcap_giant":"x","marketcap_large":50,"marketcap_small":null,
-            "currency_allocations":[{"code":"USD","value":-1}],"items":[{"name":"A","isin":"bad","weight":2,"breakdown_type":"stock"},{"name":"B","breakdown_type":"stock"}],
+            "currency_allocations":[{"code":"USD","value":-1}],"items":[{"name":"A","isin":"bad","weight":2,"breakdown_type":"stock"},{"name":"B","breakdown_type":"stock"},
+                {"name":"C","weight":250,"breakdown_type":"stock"},{"name":"D","weight":-3,"breakdown_type":"stock"}],
             "index_date_last_update":"31.10.2026"}}]}"""
         assertEquals(
             LookThrough(
                 assets = mapOf(AssetClass.STOCKS to 0.6), countries = mapOf("US" to 0.5), sizes = mapOf(CapSize.LARGE to 0.5),
-                top = listOf(TopHolding("A", null, 0.02)), terPct = 0.2,
+                top = listOf(TopHolding("A", null, 0.02), TopHolding("C", null, 1.0)), terPct = 0.2,
             ),
             ExtraEtf.parse(json, "IE00BK5BQT80"),
         )

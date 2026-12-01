@@ -161,7 +161,7 @@ object Allocation {
             currencies = slices(currencies, stockCents),
             topCompanies = companies.values.sortedByDescending { it.amount }.take(TOP_COMPANIES).map {
                 val c = it.amount.roundToLong()
-                Company(it.name, it.isin, c, c * 100.0 / stockCents)
+                Company(it.name, it.isin, c, if (stockCents > 0) c * 100.0 / stockCents else 0.0)
             },
             averageTerPct = if (terWeight > 0) terSum / terWeight else null,
             yearlyCostCents = (terSum / 100).roundToLong(),

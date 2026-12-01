@@ -63,7 +63,7 @@ object ExtraEtf {
             top = p.array("items").filter { it.text("breakdown_type") == "stock" }.mapNotNull { item ->
                 val name = item.text("name")?.trim()?.ifEmpty { null } ?: return@mapNotNull null
                 val weight = item.number("weight")?.takeIf { it > 0 } ?: return@mapNotNull null
-                TopHolding(name, item.text("isin")?.let(Isin::parse), weight / 100)
+                TopHolding(name, item.text("isin")?.let(Isin::parse), (weight / 100).coerceAtMost(1.0))
             },
             terPct = fund.number("ter")?.takeIf(TypedDetails::isTer),
             asOf = p.text("index_date_last_update")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
