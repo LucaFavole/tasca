@@ -87,7 +87,7 @@ class JvmPinTest {
                 "xl/worksheets/sheet7.xml" to "0aaf46de933d5ef3cd39ea9f56152557661369a9c6bd34cfa6aaf913ae3d0fd5",
                 "xl/worksheets/sheet8.xml" to "d84bd0947371f46dac6959b1094b204c0e29c5c9493665be8ad560445ca8cab6",
                 "xl/worksheets/sheet9.xml" to "27d1c98e8368ac5481d0bbb2d97d839f6a9d24efefeac47c575ac6224a2d58bf",
-                "xl/worksheets/sheet10.xml" to "f5389c4f4a9dc4b4940628381cf78cebbbdf4f1cd2e7d04fba66e02112d52d3e",
+                "xl/worksheets/sheet10.xml" to "4187b55fe8dd0eefa7f47a08fe65713af1700b4d4ebf54c8c72e74d7b743913c",
             ),
             hashes,
         )
