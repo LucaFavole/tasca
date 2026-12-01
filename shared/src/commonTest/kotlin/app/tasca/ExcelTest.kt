@@ -135,6 +135,22 @@ class ExcelTest {
         assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(isin = "IE00B4L5Y983"))), parsed.config.funds)
     }
 
+    @Test fun aTerOutsideZeroToTwentyPercentIsReported() {
+        val sheet = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "ISIN", "TER %").map { Cell.Text(it) },
+                listOf(Cell.Text("VWCE.DE"), Cell.Empty, Cell.Text("1e400")),
+                listOf(Cell.Text("SWDA.MI"), Cell.Empty, Cell.Num(20.5)),
+                listOf(Cell.Text("XDWD.DE"), Cell.Empty, Cell.Num(20.0)),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + sheet)))
+        assertEquals(listOf("Fund details row 3: unreadable", "Fund details row 4: unreadable"), parsed.problems)
+        assertEquals(listOf(FundSheetRow("XDWD.DE", TypedDetails(20.0))), parsed.config.funds)
+    }
+
     @Test fun aNegativeTerIsReported() {
         val bad = listOf(FundSheetRow("SWDA.MI", TypedDetails(-0.2)), funds[1])
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = bad)))))

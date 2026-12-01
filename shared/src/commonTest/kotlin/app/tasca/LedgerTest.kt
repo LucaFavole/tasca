@@ -236,6 +236,7 @@ class LedgerTest {
             dao.funds(),
         )
         assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(-0.1)) }
+        assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(250.0)) }
         assertFailsWith<IllegalArgumentException> { ledger.saveFundDetails("SWDA.MI", TypedDetails(0.1, "IE00B4L5Y984")) }
         assertEquals(TypedDetails(0.12, "IE00B4L5Y983"), dao.fund("SWDA.MI")!!.typed)
     }

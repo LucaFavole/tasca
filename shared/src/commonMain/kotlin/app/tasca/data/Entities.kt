@@ -272,13 +272,18 @@ data class TopHolding(val name: String, val isin: String?, val weight: Double)
 
 /** What the user typed or picked for an instrument: the TER from its factsheet and its ISIN. */
 data class TypedDetails(val terPct: Double? = null, val isin: String? = null) {
-    /** No TER, or one that isn't negative; no ISIN, or a valid one in capitals. */
-    val isValid: Boolean get() = (terPct == null || terPct >= 0) && (isin == null || Isin.isValid(isin))
+    /** No TER, or a [isTer] one; no ISIN, or a valid one in capitals. */
+    val isValid: Boolean get() = (terPct == null || isTer(terPct)) && (isin == null || Isin.isValid(isin))
 
     val isEmpty: Boolean get() = terPct == null && isin == null
 
     /** These details, with each one left blank here taken from [other]. */
     fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, isin ?: other.isin)
+
+    companion object {
+        /** A yearly cost in percent a fund can have: 0 to 20. Anything else is a typo or a broken answer. */
+        fun isTer(pct: Double): Boolean = pct.isFinite() && pct in 0.0..20.0
+    }
 }
 
 data class AccountBalance(

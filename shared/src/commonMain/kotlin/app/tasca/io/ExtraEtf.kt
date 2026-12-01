@@ -2,6 +2,7 @@ package app.tasca.io
 
 import app.tasca.data.LookThrough
 import app.tasca.data.TopHolding
+import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Isin
@@ -64,7 +65,7 @@ object ExtraEtf {
                 val weight = item.number("weight")?.takeIf { it > 0 } ?: return@mapNotNull null
                 TopHolding(name, item.text("isin")?.let(Isin::parse), weight / 100)
             },
-            terPct = fund.number("ter")?.takeIf { it >= 0 },
+            terPct = fund.number("ter")?.takeIf(TypedDetails::isTer),
             asOf = p.text("index_date_last_update")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
         )
     }

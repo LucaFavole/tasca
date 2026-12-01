@@ -302,7 +302,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     /** Saves what the user typed for [symbol], for every account holding it; the fetched data stays as it is. */
     suspend fun saveFundDetails(symbol: String, typed: TypedDetails) = transaction {
-        require(typed.isValid) { "The TER can't be negative and the ISIN must be valid" }
+        require(typed.isValid) { "The TER must be between 0 and 20% and the ISIN must be valid" }
         dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).withTyped(typed))
     }
 

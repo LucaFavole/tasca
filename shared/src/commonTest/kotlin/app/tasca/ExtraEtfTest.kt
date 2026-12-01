@@ -114,6 +114,16 @@ class ExtraEtfTest {
         assertEquals(emptyList(), spx.top)
     }
 
+    @Test fun aTerOutsideZeroToTwentyPercentIsUnknown() {
+        fun ter(value: String) = ExtraEtf.parse(
+            """{"count":1,"results":[{"isin":"IE00BK5BQT80","ter":$value,"portfolio_breakdown":{}}]}""", "IE00BK5BQT80",
+        ).terPct
+        assertEquals(0.14, ter("0.14"))
+        assertEquals(null, ter("-0.1"))
+        assertEquals(null, ter("250"))
+        assertEquals(null, ter("1e400"))
+    }
+
     @Test fun anUnknownIsinOrAnotherFundIsEmpty() {
         assertEquals(LookThrough(), ExtraEtf.parse(EXTRAETF_NOT_FOUND, "US78462F1030"))
         assertEquals(LookThrough(), ExtraEtf.parse(EXTRAETF_VWCE, "IE00B4L5Y983"))
