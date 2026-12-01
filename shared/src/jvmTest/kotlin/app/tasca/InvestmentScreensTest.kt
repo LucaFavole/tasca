@@ -18,16 +18,24 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -130,17 +138,23 @@ class InvestmentScreensTest {
 
     private val shots = System.getProperty("tasca.screenshots")?.let { File(it).apply { mkdirs() } }
 
+    /** Writes the screen as [name].png, an open sheet over it included. */
     private fun ComposeUiTest.png(name: String) {
         val dir = shots ?: return
-        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(dir, "$name.png"))
+        ImageIO.write(onAllNodes(isRoot()).onLast().captureToImage().toAwtImage(), "png", File(dir, "$name.png"))
     }
 
-    /** The texts on the line of the last node showing [label], from it rightwards: the name and its value. */
-    private fun ComposeUiTest.row(label: String): List<String> {
-        val anchor = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().last()
+    private val anywhere = SemanticsMatcher("anywhere") { true }
+
+    /** Nodes on the open bottom sheet, which the desktop shows in a dialog over the screen. */
+    private val inSheet = hasAnyAncestor(isDialog())
+
+    /** The texts on the line of the last node showing [label] [within] a part of the screen, from it rightwards: the name and its value. */
+    private fun ComposeUiTest.row(label: String, within: SemanticsMatcher = anywhere): List<String> {
+        val anchor = onAllNodes(hasText(label) and within, useUnmergedTree = true).fetchSemanticsNodes().last()
         val top = anchor.positionInRoot.y
         val bottom = top + anchor.size.height
-        return onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
+        return onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and within, useUnmergedTree = true).fetchSemanticsNodes()
             .filter { (it.positionInRoot.y + it.size.height / 2) in top..bottom && it.positionInRoot.x >= anchor.positionInRoot.x }
             .sortedBy { it.positionInRoot.x }
             .map { n -> n.config[SemanticsProperties.Text].joinToString { it.text } }
@@ -257,6 +271,76 @@ class InvestmentScreensTest {
             for (label in everyLegendLabel) assertTrue(fitsOnOneLine(label), "$label, $switch")
         }
         assertTrue(fitsOnOneLine("Stocks 67% · data 31 ", substring = true), "the header's first line")
+    }
+
+    @Test fun tappingARegionShowsItsCountriesThenTheHoldingsThatBringIt() = runDesktopComposeUiTest(822, 6400) {
+        dashboard(holdings, funds)
+        onNodeWithText("Europe").assertHasClickAction().performClick()
+
+        onNode(hasText("Europe") and inSheet).assertExists()
+        onNode(hasText("40,0% of your stocks") and inSheet).assertExists()
+        assertEquals(listOf("Italy", "25,0%"), row("Italy", inSheet))
+        assertEquals(listOf("Germany", "15,0%"), row("Germany", inSheet))
+        assertEquals(listOf("Acme", "25,0%"), row("Acme", inSheet))
+        assertEquals(listOf("World ETF", "15,0%"), row("World ETF", inSheet))
+        val y = { text: String -> onAllNodes(hasText(text) and inSheet, useUnmergedTree = true).fetchSemanticsNodes().single().positionInRoot.y }
+        assertTrue(y("Countries") < y("Italy") && y("Italy") < y("Germany") && y("Germany") < y("Held through") && y("Held through") < y("Acme") && y("Acme") < y("World ETF"))
+        onNode(hasText("Tap one to open it.") and inSheet).assertDoesNotExist()
+    }
+
+    @Test fun theSheetFollowsTheSwitchAndCloses() = runDesktopComposeUiTest(822, 6400) {
+        dashboard(holdings, funds)
+        onNodeWithContentDescription("Show amounts").performClick()
+        onNodeWithText("Europe").performClick()
+        onNode(hasText("${amount(320_000)} of your stocks") and inSheet).assertExists()
+        assertEquals(listOf("Italy", amount(200_000)), row("Italy", inSheet))
+        assertEquals(listOf("Germany", amount(120_000)), row("Germany", inSheet))
+        assertEquals(listOf("Acme", amount(200_000)), row("Acme", inSheet))
+        assertEquals(listOf("World ETF", amount(120_000)), row("World ETF", inSheet))
+
+        onAllNodes(isRoot()).onLast().performTouchInput { click(Offset(centerX, 40f)) }
+        onAllNodes(isDialog()).assertCountEquals(0)
+        onNodeWithContentDescription("Show percents").performClick()
+        onNodeWithText("Technology").performClick()
+        onNode(hasText("22,5% of your stocks") and inSheet).assertExists()
+        assertEquals(listOf("World ETF", "22,5%"), row("World ETF", inSheet))
+        onNode(hasText("Acme") and inSheet).assertDoesNotExist()
+    }
+
+    @Test fun aNoDataRowListsTheHoldingsWithoutAndOpensOne() = runDesktopComposeUiTest(822, 6400) {
+        var opened: Long? = null
+        show { InvestmentDashboard(holdings, quotes, funds, updating = false, onUpdate = {}) { opened = it } }
+        onNodeWithText("No data").performClick()
+
+        onNode(hasText("Tap one to open it.") and inSheet).assertExists()
+        assertEquals(listOf("Acme", "25,0%"), row("Acme", inSheet))
+        onNode(hasText("Acme") and inSheet).assertHasClickAction().performClick()
+        waitUntil(timeoutMillis = 10_000) { opened != null }
+        assertEquals(4L, opened)
+        onAllNodes(isDialog()).assertCountEquals(0)
+    }
+
+    @Test fun theMergedSectorsLineListsThemInsteadOfOpeningASheet() = runDesktopComposeUiTest(822, 6400) {
+        dashboard(one, oneFund(six, eleven), oneQuote)
+        onNodeWithText("4 more sectors").performClick()
+        onAllNodes(isDialog()).assertCountEquals(0)
+        assertEquals(listOf("Energy", "5,0%"), row("Energy"))
+        onNodeWithText("Show fewer").assertExists()
+    }
+
+    @Test fun sheetsOnForest() {
+        if (shots == null) return
+        val mystery = Holding(5, accountId = 1, symbol = "MYST.MI", name = "Mystery ETF", quantity = 1.0, investedCents = 50_000)
+        val fetchedEmpty = Fund("MYST.MI", FundProfile(type = "ETF", fetchedAt = 1))
+        val sheets = listOf(Triple("Europe", "sheet-region", 1f), Triple("Europe", "sheet-region-130", 1.3f), Triple("Technology", "sheet-sector", 1f), Triple("Other", "sheet-no-data", 1f))
+        for ((label, name, scale) in sheets) runDesktopComposeUiTest(822, 1828) {
+            show(ColorTheme.FOREST, ThemeMode.DARK, fontScale = scale) {
+                InvestmentDashboard(holdings + mystery, quotes, everyPart() + fetchedEmpty, updating = false, onUpdate = {}, onEdit = {})
+            }
+            onNodeWithText(label).performScrollTo().performClick()
+            onNode(hasText("Held through") and inSheet).assertExists()
+            png(name)
+        }
     }
 
     @Test fun dashboardOnForest() {

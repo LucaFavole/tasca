@@ -1,6 +1,7 @@
 package app.tasca.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +41,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.tasca.data.Fund
+import app.tasca.data.Holding
+import app.tasca.data.Quote
 import app.tasca.domain.Breakdown
 import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
@@ -68,30 +74,44 @@ private fun partColors(): (PartColor) -> Color {
 
 /**
  * The donut of [chart] with its legend beside it, or under it when the card is too narrow for the font size. Sectors
- * keep seven in colour; the rest is one grey arc, listed one by one after Show all.
+ * keep seven in colour; the rest is one grey arc, listed one by one after Show all. Tapping a legend line opens what
+ * that part is made of.
  */
 @Composable
-internal fun ChartCard(chart: BreakdownChart, b: Breakdown, values: Values) {
+internal fun ChartCard(
+    chart: BreakdownChart,
+    b: Breakdown,
+    values: Values,
+    holdings: List<Holding>,
+    quotes: Map<String, Quote>,
+    funds: List<Fund>,
+    onEdit: (Long) -> Unit,
+) {
     val parts = chart.parts(b, sectors = 7)
     if (parts.isEmpty()) return
     val colorOf = partColors()
     var all by rememberSaveable { mutableStateOf(false) }
+    var open by remember { mutableStateOf<DonutPart?>(null) }
     SectionCard(title = chart.title) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth / LocalDensity.current.fontScale < 260.dp) {
                 Column {
                     ChartDonut(parts, colorOf, Modifier.align(Alignment.CenterHorizontally).size(160.dp))
                     Spacer(Modifier.height(12.dp))
-                    Legend(parts, colorOf, values, all, { all = !all }, Modifier.fillMaxWidth())
+                    Legend(parts, colorOf, values, all, { all = !all }, { open = it }, Modifier.fillMaxWidth())
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ChartDonut(parts, colorOf, Modifier.weight(0.34f).aspectRatio(1f))
-                    Spacer(Modifier.width(16.dp))
-                    Legend(parts, colorOf, values, all, { all = !all }, Modifier.weight(0.66f))
+                    Spacer(Modifier.width(12.dp))
+                    Legend(parts, colorOf, values, all, { all = !all }, { open = it }, Modifier.weight(0.66f))
                 }
             }
         }
+    }
+    open?.let { part ->
+        val detail = remember(part, holdings, quotes, funds) { chart.detail(part.label, holdings, quotes, funds) }
+        SliceSheet(part, detail, values, holdings, onEdit) { open = null }
     }
 }
 
@@ -115,18 +135,30 @@ private fun ChartDonut(parts: List<DonutPart>, colorOf: (PartColor) -> Color, mo
     }
 }
 
-/** One line per part; a merged rest is one "N more sectors" line until [all] lists its members one by one. */
+/**
+ * One line per part, each opening its part's details; a merged rest is one "N more sectors" line, which lists its
+ * members one by one, as Show all does.
+ */
 @Composable
-private fun Legend(parts: List<DonutPart>, colorOf: (PartColor) -> Color, values: Values, all: Boolean, onAll: () -> Unit, modifier: Modifier) {
+private fun Legend(
+    parts: List<DonutPart>,
+    colorOf: (PartColor) -> Color,
+    values: Values,
+    all: Boolean,
+    onAll: () -> Unit,
+    onOpen: (DonutPart) -> Unit,
+    modifier: Modifier,
+) {
     val total = parts.sumOf { it.cents }
     val visible = { p: DonutPart -> shown(p.cents * 100.0 / total, parts.size) }
     val members = parts.flatMap { it.members }.filter(visible)
+    val line: @Composable (DonutPart) -> Unit = { p -> LegendLine(colorOf(p.color), p.shortLabel, values.of(p), "Show details") { onOpen(p) } }
     Column(modifier) {
         for (p in parts) when {
-            p.members.isEmpty() -> if (visible(p)) LegendLine(colorOf(p.color), p.shortLabel, values.of(p))
+            p.members.isEmpty() -> if (visible(p)) line(p)
             members.isEmpty() -> {}
-            all -> members.forEach { LegendLine(colorOf(it.color), it.shortLabel, values.of(it)) }
-            else -> LegendLine(colorOf(p.color), "${members.size} more sectors", values.of(p))
+            all -> members.forEach { line(it) }
+            else -> LegendLine(colorOf(p.color), "${members.size} more sectors", values.of(p), "Show all sectors", onAll)
         }
         if (members.isNotEmpty()) {
             val named = parts.count { it.color is PartColor.Palette && visible(it) } + members.size
@@ -138,10 +170,15 @@ private fun Legend(parts: List<DonutPart>, colorOf: (PartColor) -> Color, values
     }
 }
 
-/** A legend line on one line: the names are short enough for it, so the ellipsis is a last resort. */
+/** A legend line on one line, the names being short enough for it, so the ellipsis is a last resort; all of it is the touch target. */
 @Composable
-private fun LegendLine(color: Color, name: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun LegendLine(color: Color, name: String, value: String, onClickLabel: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = onClickLabel, onClick = onClick).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(color))
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
