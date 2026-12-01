@@ -98,7 +98,7 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
                             tint(id) { it.of(part.color) }
                         }
                     }
-                    if (!alone) shown.parts.take(legendRows(manager, id)).forEach { addView(R.id.legend, legendRow(context, paint, it)) }
+                    shown.parts.take(legendRows(manager, id, alone)).forEach { addView(R.id.legend, legendRow(context, paint, it, short = alone)) }
                 }
                 setOnClickPendingIntent(R.id.root, opening(context))
             })
@@ -113,15 +113,26 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
             return if (width in 1 until 250) R.layout.widget_breakdown_donut else R.layout.widget_breakdown
         }
 
-        /** How many legend rows fit under the title at the widget's current height; the largest parts come first. */
-        private fun legendRows(manager: AppWidgetManager, id: Int): Int {
+        /**
+         * How many legend rows fit at the widget's current height, the largest parts first: under the title beside the
+         * donut, or under the donut when it stands [alone], where three or four names are all there is room for.
+         */
+        private fun legendRows(manager: AppWidgetManager, id: Int, alone: Boolean): Int {
             val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: 150
-            return ((height - 40) / 16).coerceIn(3, ARCS.size)
+            return if (alone) ((height - 100) / 16).coerceIn(3, 4) else ((height - 40) / 16).coerceIn(3, ARCS.size)
         }
 
-        private fun legendRow(context: Context, paint: WidgetPaint, part: DonutPart) =
+        /** Names short enough for a row of the square widget. */
+        private val SHORT = mapOf(
+            "North America" to "N. America", "Emerging markets" to "Emerging", "Asia-Pacific developed" to "Asia-Pac. dev.",
+            "Other or no data" to "Other", "Financial services" to "Financials", "Communication services" to "Comm. services",
+            "Consumer cyclical" to "Cons. cyclical", "Consumer defensive" to "Cons. defensive", "Basic materials" to "Materials",
+            "Other sectors" to "Others",
+        )
+
+        private fun legendRow(context: Context, paint: WidgetPaint, part: DonutPart, short: Boolean) =
             RemoteViews(context.packageName, R.layout.widget_breakdown_row).apply {
-                setTextViewText(R.id.label, part.label)
+                setTextViewText(R.id.label, if (short) SHORT[part.label] ?: part.label else part.label)
                 setTextViewText(R.id.percent, part.percent)
                 with(paint) {
                     tint(R.id.dot) { it.of(part.color) }
