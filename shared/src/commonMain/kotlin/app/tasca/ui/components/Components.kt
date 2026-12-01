@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,26 +144,40 @@ fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22
             val stroke = thickness.toPx()
             val d = size.minDimension - stroke
             val topLeft = Offset((size.width - d) / 2, (size.height - d) / 2)
-            val parts = slices.filter { it.value > 0 }
-            val total = parts.sumOf { it.value }.toFloat()
-            if (total <= 0f) {
+            if (slices.none { it.value > 0 }) {
                 drawArc(track, 0f, 360f, false, topLeft, Size(d, d), style = Stroke(stroke))
                 return@Canvas
             }
-            val gap = if (parts.size > 1) 2f else 0f
-            // A part too small to see still gets a sliver, so it never leaves a blank notch in the ring.
-            val sweeps = parts.map { maxOf(360f * it.value / total, gap + 1.5f) }
-            val scale = 360f / sweeps.sum()
-            var start = -90f
-            parts.forEachIndexed { i, s ->
-                val sweep = sweeps[i] * scale
-                if (sweep > gap) {
-                    drawArc(s.color, start + gap / 2, sweep - gap, false, topLeft, Size(d, d), style = Stroke(stroke, cap = StrokeCap.Butt))
+            val arcs = donutArcs(slices.map { it.value })
+            slices.forEachIndexed { i, s ->
+                val arc = arcs[i]
+                if (arc.sweep > 0f) {
+                    drawArc(s.color, arc.start, arc.sweep, false, topLeft, Size(d, d), style = Stroke(stroke, cap = StrokeCap.Butt))
                 }
-                start += sweep
             }
         }
         center()
+    }
+}
+
+/** Where a donut part is drawn, in degrees clockwise from 3 o'clock as canvases count them; nothing when [sweep] is 0. */
+data class DonutArc(val start: Float, val sweep: Float)
+
+/**
+ * The arcs of a donut whose parts are [values], one per value, starting at the top with a small gap between parts.
+ * A part too small to see still gets a sliver, so it never leaves a blank notch in the ring; a value of 0 or less
+ * gets none.
+ */
+fun donutArcs(values: List<Long>): List<DonutArc> {
+    val total = values.filter { it > 0 }.sum().toFloat()
+    if (total <= 0f) return values.map { DonutArc(-90f, 0f) }
+    val gap = if (values.count { it > 0 } > 1) 2f else 0f
+    val sweeps = values.map { if (it > 0) maxOf(360f * it / total, gap + 1.5f) else 0f }
+    val scale = 360f / sweeps.sum()
+    var start = -90f
+    return sweeps.map {
+        val sweep = it * scale
+        DonutArc(start + gap / 2, (sweep - gap).coerceAtLeast(0f)).also { start += sweep }
     }
 }
 
@@ -179,10 +194,17 @@ fun ShareBar(fraction: Float, color: Color) {
  * Neighbours in this order stay apart for colour-blind eyes too, so give them to the parts in order, never shuffled.
  */
 @Composable
-fun chartColors(): List<Color> = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) DarkChart else LightChart
+fun chartColors(): List<Color> = chartColors(MaterialTheme.colorScheme.surface)
+
+/** [chartColors] for a theme whose surface is [surface]. */
+internal fun chartColors(surface: Color): List<Color> = if (surface.luminance() < 0.5f) DarkChart else LightChart
 
 private val LightChart = listOf(0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17, 0xFF6A4CE2, 0xFFEC4647).map { Color(it) }
 private val DarkChart = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23, 0xFF9887EF, 0xFFEB6263).map { Color(it) }
+internal val chartColorCount = LightChart.size
+
+/** The grey of Other and No data in charts, halfway between [outline] and [onSurfaceVariant]: readable on light and dark cards alike. */
+internal fun noDataGrey(outline: Color, onSurfaceVariant: Color): Color = lerp(outline, onSurfaceVariant, 0.5f)
 
 @Composable
 fun EmptyHint(text: String) {

@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,12 @@ private enum class StatsView { SPENDING, INVESTMENTS }
 @Composable
 fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEditHolding: (Long) -> Unit) {
     var view by rememberSaveable { mutableStateOf(StatsView.SPENDING) }
+    val askedForInvestments by vm.statsAskedForInvestments.collectAsStateWithLifecycle()
+    LaunchedEffect(askedForInvestments) {
+        if (!askedForInvestments) return@LaunchedEffect
+        view = StatsView.INVESTMENTS
+        vm.statsAskedForInvestments.value = false
+    }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {

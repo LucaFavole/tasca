@@ -137,8 +137,8 @@ interface LedgerDao {
     )
     fun categoryMonths(from: LocalDate, to: LocalDate, accountId: Long?): Flow<List<app.tasca.domain.CategoryMonth>>
 
-    /** Emits on every change to accounts, transactions, regular payments, holdings or prices; the value itself means nothing. */
-    @Query("SELECT (SELECT COUNT(*) FROM account) + (SELECT COUNT(*) FROM txn) + (SELECT COUNT(*) FROM recurring) + (SELECT COUNT(*) FROM holding) + (SELECT COUNT(*) FROM quote)")
+    /** Emits on every change to accounts, transactions, regular payments, holdings, prices or fund data; the value itself means nothing. */
+    @Query("SELECT (SELECT COUNT(*) FROM account) + (SELECT COUNT(*) FROM txn) + (SELECT COUNT(*) FROM recurring) + (SELECT COUNT(*) FROM holding) + (SELECT COUNT(*) FROM quote) + (SELECT COUNT(*) FROM fund)")
     fun ledgerChanges(): Flow<Int>
 
     @Query("SELECT * FROM recurring ORDER BY active DESC, name COLLATE NOCASE")
