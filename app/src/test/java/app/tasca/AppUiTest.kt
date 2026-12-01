@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
@@ -395,6 +397,44 @@ class FundDetailsTest {
             val saved = fund()
             assertEquals(TypedDetails(0.1, "IE00BK5BQT80"), saved.typed)
             assertEquals(mapOf(AssetClass.BONDS to 1.0), saved.yahoo.assets)
+        }
+    }
+}
+
+/** What was typed on a holding's edit screen survives the activity being recreated, as on rotation, and Save stores it. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class EditHoldingRecreateTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private fun field(label: String) = compose.onNode(hasText(label) and hasSetTextAction())
+
+    @Test fun typedFieldsSurviveRecreation() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedInvestments(app)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.openInvestments()
+            compose.waitUntilAtLeastOneExists(hasText("Bond ETF"), 30_000)
+            compose.onNodeWithText("Bond ETF").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
+            compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("6")
+            field("ISIN").performScrollTo().performTextInput("IE00BK5BQT80")
+            field("TER").performScrollTo().performTextInput("0,1")
+
+            scenario.recreate()
+            compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
+            compose.onAllNodes(hasSetTextAction())[0].assertTextContains("6")
+            field("ISIN").assertTextContains("IE00BK5BQT80")
+            field("TER").assertTextContains("0,1")
+
+            // The snackbar saying Yahoo can't be reached may cover the button, so its click is invoked rather than tapped.
+            compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+            val ledger = Ledger.get(app)
+            compose.waitUntil(timeoutMillis = 30_000) { runBlocking { ledger.dao.fund("TASCA-BOND.TEST") }?.typed?.isin != null }
+            assertEquals(TypedDetails(0.1, "IE00BK5BQT80"), runBlocking { ledger.dao.fund("TASCA-BOND.TEST") }!!.typed)
+            compose.waitUntil(timeoutMillis = 30_000) { runBlocking { ledger.dao.holding(2) }?.quantity == 6.0 }
+            assertEquals(400_000L, runBlocking { ledger.dao.holding(2) }!!.investedCents)
         }
     }
 }
