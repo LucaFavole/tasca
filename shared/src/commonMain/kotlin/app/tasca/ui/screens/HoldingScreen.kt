@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,35 +73,42 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     val existing = holdings.firstOrNull { it.id == id }
 
     var picked by remember { mutableStateOf<SymbolHit?>(null) }
-    var pickedIsin by remember { mutableStateOf<String?>(null) }
     var livePrice by remember { mutableStateOf<Pair<Double, String>?>(null) }
-    var accountId by remember { mutableStateOf<Long?>(null) }
-    var quantity by remember { mutableStateOf("") }
-    var avgPrice by remember { mutableStateOf("") }
-    var seeded by remember { mutableStateOf(Pair("", "")) }
-    var isin by remember { mutableStateOf("") }
-    var ter by remember { mutableStateOf("") }
-    var fundSeeded by remember { mutableStateOf(Pair("", "")) }
+    // What was typed survives rotation, a theme switch and Android closing the app in the background.
+    var accountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var quantity by rememberSaveable { mutableStateOf("") }
+    var avgPrice by rememberSaveable { mutableStateOf("") }
+    var filled by rememberSaveable { mutableStateOf(false) }
+    var seededQuantity by rememberSaveable { mutableStateOf("") }
+    var seededPrice by rememberSaveable { mutableStateOf("") }
+    var isin by rememberSaveable { mutableStateOf("") }
+    var ter by rememberSaveable { mutableStateOf("") }
+    var seededIsin by rememberSaveable { mutableStateOf("") }
+    var seededTer by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var trading by remember { mutableStateOf<TradeSide?>(null) }
 
     LaunchedEffect(existing?.id) {
-        existing?.let {
-            picked = SymbolHit(it.symbol, it.name, "", "")
-            accountId = it.accountId
-            quantity = plainDecimal(it.quantity)
-            avgPrice = plainDecimal(it.investedCents / 100.0 / it.quantity, 2)
-            seeded = quantity to avgPrice
-        }
+        val e = existing ?: return@LaunchedEffect
+        if (filled) return@LaunchedEffect
+        accountId = e.accountId
+        quantity = plainDecimal(e.quantity)
+        avgPrice = plainDecimal(e.investedCents / 100.0 / e.quantity, 2)
+        seededQuantity = quantity
+        seededPrice = avgPrice
+        filled = true
     }
     val fund = existing?.let { e -> funds.firstOrNull { it.symbol == e.symbol } }
     // A field takes the stored value only while it still shows the last one it took, so typing is never overwritten.
     LaunchedEffect(fund?.isin, fund?.typed?.terPct) {
-        val stored = fund?.isin.orEmpty() to fund?.typed?.terPct?.let { plainDecimal(it) }.orEmpty()
-        if (isin == fundSeeded.first) isin = stored.first
-        if (ter == fundSeeded.second) ter = stored.second
-        fundSeeded = stored
+        if (fund == null) return@LaunchedEffect
+        val storedIsin = fund.isin.orEmpty()
+        val storedTer = fund.typed.terPct?.let { plainDecimal(it) }.orEmpty()
+        if (isin == seededIsin) isin = storedIsin
+        if (ter == seededTer) ter = storedTer
+        seededIsin = storedIsin
+        seededTer = storedTer
     }
     LaunchedEffect(picked?.symbol) { livePrice = null; picked?.let { livePrice = vm.livePrice(it.symbol) } }
     LaunchedEffect(balances.size) { if (accountId == null) accountId = balances.firstOrNull { !it.deleted }?.id }
@@ -108,9 +116,9 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     SubScreen(if (existing == null) "Add stock or ETF" else "Investment", onDone, actions = {
         if (existing != null) TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
     }) {
-        val p = picked
+        val p = existing?.let { SymbolHit(it.symbol, it.name, "", "") } ?: picked
         if (p == null) {
-            SymbolSearch(vm) { hit, byIsin -> picked = hit; pickedIsin = byIsin }
+            if (id == null) SymbolSearch(vm) { picked = it }
             return@SubScreen
         }
         Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
@@ -122,6 +130,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                             " · today ${Money.format((price * 100).roundToLong())}" + if (cur != currency) " (from $cur)" else ""
                         }.orEmpty()
                         Text(listOf(p.symbol, p.exchange).filter { it.isNotEmpty() }.joinToString(" · ") + now, style = MaterialTheme.typography.bodySmall)
+                        if (existing == null) p.isin?.let { Text("ISIN $it", style = MaterialTheme.typography.bodySmall) }
                     }
                     if (existing == null) TextButton(onClick = { picked = null }) { Text("Change") }
                 }
@@ -172,10 +181,10 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                         else -> null
                     }
                     if (error == null) {
-                        val changed = existing == null || accountId != existing.accountId || (quantity to avgPrice) != seeded
+                        val changed = existing == null || accountId != existing.accountId || quantity != seededQuantity || avgPrice != seededPrice
                         if (changed) vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, qty!!, Trade.cents(qty, avg!!)))
                         if (existing != null && typed != (fund?.typed ?: TypedDetails())) vm.saveFundDetails(p.symbol, typed!!)
-                        if (existing == null) pickedIsin?.let { vm.rememberIsin(p.symbol, it) }
+                        if (existing == null) p.isin?.let { vm.rememberIsin(p.symbol, it) }
                         onDone()
                     }
                 },
@@ -274,11 +283,10 @@ private fun typedDetails(isin: String, ter: String, fund: Fund?): TypedDetails? 
 private fun terPct(text: String): Double? = number(text)?.takeIf { it >= 0 }
 
 @Composable
-private fun SymbolSearch(vm: AppViewModel, onPick: (hit: SymbolHit, isin: String?) -> Unit) {
+private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<SymbolHit>>(emptyList()) }
-    var searched by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     fun search() {
@@ -286,7 +294,7 @@ private fun SymbolSearch(vm: AppViewModel, onPick: (hit: SymbolHit, isin: String
         searching = true; searchError = null
         scope.launch {
             runCatching { vm.searchSymbols(query) }
-                .onSuccess { hits = it; searched = query; if (it.isEmpty()) searchError = "Nothing found for \"$query\"" }
+                .onSuccess { hits = it; if (it.isEmpty()) searchError = "Nothing found for \"$query\"" }
                 .onFailure { searchError = "Couldn't reach Yahoo Finance" }
             searching = false
         }
@@ -310,7 +318,7 @@ private fun SymbolSearch(vm: AppViewModel, onPick: (hit: SymbolHit, isin: String
         )
         LazyColumn {
             items(hits, key = { it.symbol }) { h ->
-                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onPick(h, Isin.parse(searched)) }.padding(vertical = 10.dp, horizontal = 4.dp)) {
+                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onPick(h) }.padding(vertical = 10.dp, horizontal = 4.dp)) {
                     Text(h.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOf(h.symbol, h.exchange, h.type).filter { it.isNotEmpty() }.joinToString(" · "),
