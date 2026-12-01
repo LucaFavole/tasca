@@ -151,6 +151,21 @@ class ExcelTest {
         assertEquals(listOf(FundSheetRow("XDWD.DE", TypedDetails(20.0))), parsed.config.funds)
     }
 
+    @Test fun headersAreReadInAnyCaseAndSpacingAndAnUnreadableTerIsReported() {
+        val sheet = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("symbol", " isin ", "TER%").map { Cell.Text(it) },
+                listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2)),
+                listOf(Cell.Text("VWCE.DE"), Cell.Empty, Cell.Text("about 0.2")),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + sheet)))
+        assertEquals(listOf("Fund details row 4: unreadable"), parsed.problems)
+        assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983"))), parsed.config.funds)
+    }
+
     @Test fun aNegativeTerIsReported() {
         val bad = listOf(FundSheetRow("SWDA.MI", TypedDetails(-0.2)), funds[1])
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = bad)))))
