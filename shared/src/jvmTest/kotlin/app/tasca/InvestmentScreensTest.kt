@@ -115,9 +115,10 @@ class InvestmentScreensTest {
         theme: ColorTheme = ColorTheme.VIOLET,
         mode: ThemeMode = ThemeMode.LIGHT,
         scroll: Boolean = true,
+        fontScale: Float = 1f,
         content: @Composable () -> Unit,
     ) = setContent {
-        CompositionLocalProvider(LocalDensity provides Density(2f)) {
+        CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
             TascaTheme(mode, theme) {
                 val base = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 Column(if (scroll) base.verticalScroll(rememberScrollState()).padding(16.dp) else base) { content() }
@@ -246,7 +247,16 @@ class InvestmentScreensTest {
         }
     }
 
-    @Test fun needsAttentionStaysBetweenTheHeaderAndTheCharts() = runDesktopComposeUiTest(822, 6400) {
+    @Test fun atALargeFontTheLegendGoesUnderTheDonut() = runDesktopComposeUiTest(822, 6400) {
+        show(fontScale = 1.5f) { InvestmentDashboard(holdings, quotes, funds, updating = false, onUpdate = {}, onEdit = {}) }
+        for ((label, pct, _) in chartRows) assertEquals(listOf(label, pct), row(label), label)
+        val hole = onAllNodesWithText("North America").fetchSemanticsNodes().first()
+        val legend = onAllNodesWithText("North America").fetchSemanticsNodes().last()
+        assertTrue(legend.positionInRoot.y > hole.positionInRoot.y + hole.size.height)
+        png("dashboard-violet-light-large-font")
+    }
+
+    @Test fun needsAttentionStaysBetweenTheHeaderAndTheCharts()= runDesktopComposeUiTest(822, 6400) {
         dashboard(holdings, funds)
         onNodeWithText("Add the TER of:").assertExists()
         assertTrue(top("Stocks 67%") < top("Needs attention"))
