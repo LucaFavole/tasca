@@ -110,6 +110,10 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
         seededIsin = storedIsin
         seededTer = storedTer
     }
+    // Fields left as they were filled keep the stored numbers, so the rounded average price never rewrites the cost.
+    fun shares(typed: Double) = if (existing != null && quantity == seededQuantity) existing.quantity else typed
+    fun cost(shares: Double, avg: Double) =
+        if (existing != null && avgPrice == seededPrice) existing.investedCents else Trade.cents(shares, avg)
     LaunchedEffect(picked?.symbol) { livePrice = null; picked?.let { livePrice = vm.livePrice(it.symbol) } }
     LaunchedEffect(balances.size) { if (accountId == null) accountId = balances.firstOrNull { !it.deleted }?.id }
 
@@ -159,7 +163,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 val qty = number(quantity)
                 val avg = number(avgPrice)
                 if (qty != null && avg != null) Text(
-                    "Total paid ${Money.format(Trade.cents(qty, avg))}",
+                    "Total paid ${Money.format(cost(shares(qty), avg))}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -182,7 +186,10 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                     }
                     if (error == null) {
                         val changed = existing == null || accountId != existing.accountId || quantity != seededQuantity || avgPrice != seededPrice
-                        if (changed) vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, qty!!, Trade.cents(qty, avg!!)))
+                        if (changed) {
+                            val n = shares(qty!!)
+                            vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, n, cost(n, avg!!)))
+                        }
                         if (existing != null && typed != (fund?.typed ?: TypedDetails())) vm.saveFundDetails(p.symbol, typed!!)
                         if (existing == null) p.isin?.let { vm.rememberIsin(p.symbol, it) }
                         onDone()
