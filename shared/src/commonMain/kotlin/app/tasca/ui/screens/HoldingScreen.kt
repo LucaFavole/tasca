@@ -116,7 +116,8 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     fun shares(typed: Double) = if (existing != null && quantity == seededQuantity) existing.quantity else typed
     fun cost(shares: Double, avg: Double) =
         if (existing != null && avgPrice == seededPrice) existing.investedCents else Trade.cents(shares, avg)
-    LaunchedEffect(picked?.symbol) { livePrice = null; picked?.let { livePrice = vm.livePrice(it.symbol) } }
+    val symbol = existing?.symbol ?: picked?.symbol
+    LaunchedEffect(symbol) { livePrice = null; symbol?.let { livePrice = vm.livePrice(it) } }
     LaunchedEffect(balances.size) { if (accountId == null) accountId = balances.firstOrNull { !it.deleted }?.id }
 
     SubScreen(if (existing == null) "Add stock or ETF" else "Investment", onDone, actions = {
