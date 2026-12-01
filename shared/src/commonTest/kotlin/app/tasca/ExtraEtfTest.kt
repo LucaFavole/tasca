@@ -32,7 +32,7 @@ class ExtraEtfTest {
         assertEquals(0.0175465, vwce.sectors.getValue(Sector.REAL_ESTATE), 1e-12)
         assertEquals(53, vwce.countries.size, "countries at 0% are left out")
         assertEquals(0.627517261629934, vwce.countries.getValue("US"), 1e-12, "a fraction of the stock part")
-        assertEquals(0.9999500772102465, vwce.countries.values.sum(), 1e-12)
+        assertEquals(99.94936 / 99.95435, vwce.countries.values.sum(), 1e-12, "the country percents sum to 99.94936 of a 99.95435% stock part")
         assertEquals(39, vwce.currencies.size)
         assertEquals(0.6336719093610308, vwce.currencies.getValue("USD"), 1e-12)
         assertEquals(10, vwce.top.size)
