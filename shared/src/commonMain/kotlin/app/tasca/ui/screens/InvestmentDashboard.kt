@@ -1,21 +1,15 @@
 package app.tasca.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -30,7 +24,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,11 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,18 +55,13 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
 import app.tasca.ui.OTHER_OR_NO_DATA
-import app.tasca.ui.PartColor
-import app.tasca.ui.components.Donut
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.components.ShareBar
-import app.tasca.ui.components.chartColors
-import app.tasca.ui.components.noDataGrey
 import app.tasca.ui.formatDate
 import app.tasca.ui.percent
 import app.tasca.ui.share
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atTime
-import app.tasca.ui.components.Slice as Arc
 
 /** The dashboard over the view model's holdings, prices and fund data, as Stats and Investments both show it. */
 @Composable
@@ -90,14 +76,14 @@ fun InvestmentDashboard(vm: AppViewModel, onEdit: (Long) -> Unit) {
 }
 
 /** Whether the dashboard's rows show each part's share or its amount; never both. */
-private enum class Values { PERCENT, AMOUNT }
+internal enum class Values { PERCENT, AMOUNT }
 
-private fun Values.of(pct: Double, cents: Long) = if (this == Values.PERCENT) share(pct) else Money.format(cents, compact = true)
+internal fun Values.of(pct: Double, cents: Long) = if (this == Values.PERCENT) share(pct) else Money.format(cents, compact = true)
 
-private fun Values.of(part: DonutPart) = if (this == Values.PERCENT) part.percent else Money.format(part.cents, compact = true)
+internal fun Values.of(part: DonutPart) = if (this == Values.PERCENT) part.percent else Money.format(part.cents, compact = true)
 
 /** A row too small to show as 0,1% is left out, unless it is the only one. */
-private fun shown(pct: Double, rows: Int) = rows == 1 || pct >= 0.05
+internal fun shown(pct: Double, rows: Int) = rows == 1 || pct >= 0.05
 
 /**
  * What the investments are made of: the three donuts first, the rest under More details. Regions, sectors, company
@@ -170,7 +156,7 @@ private fun FirstRun(updating: Boolean, onUpdate: () -> Unit) {
 private fun Header(b: Breakdown, c: Coverage, updating: Boolean, lastUpdate: String?, onUpdate: () -> Unit, values: Values, onValues: (Values) -> Unit) {
     Column(Modifier.padding(start = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(summary(b), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(headline(b), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
             ValuesSwitch(values, onValues)
             Spacer(Modifier.width(4.dp))
@@ -180,6 +166,8 @@ private fun Header(b: Breakdown, c: Coverage, updating: Boolean, lastUpdate: Str
                 else Icon(Icons.Outlined.CloudDownload, null, Modifier.size(20.dp))
             }
         }
+        if (b.stockCents <= 0) Caption("None of your investments hold stocks, so there are no regions, sectors or sizes to show.")
+        b.asOf?.takeIf { it.start != it.endInclusive }?.let { Caption("Fund data from ${day(it.start)} to ${day(it.endInclusive)}.") }
         if (c.noData > 0) Caption("${investments(c.noData)} with no data ${if (c.noData == 1) "counts" else "count"} as stocks.")
         if (c.waiting.isNotEmpty()) {
             val n = c.waiting.size
@@ -189,14 +177,16 @@ private fun Header(b: Breakdown, c: Coverage, updating: Boolean, lastUpdate: Str
     }
 }
 
-/** What the charts are based on, in one line: the stock part of the whole and the date of the fund data. */
-private fun summary(b: Breakdown): String {
-    if (b.stockCents <= 0) return "None of your investments hold stocks, so there are no regions, sectors or sizes to show."
+/**
+ * What the charts are based on, short enough for one line beside the switch: the stock part of the whole and the
+ * newest fund data, such as "Stocks 75% · data 26 Nov". The captions under it say the rest.
+ */
+private fun headline(b: Breakdown): String {
+    if (b.stockCents <= 0) return "No stocks"
     val total = b.stockCents + b.leftOutCents
     // A fund's few per mille of cash isn't worth mentioning.
-    val stocks = if (b.leftOutCents * 100 >= total) "Stocks ${percent(b.stockCents * 100.0 / total, 0)} of your investments"
-    else "All your investments are stocks"
-    return stocks + (b.asOf?.let { " · data as of " + if (it.start == it.endInclusive) day(it.start) else "${day(it.start)} to ${day(it.endInclusive)}" } ?: "")
+    val stocks = if (b.leftOutCents * 100 >= total) "Stocks ${percent(b.stockCents * 100.0 / total, 0)}" else "All stocks"
+    return stocks + (b.asOf?.let { " · data ${day(it.endInclusive)}" } ?: "")
 }
 
 private fun investments(n: Int) = if (n == 1) "1 investment" else "$n investments"
@@ -209,7 +199,8 @@ private fun day(d: LocalDate): String {
 @Composable
 private fun ValuesSwitch(values: Values, onValues: (Values) -> Unit) {
     val symbol = Money.format(0, compact = true).filterNot { it.isDigit() }.trim()
-    SingleChoiceSegmentedButtonRow {
+    // 48 dp a segment, narrower than their default, so the headline beside them keeps to one line at large font sizes.
+    SingleChoiceSegmentedButtonRow(Modifier.width(96.dp)) {
         listOf(Values.PERCENT to "%", Values.AMOUNT to symbol).forEachIndexed { i, (v, label) ->
             SegmentedButton(
                 values == v, { onValues(v) }, SegmentedButtonDefaults.itemShape(i, 2),
@@ -217,100 +208,6 @@ private fun ValuesSwitch(values: Values, onValues: (Values) -> Unit) {
                 icon = {},
             ) { Text(label) }
         }
-    }
-}
-
-/** The grey of Other and No data, readable on the cards of light and dark themes alike. */
-@Composable
-private fun neutral(): Color = noDataGrey(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.onSurfaceVariant)
-
-@Composable
-private fun partColors(): (PartColor) -> Color {
-    val palette = chartColors()
-    val rest = MaterialTheme.colorScheme.onSurfaceVariant
-    val none = neutral()
-    return {
-        when (it) {
-            is PartColor.Palette -> palette[it.index]
-            PartColor.Rest -> rest
-            PartColor.NoData -> none
-        }
-    }
-}
-
-/**
- * The donut of [chart] with its legend beside it, or under it when the card is too narrow for the font size. Sectors
- * keep seven in colour; the rest is one grey arc, listed one by one after Show all.
- */
-@Composable
-private fun ChartCard(chart: BreakdownChart, b: Breakdown, values: Values) {
-    val parts = chart.parts(b, sectors = 7)
-    if (parts.isEmpty()) return
-    val colorOf = partColors()
-    var all by rememberSaveable { mutableStateOf(false) }
-    SectionCard(title = chart.title) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth / LocalDensity.current.fontScale < 300.dp) {
-                Column {
-                    ChartDonut(parts, colorOf, Modifier.align(Alignment.CenterHorizontally).size(160.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Legend(parts, colorOf, values, all, { all = !all }, Modifier.fillMaxWidth())
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChartDonut(parts, colorOf, Modifier.weight(0.4f).aspectRatio(1f))
-                    Spacer(Modifier.width(16.dp))
-                    Legend(parts, colorOf, values, all, { all = !all }, Modifier.weight(0.6f))
-                }
-            }
-        }
-    }
-}
-
-/** The ring of [parts] with the largest one's percent and name in its hole. */
-@Composable
-private fun ChartDonut(parts: List<DonutPart>, colorOf: (PartColor) -> Color, modifier: Modifier) {
-    Donut(parts.map { Arc(it.cents, colorOf(it.color)) }, modifier, thickness = 14.dp) {
-        val top = parts.first()
-        Column(Modifier.padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(top.percent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(
-                top.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** One line per part; a merged rest is one "N more sectors" line until [all] lists its members one by one. */
-@Composable
-private fun Legend(parts: List<DonutPart>, colorOf: (PartColor) -> Color, values: Values, all: Boolean, onAll: () -> Unit, modifier: Modifier) {
-    val total = parts.sumOf { it.cents }
-    val visible = { p: DonutPart -> shown(p.cents * 100.0 / total, parts.size) }
-    val members = parts.flatMap { it.members }.filter(visible)
-    Column(modifier) {
-        for (p in parts) when {
-            p.members.isEmpty() -> if (visible(p)) LegendLine(colorOf(p.color), p.label, values.of(p))
-            members.isEmpty() -> {}
-            all -> members.forEach { LegendLine(colorOf(it.color), it.label, values.of(it)) }
-            else -> LegendLine(colorOf(p.color), "${members.size} more sectors", values.of(p))
-        }
-        if (members.isNotEmpty()) {
-            val named = parts.count { it.color is PartColor.Palette && visible(it) } + members.size
-            TextButton(onClick = onAll, contentPadding = PaddingValues(start = 18.dp, end = 8.dp)) {
-                Text(if (all) "Show fewer" else "Show all $named")
-                Icon(if (all) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun LegendLine(color: Color, name: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -438,6 +335,6 @@ private fun Missing(title: String, symbols: List<String>, holdings: List<Holding
 }
 
 @Composable
-private fun Caption(text: String) {
+internal fun Caption(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
 }

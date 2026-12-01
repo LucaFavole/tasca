@@ -26,6 +26,16 @@ data class DonutPart(
     val cents: Long,
     val color: PartColor,
     val members: List<DonutPart> = emptyList(),
+) {
+    /** The name for a legend row beside a donut, such as "N. America"; the donut's hole and titles use [label]. */
+    val shortLabel: String get() = SHORT[label] ?: label
+}
+
+private val SHORT = mapOf(
+    "North America" to "N. America", "Emerging markets" to "Emerging", "Asia-Pacific developed" to "Asia-Pac. dev.",
+    "Other or no data" to "Other", "Financial services" to "Financials", "Communication services" to "Comm. services",
+    "Consumer cyclical" to "Cons. cyclical", "Consumer defensive" to "Cons. defensive", "Basic materials" to "Materials",
+    "Other sectors" to "Others",
 )
 
 /** The three donuts of Stats › Investments, which the home-screen widgets show too. */
