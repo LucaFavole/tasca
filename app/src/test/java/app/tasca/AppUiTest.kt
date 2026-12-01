@@ -337,7 +337,8 @@ class InvestmentBreakdownTest {
             compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
             compose.onNodeWithText("Add the ISIN of:").assertExists()
 
-            compose.onNodeWithText("Bond ETF").performScrollTo().performClick()
+            // Scrolled just into view, the last row sits under the snackbar saying Yahoo can't be reached, so its click is invoked.
+            compose.onNodeWithText("Bond ETF").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
         }
     }
