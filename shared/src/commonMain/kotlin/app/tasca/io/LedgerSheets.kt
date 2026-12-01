@@ -184,10 +184,10 @@ object LedgerSheets {
     private fun body(sheets: List<Sheet>, name: String, firstHeader: String): List<List<Cell>> =
         header(sheets, name, firstHeader)?.let { (sheet, h) -> sheet.rows.drop(h + 1).filter { r -> r.any { it != Cell.Empty } } }.orEmpty()
 
-    /** The sheet called [name] and the index of its header row, whose first cell is [firstHeader]. */
+    /** The sheet called [name] and the index of its header row, whose first cell is [firstHeader] in any case. */
     private fun header(sheets: List<Sheet>, name: String, firstHeader: String): Pair<Sheet, Int>? {
         val sheet = sheets.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-        val h = sheet.rows.indexOfFirst { (it.firstOrNull() as? Cell.Text)?.value == firstHeader }
+        val h = sheet.rows.indexOfFirst { (it.firstOrNull() as? Cell.Text)?.value?.trim().equals(firstHeader, ignoreCase = true) }
         return if (h < 0) null else sheet to h
     }
 
@@ -295,14 +295,17 @@ object LedgerSheets {
         val settings = body(sheets, "Settings", "Setting").mapNotNull { r ->
             r.getOrNull(0)?.text()?.ifEmpty { null }?.let { it to r.getOrNull(1)?.text().orEmpty() }
         }.toMap()
-        val fundColumns = header(sheets, "Fund details", "Symbol")?.let { (sheet, h) -> sheet.rows[h].map { it.text() } }.orEmpty()
-        val isinColumn = fundColumns.indexOf("ISIN")
-        val terColumn = fundColumns.indexOf("TER %")
+        // "ISIN", "isin", "TER %" and "TER%" alike.
+        val fundColumns = header(sheets, "Fund details", "Symbol")
+            ?.let { (sheet, h) -> sheet.rows[h].map { c -> c.text().lowercase().filterNot(Char::isWhitespace) } }.orEmpty()
+        val isinColumn = fundColumns.indexOf("isin")
+        val terColumn = fundColumns.indexOf("ter%")
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
             val isin = r.getOrNull(isinColumn)?.text().orEmpty()
-            val typed = TypedDetails(r.getOrNull(terColumn)?.num(), isin.ifEmpty { null }?.let { Isin.parse(it) ?: it })
-            val valid = symbol.isNotEmpty() && typed.isValid
+            val terCell = r.getOrNull(terColumn) ?: Cell.Empty
+            val typed = TypedDetails(terCell.num(), isin.ifEmpty { null }?.let { Isin.parse(it) ?: it })
+            val valid = symbol.isNotEmpty() && typed.isValid && (typed.terPct != null || terCell.text().isEmpty())
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
             FundSheetRow(symbol, typed).takeIf { valid }
         }
