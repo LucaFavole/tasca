@@ -83,6 +83,12 @@
                 android:maxLines="1"
                 android:textColor="#E6E6F0"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/centre_label"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
         </FrameLayout>
 
         <LinearLayout

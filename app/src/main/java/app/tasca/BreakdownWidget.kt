@@ -72,21 +72,24 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
             val dao = Ledger.get(context).dao
             val shown = chart.widget(dao.holdings(), dao.quotes().associateBy { it.symbol }, dao.funds())
             val paint = WidgetPaint.of(context)
-            val size = context.resources.getDimensionPixelSize(R.dimen.widget_donut)
-            val ring = context.resources.getDimension(R.dimen.widget_donut_ring)
             val arcs = donutArcs(shown.parts.map { it.cents })
-            for (id in ids) manager.updateAppWidget(id, RemoteViews(context.packageName, R.layout.widget_breakdown).apply {
+            for (id in ids) manager.updateAppWidget(id, RemoteViews(context.packageName, layout(manager, id)).apply {
+                val alone = layoutId == R.layout.widget_breakdown_donut
+                val size = context.resources.getDimensionPixelSize(if (alone) R.dimen.widget_donut_alone else R.dimen.widget_donut)
+                val ring = context.resources.getDimension(if (alone) R.dimen.widget_donut_alone_ring else R.dimen.widget_donut_ring)
                 setTextViewText(R.id.title, chart.title)
                 setTextViewText(R.id.message, shown.message)
                 setViewVisibility(R.id.message, if (shown.message == null) View.GONE else View.VISIBLE)
                 setViewVisibility(R.id.donut, if (shown.parts.isEmpty()) View.GONE else View.VISIBLE)
                 setTextViewText(R.id.centre, shown.parts.firstOrNull()?.percent)
+                setTextViewText(R.id.centre_label, shown.parts.firstOrNull()?.label)
                 removeAllViews(R.id.legend)
                 with(paint) {
                     tint(R.id.bg) { it.background }
                     text(R.id.title) { it.subtext }
                     text(R.id.message) { it.subtext }
                     text(R.id.centre) { it.text }
+                    text(R.id.centre_label) { it.subtext }
                     ARCS.forEachIndexed { i, id ->
                         val part = shown.parts.getOrNull(i)?.takeIf { arcs[i].sweep > 0f }
                         setViewVisibility(id, if (part == null) View.GONE else View.VISIBLE)
@@ -95,10 +98,19 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
                             tint(id) { it.of(part.color) }
                         }
                     }
-                    shown.parts.take(legendRows(manager, id)).forEach { addView(R.id.legend, legendRow(context, paint, it)) }
+                    if (!alone) shown.parts.take(legendRows(manager, id)).forEach { addView(R.id.legend, legendRow(context, paint, it)) }
                 }
                 setOnClickPendingIntent(R.id.root, opening(context))
             })
+        }
+
+        /**
+         * The donut alone, as the widget is placed by default, or with its legend once it is made wide enough for one.
+         * A host that gives no size gets the legend.
+         */
+        private fun layout(manager: AppWidgetManager, id: Int): Int {
+            val width = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            return if (width in 1 until 250) R.layout.widget_breakdown_donut else R.layout.widget_breakdown
         }
 
         /** How many legend rows fit under the title at the widget's current height; the largest parts come first. */
