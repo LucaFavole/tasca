@@ -7,7 +7,9 @@ import app.tasca.data.AccountBalance
 import app.tasca.data.Budget
 import app.tasca.data.Category
 import app.tasca.data.Closing
+import app.tasca.data.Fund
 import app.tasca.data.FundRefresh
+import app.tasca.data.FundSource
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.data.Recurring
@@ -27,6 +29,7 @@ import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.io.Xlsx
+import app.tasca.ui.screens.hasFetched
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +49,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 enum class HomeView { CATEGORIES, TRANSACTIONS }
@@ -194,14 +198,24 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val updatingFunds = MutableStateFlow(false)
 
+    /** What the last fund data update did, for the dashboard to keep showing after the snackbar goes. */
+    val fundUpdate = MutableStateFlow<String?>(null)
+
     /** Fetches what every held symbol is made of, only when the user asks for it. */
     fun refreshFunds() {
         if (updatingFunds.value) return
         updatingFunds.value = true
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { ledger.refreshFunds() } }
-                .onSuccess { r -> say(fundRefreshMessage(r, ::day)) }
-                .onFailure { say("Couldn't update the fund data.") }
+            val now = Clock.System.now().toEpochMilliseconds()
+            val text = runCatching {
+                withContext(Dispatchers.IO) {
+                    val r = ledger.refreshFunds(now)
+                    val held = dao.heldSymbols().toSet()
+                    fundRefreshMessage(r, dao.funds().filter { it.symbol in held }, now, ::day)
+                }
+            }.getOrElse { "Couldn't update the fund data." }
+            fundUpdate.value = text
+            messages.tryEmit(Message(text, long = true))
             updatingFunds.value = false
         }
     }
@@ -389,26 +403,52 @@ fun defaultAccount(chosen: DefaultAccounts, accounts: List<AccountBalance>, kind
     return picked ?: if (kind == TxnKind.INCOME) named("Risparmi") ?: expense else expense
 }
 
-/** What a fund data update did, in a few short sentences; [day] writes a fetch time as a date. */
-internal fun fundRefreshMessage(r: FundRefresh, day: (Long) -> String): String {
+/**
+ * What a fund data update at [now] did, in a few short sentences. [funds] are the held symbols' fund rows after it,
+ * which say what was kept from earlier updates and which funds Needs attention lists; [day] writes a time as a date.
+ * When a source didn't answer, the funds left without an ISIN may only be waiting for it, so they aren't counted.
+ */
+internal fun fundRefreshMessage(r: FundRefresh, funds: List<Fund>, now: Long, day: (Long) -> String): String {
     if (r.held == 0) return "No investments to update."
     return buildList {
         add(
             when {
                 r.updated == r.held -> "Fund data updated."
-                r.updated > 0 -> "Fund data updated for ${r.updated} of ${r.held}."
+                r.updated > 0 -> "Updated ${r.updated} of ${r.held} investments."
                 else -> "No new fund data."
             },
         )
         if (r.unavailable.isNotEmpty()) {
-            add(r.unavailable.joinToString(" and ") { it.label } + " didn't answer." + r.lastFetchedAt?.let { " Kept the data from ${day(it)}." }.orEmpty())
+            val down = FundSource.entries.filter { it in r.unavailable }
+            add(andList(down.map { it.label }) + " didn't answer.")
+            for (source in down) {
+                val kept = funds.mapNotNull { f ->
+                    when (source) {
+                        FundSource.YAHOO -> f.yahoo.fetchedAt
+                        FundSource.EXTRA_ETF -> f.extraEtf.fetchedAt
+                        FundSource.ONVISTA -> null
+                    }?.takeIf { it in 1 until now }
+                }.maxOrNull() ?: continue
+                add("Kept ${source.label}'s data from ${day(kept)}.")
+            }
+            add("Try again later.")
+        } else if (r.needIsin.isNotEmpty()) {
+            val n = r.needIsin.size
+            val listed = r.needIsin.all { symbol -> hasFetched(funds.firstOrNull { it.symbol == symbol }) }
+            val where = when {
+                !listed -> r.needIsin.joinToString()
+                n == 1 -> "tap it under Needs attention"
+                else -> "tap them under Needs attention"
+            }
+            add(if (n == 1) "1 fund needs an ISIN: $where." else "$n funds need an ISIN: $where.")
         }
-        val n = r.needIsin.size
-        if (n == 1) add("1 fund needs an ISIN: tap it under Needs attention.")
-        if (n > 1) add("$n funds need an ISIN: tap them under Needs attention.")
         if (r.unknownIsin.isNotEmpty()) add("extraETF has no data for the ISIN of ${r.unknownIsin.joinToString()}.")
     }.joinToString(" ")
 }
 
-/** A snackbar line; [action] runs when its [actionLabel] is tapped. */
-class Message(val text: String, val actionLabel: String? = null, val action: (() -> Unit)? = null)
+/** "a", "a and b", "a, b and c". */
+private fun andList(items: List<String>): String =
+    if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
+
+/** A snackbar line, shown longer when [long]; [action] runs when its [actionLabel] is tapped. */
+class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null)
