@@ -17,7 +17,8 @@
         android:layout_height="match_parent"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="10dp">
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp">
 
         <TextView
             android:id="@+id/title"
@@ -25,10 +26,10 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:paddingBottom="4dp"
+            android:paddingBottom="2dp"
             android:text="Investments"
             android:textColor="#B3FFFFFF"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/message"
@@ -102,26 +103,23 @@
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:textColor="#E6E6F0"
-                    android:textSize="17sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/centre_label"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="2"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="10sp" />
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
             </LinearLayout>
         </FrameLayout>
 
         <LinearLayout
             android:id="@+id/legend"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:visibility="gone" />
+            android:paddingHorizontal="4dp"
+            android:paddingTop="2dp" />
     </LinearLayout>
 </FrameLayout>
