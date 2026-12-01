@@ -262,6 +262,13 @@ class LedgerTest {
         assertEquals("IE00B4L5Y983", dao.fund("SWDA.MI")!!.isin, "a picked ISIN beats a matched one")
     }
 
+    @Test fun aRestoredRejectionDropsTheSameMatch() = runTest {
+        val look = LookThrough(name = "Hedged", countries = mapOf("US" to 1.0), fetchedAt = 1)
+        dao.upsertFund(Fund("MWRD.MI", extraEtf = look, matchedIsin = "IE000H7PE775"))
+        ledger.import(ParsedWorkbook(emptyList(), emptyList(), Config(funds = listOf(FundSheetRow("MWRD.MI", TypedDetails(rejectedIsin = "IE000H7PE775"))))))
+        assertEquals(Fund("MWRD.MI", typed = TypedDetails(rejectedIsin = "IE000H7PE775")), dao.fund("MWRD.MI"))
+    }
+
     @Test fun fundDetailsRestoreOnlyWhatThePhoneHasNotSet() = runTest {
         ledger.ensureSeeded()
         ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2))

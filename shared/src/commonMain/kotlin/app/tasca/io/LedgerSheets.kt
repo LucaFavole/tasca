@@ -117,7 +117,7 @@ object LedgerSheets {
      * Read by header: files from before the ISIN have only Symbol and TER %, some with region columns after them,
      * which reading ignores.
      */
-    private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %")
+    private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %", "Rejected ISIN")
 
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
     private val CONFIG_SHEETS = setOf("accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details")
@@ -175,7 +175,7 @@ object LedgerSheets {
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
             table("Fund details", FUNDS_HEADER, config.funds.map { f ->
-                listOf(text(f.symbol), text(f.typed.isin), f.typed.terPct.cell())
+                listOf(text(f.symbol), text(f.typed.isin), f.typed.terPct.cell(), text(f.typed.rejectedIsin))
             }),
         )
     }
@@ -295,16 +295,17 @@ object LedgerSheets {
         val settings = body(sheets, "Settings", "Setting").mapNotNull { r ->
             r.getOrNull(0)?.text()?.ifEmpty { null }?.let { it to r.getOrNull(1)?.text().orEmpty() }
         }.toMap()
-        // "ISIN", "isin", "TER %" and "TER%" alike.
+        // "ISIN", "isin", "TER %" and "TER%" alike. Files from before "Rejected ISIN" have no such column.
         val fundColumns = header(sheets, "Fund details", "Symbol")
             ?.let { (sheet, h) -> sheet.rows[h].map { c -> c.text().lowercase().filterNot(Char::isWhitespace) } }.orEmpty()
         val isinColumn = fundColumns.indexOf("isin")
         val terColumn = fundColumns.indexOf("ter%")
+        val rejectedColumn = fundColumns.indexOf("rejectedisin")
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
-            val isin = r.getOrNull(isinColumn)?.text().orEmpty()
+            fun isinAt(column: Int) = r.getOrNull(column)?.text().orEmpty().ifEmpty { null }?.let { Isin.parse(it) ?: it }
             val terCell = r.getOrNull(terColumn) ?: Cell.Empty
-            val typed = TypedDetails(terCell.num(), isin.ifEmpty { null }?.let { Isin.parse(it) ?: it })
+            val typed = TypedDetails(terCell.num(), isinAt(isinColumn), isinAt(rejectedColumn))
             val valid = symbol.isNotEmpty() && typed.isValid && (typed.terPct != null || terCell.text().isEmpty())
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
             FundSheetRow(symbol, typed).takeIf { valid }
