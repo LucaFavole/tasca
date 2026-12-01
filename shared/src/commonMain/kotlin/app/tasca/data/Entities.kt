@@ -170,9 +170,12 @@ data class Fund(
     /** The ISIN the user set, else the one an update matched. */
     val isin: String? get() = typed.isin ?: matchedIsin
 
-    /** This fund with [typed]; extraETF's data goes when the ISIN changes, since it described another fund. */
+    /**
+     * This fund with [typed]. A matched ISIN the user rejected goes, and extraETF's data goes when the ISIN changes,
+     * since it described another fund.
+     */
     fun withTyped(typed: TypedDetails): Fund {
-        val changed = copy(typed = typed)
+        val changed = copy(typed = typed, matchedIsin = matchedIsin?.takeUnless { it == typed.rejectedIsin })
         return if (changed.isin == isin) changed else changed.copy(extraEtf = LookThrough())
     }
 }
@@ -270,15 +273,19 @@ data class LookThrough(
 /** One position of a fund, [weight] being the fraction of the fund it is. */
 data class TopHolding(val name: String, val isin: String?, val weight: Double)
 
-/** What the user typed or picked for an instrument: the TER from its factsheet and its ISIN. */
-data class TypedDetails(val terPct: Double? = null, val isin: String? = null) {
-    /** No TER, or a [isTer] one; no ISIN, or a valid one in capitals. */
-    val isValid: Boolean get() = (terPct == null || isTer(terPct)) && (isin == null || Isin.isValid(isin))
+/**
+ * What the user typed or picked for an instrument: the TER from its factsheet and its ISIN. [rejectedIsin] is a
+ * matched ISIN the user said is another fund; no update matches it again.
+ */
+data class TypedDetails(val terPct: Double? = null, val isin: String? = null, val rejectedIsin: String? = null) {
+    /** No TER, or a [isTer] one; each ISIN absent or valid in capitals. */
+    val isValid: Boolean get() =
+        (terPct == null || isTer(terPct)) && (isin == null || Isin.isValid(isin)) && (rejectedIsin == null || Isin.isValid(rejectedIsin))
 
-    val isEmpty: Boolean get() = terPct == null && isin == null
+    val isEmpty: Boolean get() = terPct == null && isin == null && rejectedIsin == null
 
     /** These details, with each one left blank here taken from [other]. */
-    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, isin ?: other.isin)
+    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, isin ?: other.isin, rejectedIsin ?: other.rejectedIsin)
 
     companion object {
         /** A yearly cost in percent a fund can have: 0 to 20. Anything else is a typo or a broken answer. */

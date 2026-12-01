@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "ca80b866c535adbecd89fdbc8ae78fe1",
+    "identityHash": "1d15903762ea1c8416d69cad64a0772e",
     "entities": [
       {
         "tableName": "account",
@@ -564,7 +564,7 @@
       },
       {
         "tableName": "fund",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `matchedIsin` TEXT, `yahoo_type` TEXT NOT NULL, `yahoo_assets` TEXT NOT NULL, `yahoo_sectors` TEXT NOT NULL, `yahoo_country` TEXT NOT NULL, `yahoo_terPct` REAL, `yahoo_marketCap` REAL, `yahoo_marketCapCurrency` TEXT NOT NULL, `yahoo_fetchedAt` INTEGER NOT NULL, `etf_name` TEXT NOT NULL, `etf_assets` TEXT NOT NULL, `etf_countries` TEXT NOT NULL, `etf_sectors` TEXT NOT NULL, `etf_sizes` TEXT NOT NULL, `etf_currencies` TEXT NOT NULL, `etf_top` TEXT NOT NULL, `etf_terPct` REAL, `etf_asOf` INTEGER, `etf_fetchedAt` INTEGER NOT NULL, `user_terPct` REAL, `user_isin` TEXT, PRIMARY KEY(`symbol`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `matchedIsin` TEXT, `yahoo_type` TEXT NOT NULL, `yahoo_assets` TEXT NOT NULL, `yahoo_sectors` TEXT NOT NULL, `yahoo_country` TEXT NOT NULL, `yahoo_terPct` REAL, `yahoo_marketCap` REAL, `yahoo_marketCapCurrency` TEXT NOT NULL, `yahoo_fetchedAt` INTEGER NOT NULL, `etf_name` TEXT NOT NULL, `etf_assets` TEXT NOT NULL, `etf_countries` TEXT NOT NULL, `etf_sectors` TEXT NOT NULL, `etf_sizes` TEXT NOT NULL, `etf_currencies` TEXT NOT NULL, `etf_top` TEXT NOT NULL, `etf_terPct` REAL, `etf_asOf` INTEGER, `etf_fetchedAt` INTEGER NOT NULL, `user_terPct` REAL, `user_isin` TEXT, `user_rejectedIsin` TEXT, PRIMARY KEY(`symbol`))",
         "fields": [
           {
             "fieldPath": "symbol",
@@ -690,6 +690,11 @@
             "fieldPath": "typed.isin",
             "columnName": "user_isin",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "typed.rejectedIsin",
+            "columnName": "user_rejectedIsin",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -702,7 +707,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ca80b866c535adbecd89fdbc8ae78fe1')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1d15903762ea1c8416d69cad64a0772e')"
     ]
   }
 }

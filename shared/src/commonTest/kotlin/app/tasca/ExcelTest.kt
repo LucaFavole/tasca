@@ -79,12 +79,14 @@ class ExcelTest {
         FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983")),
         FundSheetRow("VWCE.DE", TypedDetails(0.19)),
         FundSheetRow("XDWD.DE", TypedDetails(isin = "IE00BJ0KDQ92")),
+        FundSheetRow("MWRD.MI", TypedDetails(rejectedIsin = "IE000H7PE775")),
     )
 
     @Test fun theFundDetailsSheetHasALiteralHeader() {
         val sheet = LedgerSheets.write(rows, "EUR", Config(funds = funds)).single { it.name == "Fund details" }
-        assertEquals(listOf("Symbol", "ISIN", "TER %"), sheet.rows[1].map { (it as Cell.Text).value })
-        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2)), sheet.rows[2])
+        assertEquals(listOf("Symbol", "ISIN", "TER %", "Rejected ISIN"), sheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2), Cell.Text("")), sheet.rows[2])
+        assertEquals(listOf(Cell.Text("MWRD.MI"), Cell.Text(""), Cell.Empty, Cell.Text("IE000H7PE775")), sheet.rows[5])
     }
 
     @Test fun backupKeepsFundDetails() {
@@ -101,6 +103,20 @@ class ExcelTest {
         assertEquals(emptyList(), parsed.problems)
         assertEquals(config.copy(funds = emptyList()), parsed.config)
         assertEquals(rows.size, parsed.rows.size)
+    }
+
+    @Test fun aFileFromBeforeTheRejectedIsinReadsAsBefore() {
+        val old = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "ISIN", "TER %").map { Cell.Text(it) },
+                listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2)),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + old)))
+        assertEquals(emptyList(), parsed.problems)
+        assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983"))), parsed.config.funds)
     }
 
     @Test fun aFileWithTheOldRegionColumnsReadsItsTer() {

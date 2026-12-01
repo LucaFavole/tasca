@@ -259,6 +259,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 else -> {
                     var searched = false
                     val onvistaIsin = ask(FundSource.ONVISTA) { onvista.findIsin(symbol, name).also { searched = true } }
+                        ?.takeUnless { it == stored.typed.rejectedIsin }
                     val candidate = if (searched) onvistaIsin else stored.matchedIsin
                     if (searched) matched = null
                     if (candidate != null) {
@@ -277,9 +278,9 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 val current = dao.fund(symbol) ?: Fund(symbol)
                 var next = current.copy(yahoo = profile?.over(current.yahoo) ?: current.yahoo)
                 if (current.typed.isin == userIsin) {
-                    next = next.copy(matchedIsin = matched)
+                    next = next.copy(matchedIsin = matched?.takeUnless { it == current.typed.rejectedIsin })
                     if (next.isin != current.isin) next = next.copy(extraEtf = LookThrough())
-                    look?.let { next = next.copy(extraEtf = it.copy(fetchedAt = now).over(next.extraEtf)) }
+                    if (next.isin == (userIsin ?: matched)) look?.let { next = next.copy(extraEtf = it.copy(fetchedAt = now).over(next.extraEtf)) }
                 }
                 dao.upsertFund(next)
             }
@@ -300,7 +301,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         return profile.copy(marketCap = cap * rate, marketCapCurrency = "USD")
     }
 
-    /** Saves what the user typed for [symbol], for every account holding it; the fetched data stays as it is. */
+    /**
+     * Saves what the user typed for [symbol], for every account holding it; the fetched data stays as it is, except
+     * that a [TypedDetails.rejectedIsin] equal to the matched ISIN drops that match and the data that came with it.
+     */
     suspend fun saveFundDetails(symbol: String, typed: TypedDetails) = transaction {
         require(typed.isValid) { "The TER must be between 0 and 20% and the ISIN must be valid" }
         dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).withTyped(typed))

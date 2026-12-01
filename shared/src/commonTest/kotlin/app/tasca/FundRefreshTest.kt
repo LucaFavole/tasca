@@ -246,6 +246,36 @@ class FundRefreshTest {
         assertEquals(listOf("ZARUSD%3DX"), requests.filter { it.contains("/chart/") }.map { it.substringAfter("/chart/").substringBefore('?') })
     }
 
+    @Test fun aMatchTheUserRejectedGoesAndIsNeverMatchedAgain() = runTest {
+        hold("VWCE.DE")
+        ledger.refreshFunds(now)
+        assertEquals("IE00BK5BQT80", dao.fund("VWCE.DE")!!.matchedIsin)
+
+        ledger.saveFundDetails("VWCE.DE", TypedDetails(rejectedIsin = "IE00BK5BQT80"))
+        val rejected = dao.fund("VWCE.DE")!!
+        assertEquals(null to LookThrough(), rejected.matchedIsin to rejected.extraEtf, "the match and its data go at once")
+
+        val r = ledger.refreshFunds(now)
+        assertEquals(listOf("VWCE.DE"), r.needIsin)
+        assertNull(dao.fund("VWCE.DE")!!.isin)
+        assertEquals(emptyList(), asked(EXTRAETF).drop(1), "the rejected ISIN isn't fetched again")
+
+        ledger.saveFundDetails("VWCE.DE", TypedDetails(isin = "IE00B4L5Y983", rejectedIsin = "IE00BK5BQT80"))
+        ledger.refreshFunds(now)
+        val typed = dao.fund("VWCE.DE")!!
+        assertEquals("IE00B4L5Y983", typed.isin, "an ISIN the user types wins as before")
+        assertEquals(mapOf("US" to 0.7, "JP" to 0.3), typed.extraEtf.countries)
+    }
+
+    @Test fun anotherMatchThanTheRejectedOneIsKept() = runTest {
+        hold("SWDA.MI")
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(rejectedIsin = "IE00B0M62Q58"))
+
+        ledger.refreshFunds(now)
+
+        assertEquals("IE00B4L5Y983", dao.fund("SWDA.MI")!!.matchedIsin)
+    }
+
     @Test fun theIsinTheUserSetIsUsedAndNeverReplaced() = runTest {
         hold("VWCE.DE")
         dao.upsertFund(Fund("VWCE.DE", typed = TypedDetails(isin = "IE00B4L5Y983")))
