@@ -216,7 +216,8 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * the holding's name, and extraETF's name for that ISIN must be the holding's too. Otherwise the fund keeps no
      * matched ISIN and asks the user for one; only when onvista or extraETF can't be asked does the stored match stay.
      * Each source replaces only its own part of a fund row, and only with data: a failed, unknown or empty answer
-     * keeps what is stored. A source that does not answer is not asked again in this update.
+     * keeps what is stored, and an answer that lacks a part, such as the countries, keeps that part as stored. A
+     * source that does not answer is not asked again in this update.
      */
     suspend fun refreshFunds(now: Long = Clock.System.now().toEpochMilliseconds()): FundRefresh {
         val symbols = dao.heldSymbols()
@@ -247,7 +248,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val userIsin = stored.typed.isin
             val answer = ask(FundSource.YAHOO) { yahoo.fundProfile(symbol) }
             val profile = answer?.takeUnless { it.isEmpty }?.let { inUsd(it, usdRates) }?.copy(fetchedAt = now)
-            val known = profile ?: stored.yahoo
+            val known = profile?.over(stored.yahoo) ?: stored.yahoo
             var matched = stored.matchedIsin
             var look: LookThrough? = null
             when {
@@ -274,11 +275,11 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             if (profile == null && look == null && matched == stored.matchedIsin) continue
             transaction {
                 val current = dao.fund(symbol) ?: Fund(symbol)
-                var next = current.copy(yahoo = profile ?: current.yahoo)
+                var next = current.copy(yahoo = profile?.over(current.yahoo) ?: current.yahoo)
                 if (current.typed.isin == userIsin) {
                     next = next.copy(matchedIsin = matched)
                     if (next.isin != current.isin) next = next.copy(extraEtf = LookThrough())
-                    look?.let { next = next.copy(extraEtf = it.copy(fetchedAt = now)) }
+                    look?.let { next = next.copy(extraEtf = it.copy(fetchedAt = now).over(next.extraEtf)) }
                 }
                 dao.upsertFund(next)
             }

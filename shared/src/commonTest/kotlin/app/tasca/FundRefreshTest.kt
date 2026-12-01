@@ -362,6 +362,27 @@ class FundRefreshTest {
         assertEquals(listOf("SWDA.MI"), dao.funds().map { it.symbol })
     }
 
+    @Test fun aPartialAnswerKeepsWhatItLacks() = runTest {
+        hold("VWCE.DE")
+        val bond = stored.copy(yahoo = FundProfile(type = "ETF", assets = mapOf(AssetClass.BONDS to 1.0), yahooTerPct = 0.1, fetchedAt = earlier))
+        dao.upsertFund(bond)
+        answer = { url ->
+            when {
+                url.contains("/quoteSummary/") -> body("""{"quoteSummary":{"result":[{"quoteType":{"quoteType":"ETF"}}],"error":null}}""")
+                url.startsWith(EXTRAETF) -> body(
+                    """{"count":1,"results":[{"isin":"IE00BK5BQT80","fondname":"Later","portfolio_breakdown":{"asset_allocation_exposure_list":[{"code":"stock","value":100}]}}]}""",
+                )
+                else -> market(url)
+            }
+        }
+
+        assertEquals(1, ledger.refreshFunds(now).updated)
+
+        val vwce = dao.fund("VWCE.DE")!!
+        assertEquals(bond.yahoo.copy(fetchedAt = now), vwce.yahoo, "an answer with only the type keeps the asset mix and TER")
+        assertEquals(bond.extraEtf.copy(name = "Later", fetchedAt = now), vwce.extraEtf, "an answer without countries keeps them")
+    }
+
     @Test fun aSymbolThatFailsDoesNotStopTheOthers() = runTest {
         hold("BAD.MI", "SWDA.MI")
         answer = { url ->
