@@ -143,16 +143,20 @@ fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22
             val stroke = thickness.toPx()
             val d = size.minDimension - stroke
             val topLeft = Offset((size.width - d) / 2, (size.height - d) / 2)
-            val total = slices.sumOf { it.value }.toFloat()
+            val parts = slices.filter { it.value > 0 }
+            val total = parts.sumOf { it.value }.toFloat()
             if (total <= 0f) {
                 drawArc(track, 0f, 360f, false, topLeft, Size(d, d), style = Stroke(stroke))
                 return@Canvas
             }
-            val gap = if (slices.size > 1) 2f else 0f
+            val gap = if (parts.size > 1) 2f else 0f
+            // A part too small to see still gets a sliver, so it never leaves a blank notch in the ring.
+            val sweeps = parts.map { maxOf(360f * it.value / total, gap + 1.5f) }
+            val scale = 360f / sweeps.sum()
             var start = -90f
-            for (s in slices) {
-                val sweep = 360f * s.value / total
-                if (sweep - gap > 0.3f) {
+            parts.forEachIndexed { i, s ->
+                val sweep = sweeps[i] * scale
+                if (sweep > gap) {
                     drawArc(s.color, start + gap / 2, sweep - gap, false, topLeft, Size(d, d), style = Stroke(stroke, cap = StrokeCap.Butt))
                 }
                 start += sweep
