@@ -207,6 +207,18 @@ data class FundProfile(
 
     /** The market cap in USD, which company sizes are measured in; null when unknown or not converted. */
     val marketCapUsd: Double? get() = marketCap?.takeIf { marketCapCurrency == "USD" }
+
+    /** This answer over [stored], keeping each part of it this answer lacks, so a partial answer wipes nothing. */
+    fun over(stored: FundProfile) = FundProfile(
+        type = type.ifEmpty { stored.type },
+        assets = assets.ifEmpty { stored.assets },
+        sectors = sectors.ifEmpty { stored.sectors },
+        country = country.ifEmpty { stored.country },
+        yahooTerPct = yahooTerPct ?: stored.yahooTerPct,
+        marketCap = marketCap ?: stored.marketCap,
+        marketCapCurrency = if (marketCap != null) marketCapCurrency else stored.marketCapCurrency,
+        fetchedAt = fetchedAt,
+    )
 }
 
 /** Yahoo's quoteTypes of funds. */
@@ -236,6 +248,23 @@ data class LookThrough(
 ) {
     /** extraETF said nothing useful: no asset mix, no countries and no sectors. */
     val isEmpty: Boolean get() = assets.isEmpty() && countries.isEmpty() && sectors.isEmpty()
+
+    /**
+     * This answer over [stored], an earlier answer for the same ISIN, keeping each part of it this answer lacks, so a
+     * partial answer wipes nothing.
+     */
+    fun over(stored: LookThrough) = LookThrough(
+        name = name.ifEmpty { stored.name },
+        assets = assets.ifEmpty { stored.assets },
+        countries = countries.ifEmpty { stored.countries },
+        sectors = sectors.ifEmpty { stored.sectors },
+        sizes = sizes.ifEmpty { stored.sizes },
+        currencies = currencies.ifEmpty { stored.currencies },
+        top = top.ifEmpty { stored.top },
+        terPct = terPct ?: stored.terPct,
+        asOf = asOf ?: stored.asOf,
+        fetchedAt = fetchedAt,
+    )
 }
 
 /** One position of a fund, [weight] being the fraction of the fund it is. */
