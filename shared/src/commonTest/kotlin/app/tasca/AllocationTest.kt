@@ -204,6 +204,13 @@ class AllocationTest {
         )
     }
 
+    @Test fun aCompanyOfAFundWithNoStockPartHasNoPercent() {
+        val odd = Fund("F", extraEtf = LookThrough(assets = mapOf(AssetClass.BONDS to 1.0), top = listOf(TopHolding("Odd", null, 0.1))))
+        val b = Allocation.of(listOf(Holding(1, 1, "F", "F", 1.0, 100_000)), emptyMap(), listOf(odd))
+        assertEquals(0, b.stockCents)
+        assertEquals(listOf(Company("Odd", null, 10_000, 0.0)), b.topCompanies)
+    }
+
     @Test fun onlyTheTenLargestCompaniesAreListed() {
         val top = (1..12).map { TopHolding("Company $it", null, it / 100.0) }
         val b = Allocation.of(
