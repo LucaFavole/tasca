@@ -58,6 +58,15 @@ enum class CapSize(val label: String) {
 /** One row of a breakdown; a null [key] is the Unknown, Other or No data row. */
 data class Slice<K>(val key: K?, val cents: Long, val pct: Double)
 
+/** What one held [symbol], in every account together, brings to a slice: [cents] of it, [pct] of the stock part. */
+data class Contribution(val symbol: String, val name: String, val cents: Long, val pct: Double)
+
+/**
+ * The holdings behind one slice of a [Breakdown], largest first, their cents adding up to the slice's exactly; for a
+ * region, also its [countries], with [Slice.pct] of the stock part.
+ */
+data class SliceDetail(val holdings: List<Contribution>, val countries: List<Slice<String>> = emptyList())
+
 /** A company the portfolio holds, directly or through its funds' largest positions; [pct] is of the stock part. */
 data class Company(val name: String, val isin: String?, val cents: Long, val pct: Double)
 
@@ -107,10 +116,7 @@ object Allocation {
      * funds that have one.
      */
     fun of(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>): Breakdown {
-        val fundBySymbol = funds.associateBy { it.symbol }
-        val held = holdings.groupBy { it.symbol }
-            .map { (symbol, hs) -> Held(symbol, hs.first().name, hs.sumOf { it.valueCents(quotes[symbol]) }) }
-            .sortedByDescending { it.cents }
+        val held = held(holdings, quotes, funds)
         val total = held.sumOf { it.cents }
         val assets = HashMap<AssetClass?, Double>()
         val sectors = HashMap<Sector?, Double>()
@@ -125,9 +131,8 @@ object Allocation {
         val missingTer = mutableListOf<String>()
         val missingIsin = mutableListOf<String>()
         val missingCountries = mutableListOf<String>()
-        for ((symbol, name, cents) in held) {
+        for ((symbol, _, cents, e) in held) {
             if (cents <= 0) continue
-            val e = fundBySymbol[symbol]?.exposure(name, quotes[symbol]?.currency) ?: Exposure.UNKNOWN
             val value = cents.toDouble()
             spread(assets, value, e.assets)
             val stockPart = value * e.stockShare
@@ -169,11 +174,71 @@ object Allocation {
             missingTer = missingTer,
             missingIsin = missingIsin,
             missingCountries = missingCountries,
-            hasFundData = holdings.any { it.symbol in fundBySymbol },
+            hasFundData = funds.any { f -> holdings.any { it.symbol == f.symbol } },
         )
     }
 
-    private data class Held(val symbol: String, val name: String, val cents: Long)
+    /**
+     * The holdings behind [region]'s slice of [of], the Other or no data slice when null, and the region's countries
+     * as [Breakdown.countries] has them.
+     */
+    fun regionDetail(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>, region: Region?): SliceDetail {
+        val b = of(holdings, quotes, funds)
+        val byRegion = { e: Exposure -> e.countries.entries.groupingBy { Region.of(it.key) }.fold(0.0) { sum, c -> sum + c.value } }
+        return SliceDetail(
+            contributions(held(holdings, quotes, funds), b.stockCents, b.regions, region, byRegion),
+            if (region == null) emptyList() else b.countries.filter { it.key?.let(Region::of) == region },
+        )
+    }
+
+    /** The holdings behind [sector]'s slice of [of], the No data slice when null. */
+    fun sectorDetail(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>, sector: Sector?): SliceDetail {
+        val b = of(holdings, quotes, funds)
+        return SliceDetail(contributions(held(holdings, quotes, funds), b.stockCents, b.sectors, sector) { it.sectors })
+    }
+
+    /** The holdings behind [size]'s slice of [of], the No data slice when null. */
+    fun sizeDetail(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>, size: CapSize?): SliceDetail {
+        val b = of(holdings, quotes, funds)
+        return SliceDetail(contributions(held(holdings, quotes, funds), b.stockCents, b.sizes, size) { it.sizes })
+    }
+
+    /**
+     * What each of [held] brings to the row of [rows] keyed [key], its stock part split by [part] as [of] splits it,
+     * scaled by largest remainder so the cents add up to the row's exactly.
+     */
+    private fun <K> contributions(
+        held: List<Held>,
+        stockCents: Long,
+        rows: List<Slice<K>>,
+        key: K?,
+        part: (Exposure) -> Map<out K?, Double>,
+    ): List<Contribution> {
+        val rowCents = rows.firstOrNull { it.key == key }?.cents ?: return emptyList()
+        val amounts = HashMap<String?, Double>()
+        for (h in held) {
+            if (h.cents <= 0) continue
+            val split = HashMap<K?, Double>()
+            spread(split, h.cents * h.exposure.stockShare, part(h.exposure))
+            split[key]?.let { amounts[h.symbol] = it }
+        }
+        val names = held.associate { it.symbol to it.name }
+        return slices(amounts, rowCents).map { Contribution(it.key!!, names.getValue(it.key), it.cents, it.cents * 100.0 / stockCents) }
+    }
+
+    /** Each held symbol once, its holdings in every account adding up, largest first, with what it is made of. */
+    private fun held(holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>): List<Held> {
+        val fundBySymbol = funds.associateBy { it.symbol }
+        return holdings.groupBy { it.symbol }
+            .map { (symbol, hs) ->
+                val name = hs.first().name
+                val exposure = fundBySymbol[symbol]?.exposure(name, quotes[symbol]?.currency) ?: Exposure.UNKNOWN
+                Held(symbol, name, hs.sumOf { it.valueCents(quotes[symbol]) }, exposure)
+            }
+            .sortedByDescending { it.cents }
+    }
+
+    private data class Held(val symbol: String, val name: String, val cents: Long, val exposure: Exposure)
 
     private class Owned(val name: String, val isin: String?) {
         var amount = 0.0
@@ -183,7 +248,7 @@ object Allocation {
      * Adds [value] split by [fractions] into [into]; the part they leave unclassified, all of it when they are empty,
      * goes to the null key. Fractions summing to more than 1 are scaled down to 1.
      */
-    private fun <K> spread(into: HashMap<K?, Double>, value: Double, fractions: Map<K, Double>) {
+    private fun <K> spread(into: HashMap<K?, Double>, value: Double, fractions: Map<out K, Double>) {
         if (value <= 0) return
         val sum = fractions.values.sum()
         val scale = if (sum > 1) 1 / sum else 1.0
