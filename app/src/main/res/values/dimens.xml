@@ -3,4 +3,8 @@
     <dimen name="widget_donut">76dp</dimen>
     <dimen name="widget_donut_ring">10dp</dimen>
     <dimen name="widget_donut_hole">52dp</dimen>
+    <!-- The same donut alone, as the widgets are placed by default: larger, with the largest part named in its hole. -->
+    <dimen name="widget_donut_alone">112dp</dimen>
+    <dimen name="widget_donut_alone_ring">14dp</dimen>
+    <dimen name="widget_donut_alone_hole">74dp</dimen>
 </resources>

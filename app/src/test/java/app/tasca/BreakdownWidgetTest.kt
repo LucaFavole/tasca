@@ -99,6 +99,19 @@ class BreakdownWidgetTest {
         )
         widgets.awaitShown(sizes, listOf("Company size", "85,0%", "Large cap 85,0%", "Mid cap 15,0%"))
     }
+
+    @Test fun atItsDefaultSquareSizeAWidgetIsTheDonutAloneWithItsLargestPartNamed() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        seedPortfolio(context)
+        val manager = AppWidgetManager.getInstance(context)
+        val widgets = shadowOf(manager)
+        val regions = widgets.createWidget(RegionsWidget::class.java, R.layout.widget_breakdown)
+        widgets.awaitShown(regions, listOf("Regions", "70,0%", "North America 70,0%", "Europe 10,0%", "Japan 10,0%", "Other or no data 10,0%"))
+        manager.updateAppWidgetOptions(regions, android.os.Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 170) })
+        runBlocking { BreakdownWidget.refresh(context) }
+        widgets.awaitShown(regions, listOf("Regions", "70,0%"))
+        assertEquals("North America", widgets.getViewFor(regions).findViewById<TextView>(R.id.centre_label).text.toString())
+    }
 }
 
 /** Before Update fund data the widgets say to tap it, and they draw the donut once the app stores fund data. */
@@ -138,7 +151,8 @@ class BreakdownWidgetScreenshots {
         val folder = System.getProperty("tasca.screenshots")
         assumeTrue("no screenshot folder given", folder != null)
         val context: Context = ApplicationProvider.getApplicationContext()
-        val widgets = shadowOf(AppWidgetManager.getInstance(context))
+        val manager = AppWidgetManager.getInstance(context)
+        val widgets = shadowOf(manager)
         val ledger = Ledger.get(context)
         runBlocking {
             ledger.ensureSeeded()
@@ -156,6 +170,10 @@ class BreakdownWidgetScreenshots {
                 val name = kind.simpleName.removeSuffix("Widget").lowercase()
                 widgets.getViewFor(id).png(File(folder, "widget-$name-$mode.png"), 320, 150)
                 widgets.getViewFor(id).png(File(folder, "widget-$name-$mode-narrow.png"), 250, 150)
+                manager.updateAppWidgetOptions(id, android.os.Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 170) })
+                runBlocking { BreakdownWidget.refresh(context) }
+                Thread.sleep(500)
+                widgets.getViewFor(id).png(File(folder, "widget-$name-$mode-alone.png"), 170, 170)
             }
         }
     }
