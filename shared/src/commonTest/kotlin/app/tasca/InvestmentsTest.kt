@@ -130,6 +130,15 @@ class InvestmentsTest {
         assertFailsWith<IllegalStateException> { Yahoo.parseFundProfile("""{"quoteSummary":{"result":"none"}}""") }
     }
 
+    @Test fun aTerOutsideZeroToTwentyPercentIsUnknown() {
+        fun ter(raw: String) = Yahoo.parseFundProfile(
+            """{"quoteSummary":{"result":[{"quoteType":{"quoteType":"ETF"},"fundProfile":{"feesExpensesInvestment":{"annualReportExpenseRatio":{"raw":$raw}}}}]}}""",
+        ).yahooTerPct
+        assertEquals(0.2, ter("0.002")!!, 1e-12)
+        assertEquals(null, ter("2.5"))
+        assertEquals(null, ter("-0.001"))
+    }
+
     @Test fun anUnknownSymbolHasAnEmptyProfileAndARefusedCrumbFails() {
         assertEquals(FundProfile(), Yahoo.parseFundProfile(UNKNOWN_JSON))
         assertEquals("Invalid Crumb", assertFailsWith<SessionRefused> { Yahoo.parseFundProfile(INVALID_CRUMB_JSON) }.message)

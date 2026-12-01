@@ -1,6 +1,7 @@
 package app.tasca.io
 
 import app.tasca.data.FundProfile
+import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Sector
 import kotlinx.serialization.json.Json
@@ -73,7 +74,8 @@ object Yahoo {
             assets = assets,
             sectors = weightings,
             country = profile?.text("country").orEmpty(),
-            yahooTerPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100),
+            yahooTerPct = result.obj("fundProfile")?.obj("feesExpensesInvestment")?.obj("annualReportExpenseRatio")?.raw()?.times(100)
+                ?.takeIf(TypedDetails::isTer),
             marketCap = cap,
             // A London, Johannesburg or Tel Aviv stock's price is in hundredths, but its market cap is in whole units.
             marketCapCurrency = if (cap == null) "" else MINOR_UNITS[capCurrency] ?: capCurrency,
