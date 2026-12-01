@@ -106,7 +106,10 @@ private fun Header(b: Breakdown, updating: Boolean, onUpdate: () -> Unit) {
     }
 }
 
-private fun day(d: LocalDate) = formatDate(d.atTime(0, 0), "d MMM yyyy")
+/** Whether Update fund data ever got anything for this instrument; false without a fund row. */
+internal fun hasFetched(fund: Fund?): Boolean = fund != null && (fund.yahoo.fetchedAt > 0 || fund.extraEtf.fetchedAt > 0)
+
+private fun day(d: LocalDate) =formatDate(d.atTime(0, 0), "d MMM yyyy")
 
 /**
  * A donut of [slices] with a legend listing every one. Only the largest [arcs] get their own colour; the rest share one
