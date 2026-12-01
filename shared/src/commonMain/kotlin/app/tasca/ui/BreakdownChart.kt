@@ -34,9 +34,10 @@ enum class BreakdownChart(val title: String) {
     SECTORS("Sectors"),
     SIZES("Company size");
 
-    fun parts(b: Breakdown): List<DonutPart> = when (this) {
+    /** The parts of this chart. Sectors keep the [sectors] largest in colour: five on a widget, seven on the dashboard. */
+    fun parts(b: Breakdown, sectors: Int = 5): List<DonutPart> = when (this) {
         REGIONS -> donutParts(b.regions, none = OTHER_OR_NO_DATA) { it.label }
-        SECTORS -> donutParts(b.sectors, none = "No data", arcs = 5, rest = "Other sectors") { it.label }
+        SECTORS -> donutParts(b.sectors, none = "No data", arcs = sectors, rest = "Other sectors") { it.label }
         SIZES -> donutParts(b.sizes, none = "No data") { it.label }
     }
 
