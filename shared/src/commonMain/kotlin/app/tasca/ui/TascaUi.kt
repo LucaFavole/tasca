@@ -93,12 +93,14 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.messages.collect { m ->
-            if (snackbar.showSnackbar(m.text, m.actionLabel, duration = if (m.action != null) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) m.action?.invoke()
+            val duration = if (m.action != null || m.long) SnackbarDuration.Long else SnackbarDuration.Short
+            if (snackbar.showSnackbar(m.text, m.actionLabel, duration = duration) == SnackbarResult.ActionPerformed) m.action?.invoke()
         }
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        // On a holding's edit screen the snackbar sits above Save instead of covering it.
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (route?.startsWith("holding") == true) 72.dp else 0.dp)) },
         bottomBar = {
             if (tab != null) NavigationBar {
                 Tab.entries.forEach { t ->
