@@ -80,6 +80,17 @@ Read the code for the signatures:
 - **Edit holding.** The main Save stores the holding only when its fields changed, and the fund's ISIN and TER only when they changed; an invalid ISIN or TER blocks it with the reason above the button. Shares or price left as they were filled keep the stored quantity and cost, so moving a holding to another account never rewrites its cost; Total paid shows what Save will store. Every field survives rotation and Android closing the app (`rememberSaveable`) and is filled from the stored holding once. For a fund: the ISIN field names the fund extraETF matched, and says when the ISIN was found automatically; cleared, it says before Save that the automatic match will be dropped (saved as `rejectedIsin`), or, over the user's own ISIN, that the match comes back. The TER field says which TER applies when left empty. For a stock (`StockDetails`): a read-only line such as "Italy · Europe · Utilities · Large cap"; for a cryptocurrency or the like, a line saying it counts as Other. Neither shows or checks the fund fields. A holding added through an ISIN search remembers that ISIN only when the picked listing came from the ISIN query itself (`SymbolHit.isin`), and shows "ISIN ..." under it.
 - **Update fund data** ends with one long snackbar of short sentences (`fundRefreshMessage` in `ui/AppViewModel.kt`), also kept as "Last update" in the dashboard's header. "Kept X's data from <date>" appears only for a source with data from an earlier update; when a source didn't answer it says "Try again later." instead of counting funds that need an ISIN; it points at Needs attention only when they are listed there, otherwise it names them. On the edit screen the snackbar sits above Save.
 
+## Home-screen widgets
+
+Android only. iOS has no breakdown widgets.
+
+- **Three entries** in the widget picker, **Tasca regions**, **Tasca sectors** and **Tasca company size**, share `BreakdownWidget` (`app/src/main/java/app/tasca/BreakdownWidget.kt`, layouts `widget_breakdown.xml` and `widget_breakdown_row.xml`). Default size 3x2 cells, resizable, smallest 180 by 110 dp.
+- **What they show.** The dashboard's donut for that chart, the largest part's percent in the centre and a legend of label and percent. No amounts, since the home screen is visible to anyone nearby.
+- **Same as the dashboard by construction.** `BreakdownChart.parts` (`ui/BreakdownChart.kt`) turns a `Breakdown` into the ordered parts, percents and colour slots, and the dashboard's donuts use it too. `BreakdownChart.widget` adds the empty states: "No investments yet", "Open Tasca and tap Update fund data", "None of your investments hold stocks".
+- **Colours.** `chartColors()` and the dashboard's grey for Other and No data, in the app's theme for light and dark mode (`WidgetColors.chart`, `noData`). Each part is a white arc bitmap on its own layer, tinted the way the other widgets tint their shapes, so the donut switches with the phone's dark mode.
+- **Tap** opens Stats on Investments (`INVESTMENTS_ROUTE`).
+- **Refresh.** They never fetch; they redraw from the database. `ledgerChanges` now also watches the fund table, so they redraw after Update fund data, a price refresh or any edit, as the other widgets do; also on a theme or wallpaper change, on an app update, and every 30 minutes.
+
 ## Steps
 
 - [x] 1. Data check against the live Yahoo endpoints (this document)

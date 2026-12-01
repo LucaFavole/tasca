@@ -370,6 +370,24 @@ class StatsInvestmentsTest {
     }
 }
 
+/** Tapping a breakdown widget opens Stats on Investments, also on a cold start. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class BreakdownWidgetLinkTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun widgetOpensStatsOnInvestments() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedInvestments(app)
+        ActivityScenario.launch<MainActivity>(shadowOf(BreakdownWidget.opening(app)).savedIntent).use {
+            compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
+            compose.onNodeWithText("Investments").assertIsSelected()
+            compose.onNodeWithText("Stats").assertIsSelected()
+        }
+    }
+}
+
 /** The holding's Save also stores the ISIN and TER typed for its fund, keeping the fetched data. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)

@@ -1,0 +1,4 @@
+<!-- White so the widget code can recolour it to the part it stands for. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#FFFFFFFF" />
+</shape>

@@ -67,5 +67,41 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_recent" />
         </receiver>
+        <receiver
+            android:name=".RegionsWidget"
+            android:exported="false"
+            android:label="Tasca regions">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_regions" />
+        </receiver>
+        <receiver
+            android:name=".SectorsWidget"
+            android:exported="false"
+            android:label="Tasca sectors">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sectors" />
+        </receiver>
+        <receiver
+            android:name=".SizesWidget"
+            android:exported="false"
+            android:label="Tasca company size">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sizes" />
+        </receiver>
     </application>
 </manifest>
