@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.tasca.data.Account
@@ -135,13 +137,21 @@ class InvestmentScreensTest {
 
     /** The texts on the line of the last node showing [label], from it rightwards: the name and its value. */
     private fun ComposeUiTest.row(label: String): List<String> {
-        val anchor = onAllNodesWithText(label).fetchSemanticsNodes().last()
+        val anchor = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().last()
         val top = anchor.positionInRoot.y
         val bottom = top + anchor.size.height
-        return onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+        return onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
             .filter { (it.positionInRoot.y + it.size.height / 2) in top..bottom && it.positionInRoot.x >= anchor.positionInRoot.x }
             .sortedBy { it.positionInRoot.x }
             .map { n -> n.config[SemanticsProperties.Text].joinToString { it.text } }
+    }
+
+    /** Whether the last text showing [label] is laid out on one line, with nothing cut off by an ellipsis. */
+    private fun ComposeUiTest.fitsOnOneLine(label: String, substring: Boolean = false): Boolean {
+        val node = onAllNodesWithText(label, substring, useUnmergedTree = true).fetchSemanticsNodes().last()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return layouts.single().let { it.lineCount == 1 && !it.isLineEllipsized(0) }
     }
 
     private fun amount(cents: Long) = Money.format(cents, compact = true)
@@ -151,13 +161,13 @@ class InvestmentScreensTest {
 
     private fun ComposeUiTest.top(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().first().positionInRoot.y
 
-    /** Each legend row of the main portfolio's three charts: its name, its percent and its amount. */
+    /** Each legend row of the main portfolio's three charts: its short name, its percent and its amount. */
     private val chartRows = listOf(
-        Triple("North America", "45,0%", 360_000L), Triple("Europe", "40,0%", 320_000L), Triple("Japan", "8,3%", 66_000L),
-        Triple("Emerging markets", "6,8%", 54_000L),
-        Triple("Utilities", "25,0%", 200_000L), Triple("Technology", "22,5%", 180_000L), Triple("Financial services", "15,0%", 120_000L),
-        Triple("Healthcare", "11,3%", 90_000L), Triple("Industrials", "9,0%", 72_000L), Triple("Consumer cyclical", "7,5%", 60_000L),
-        Triple("Energy", "6,0%", 48_000L), Triple("Basic materials", "3,8%", 30_000L),
+        Triple("N. America", "45,0%", 360_000L), Triple("Europe", "40,0%", 320_000L), Triple("Japan", "8,3%", 66_000L),
+        Triple("Emerging", "6,8%", 54_000L),
+        Triple("Utilities", "25,0%", 200_000L), Triple("Technology", "22,5%", 180_000L), Triple("Financials", "15,0%", 120_000L),
+        Triple("Healthcare", "11,3%", 90_000L), Triple("Industrials", "9,0%", 72_000L), Triple("Cons. cyclical", "7,5%", 60_000L),
+        Triple("Energy", "6,0%", 48_000L), Triple("Materials", "3,8%", 30_000L),
         Triple("Large cap", "63,8%", 510_000L), Triple("Mid cap", "7,5%", 60_000L), Triple("Small cap", "3,8%", 30_000L), Triple("No data", "25,0%", 200_000L),
     )
 
@@ -171,7 +181,8 @@ class InvestmentScreensTest {
     @Test fun theThreeChartsComeFirstWithAPercentOnEveryRow() = runDesktopComposeUiTest(822, 6400) {
         dashboard(holdings, funds)
 
-        onNodeWithText("Stocks 67% of your investments · data as of 31 ", substring = true).assertExists()
+        onNodeWithText("Stocks 67% · data 31 ", substring = true).assertExists()
+        onNodeWithText("Fund data from", substring = true).assertDoesNotExist()
         onNodeWithText("have no fund data yet", substring = true).assertDoesNotExist()
         for ((label, pct, _) in chartRows) assertEquals(listOf(label, pct), row(label), label)
         onNodeWithText("more sectors", substring = true).assertDoesNotExist()
@@ -221,19 +232,47 @@ class InvestmentScreensTest {
     /** The main portfolio with its world fund holding all eleven sectors, so Sectors has a rest to show. */
     private fun everySector() = funds.map { if (it.symbol == "WORLD.MI") it.copy(extraEtf = it.extraEtf.copy(sectors = eleven)) else it }
 
+    /** The main portfolio with its world fund in every region, Other included, and all eleven sectors. */
+    private fun everyPart() = everySector().map {
+        if (it.symbol != "WORLD.MI") it
+        else it.copy(extraEtf = it.extraEtf.copy(countries = mapOf("US" to 0.5, "DE" to 0.15, "JP" to 0.1, "AU" to 0.08, "CN" to 0.07, "KY" to 0.05)))
+    }
+
+    /** Every short name the legends show for [everyPart], once Show all lists each sector. */
+    private val everyLegendLabel = listOf(
+        "N. America", "Europe", "Japan", "Asia-Pac. dev.", "Emerging", "Other",
+        "Utilities", "Technology", "Financials", "Healthcare", "Industrials", "Cons. cyclical", "Comm. services", "Cons. defensive",
+        "Energy", "Materials", "Real estate",
+        "Large cap", "Mid cap", "Small cap", "No data",
+    )
+
+    @Test fun atATextScaleOf130TheLegendStaysBesideTheDonutAndNoNameWraps() = runDesktopComposeUiTest(822, 6400) {
+        show(fontScale = 1.3f) { InvestmentDashboard(holdings, quotes, everyPart(), updating = false, onUpdate = {}, onEdit = {}) }
+        onNodeWithText("Show all 11").performClick()
+        val hole = onAllNodesWithText("North America").fetchSemanticsNodes().single()
+        val legend = onAllNodesWithText("N. America", useUnmergedTree = true).fetchSemanticsNodes().single()
+        assertTrue(legend.positionInRoot.x > hole.positionInRoot.x + hole.size.width, "the legend is beside the donut")
+        for (switch in listOf("Show percents", "Show amounts")) {
+            onNodeWithContentDescription(switch).performClick()
+            for (label in everyLegendLabel) assertTrue(fitsOnOneLine(label), "$label, $switch")
+        }
+        assertTrue(fitsOnOneLine("Stocks 67% · data 31 ", substring = true), "the header's first line")
+    }
+
     @Test fun dashboardOnForest() {
         if (shots == null) return
-        runDesktopComposeUiTest(822, 6400) {
-            show(ColorTheme.FOREST, ThemeMode.DARK) {
-                InvestmentDashboard(holdings, quotes, everySector(), updating = false, lastUpdate = "Updated 3 of 4 investments.", onUpdate = {}, onEdit = {})
+        for (scale in listOf(1f, 1.3f)) runDesktopComposeUiTest(822, 6400) {
+            val suffix = if (scale == 1f) "" else "-130"
+            show(ColorTheme.FOREST, ThemeMode.DARK, fontScale = scale) {
+                InvestmentDashboard(holdings, quotes, everyPart(), updating = false, lastUpdate = "Updated 3 of 4 investments.", onUpdate = {}, onEdit = {})
             }
             onNodeWithText("Last update: Updated 3 of 4 investments.").assertExists()
-            png("dashboard-forest-dark")
+            png("dashboard-forest-dark$suffix")
             onNodeWithText("Show all", substring = true).performClick()
             onNodeWithText("More details").performClick()
-            png("dashboard-forest-dark-details")
+            png("dashboard-forest-dark-details$suffix")
             onNodeWithContentDescription("Show amounts").performClick()
-            png("dashboard-forest-dark-amounts")
+            png("dashboard-forest-dark-amounts$suffix")
         }
     }
 
@@ -250,8 +289,8 @@ class InvestmentScreensTest {
     @Test fun atALargeFontTheLegendGoesUnderTheDonut() = runDesktopComposeUiTest(822, 6400) {
         show(fontScale = 1.5f) { InvestmentDashboard(holdings, quotes, funds, updating = false, onUpdate = {}, onEdit = {}) }
         for ((label, pct, _) in chartRows) assertEquals(listOf(label, pct), row(label), label)
-        val hole = onAllNodesWithText("North America").fetchSemanticsNodes().first()
-        val legend = onAllNodesWithText("North America").fetchSemanticsNodes().last()
+        val hole = onAllNodesWithText("North America").fetchSemanticsNodes().single()
+        val legend = onAllNodesWithText("N. America", useUnmergedTree = true).fetchSemanticsNodes().single()
         assertTrue(legend.positionInRoot.y > hole.positionInRoot.y + hole.size.height)
         png("dashboard-violet-light-large-font")
     }
@@ -265,17 +304,27 @@ class InvestmentScreensTest {
 
     @Test fun onlyStocksSaySoWithoutALeftOutPart() = runDesktopComposeUiTest(840, 1600) {
         dashboard(holdings.filter { it.symbol == "ACME.MI" }, funds)
-        onNodeWithText("All your investments are stocks").assertExists()
+        onNodeWithText("All stocks").assertExists()
     }
 
     @Test fun aFewPerMilleOfCashLeaveNothingOut() = runDesktopComposeUiTest(840, 1600) {
         val world = funds.first().let { it.copy(extraEtf = it.extraEtf.copy(assets = mapOf(AssetClass.STOCKS to 0.9995, AssetClass.CASH to 0.0005))) }
         dashboard(holdings.take(1), listOf(world))
-        onNodeWithText("All your investments are stocks · data as of 31 ", substring = true).assertExists()
+        onNodeWithText("All stocks · data 31 ", substring = true).assertExists()
+    }
+
+    @Test fun fundsOfDifferentDatesShowTheNewestAboveAndTheRangeUnder() = runDesktopComposeUiTest(840, 1600) {
+        val europe = Holding(5, accountId = 1, symbol = "EURO.MI", name = "Europe ETF", quantity = 1.0, investedCents = 100_000)
+        val later = funds.first().let { it.copy(symbol = "EURO.MI", extraEtf = it.extraEtf.copy(asOf = LocalDate(2026, 11, 26))) }
+        dashboard(holdings + europe, funds + later)
+        onNodeWithText("Stocks 69% · data 26 ", substring = true).assertExists()
+        onNodeWithText("Fund data from 31 ", substring = true).assertExists()
+        onNodeWithText(" to 26 ", substring = true).assertExists()
     }
 
     @Test fun withoutStocksOnlyTheAssetMixAndCostsShow() = runDesktopComposeUiTest(840, 2400) {
         dashboard(holdings.filter { it.symbol == "BOND.MI" || it.symbol == "CASH.MI" }, funds)
+        onNodeWithText("No stocks").assertExists()
         onNodeWithText("None of your investments hold stocks, so there are no regions, sectors or sizes to show.").assertExists()
         onNodeWithText("Regions").assertDoesNotExist()
         assertEquals(listOf("Bonds", "75,0%"), row("Bonds"))
@@ -339,12 +388,12 @@ class InvestmentScreensTest {
         val added = Holding(6, accountId = 1, symbol = "NEW.MI", name = "New ETF", quantity = 1.0, investedCents = 50_000)
         dashboard(holdings + stock + added, funds + Fund("NEW.MI", typed = TypedDetails(isin = "IE00BK5BQT80")))
 
-        onNodeWithText("Stocks 69% of your investments · data as of 31 ", substring = true).assertExists()
+        onNodeWithText("Stocks 69% · data 31 ", substring = true).assertExists()
         onNodeWithText("2 investments with no data count as stocks.").assertExists()
         onNodeWithText("2 investments have no fund data yet: tap the cloud icon.").assertExists()
         onNodeWithText("Zeta Stock").assertDoesNotExist()
         onNodeWithText("New ETF").assertDoesNotExist()
-        assertEquals(listOf(OTHER_OR_NO_DATA, "11,1%"), row(OTHER_OR_NO_DATA))
+        assertEquals(listOf("Other", "11,1%"), row("Other"))
         png("dashboard-unfetched")
     }
 
@@ -366,9 +415,9 @@ class InvestmentScreensTest {
 
     @Test fun sectorsKeepSevenInColourAndShowAllListsTheRest() = runDesktopComposeUiTest(822, 6400) {
         dashboard(one, oneFund(six, eleven), oneQuote)
-        assertEquals(listOf("Consumer defensive", "6,0%"), row("Consumer defensive"))
+        assertEquals(listOf("Cons. defensive", "6,0%"), row("Cons. defensive"))
         assertEquals(listOf("4 more sectors", "15,0%"), row("4 more sectors"))
-        listOf("Energy", "Basic materials", "Utilities", "Real estate").forEach { onNodeWithText(it).assertDoesNotExist() }
+        listOf("Energy", "Materials", "Utilities", "Real estate").forEach { onNodeWithText(it).assertDoesNotExist() }
 
         onNodeWithText("Show all 11").performClick()
         assertEquals(listOf("Energy", "5,0%"), row("Energy"))
@@ -397,8 +446,10 @@ class InvestmentScreensTest {
     @Test fun rowsUnderATenthOfAPercentAreLeftOut() = runDesktopComposeUiTest(822, 6400) {
         dashboard(one, oneFund(mapOf("US" to 0.9993, "BR" to 0.0004)), oneQuote)
         onNodeWithText("More details").performClick()
+        onNodeWithText("Emerging").assertDoesNotExist()
         onNodeWithText("Emerging markets").assertDoesNotExist()
         onNodeWithText("Brazil").assertDoesNotExist()
+        onNodeWithText("Other").assertDoesNotExist()
         onNodeWithText(OTHER_OR_NO_DATA).assertDoesNotExist()
         onNodeWithText("<", substring = true).assertDoesNotExist()
         assertEquals(listOf("United States", "99,9%"), row("United States"))

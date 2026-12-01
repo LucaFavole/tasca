@@ -122,17 +122,9 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
             return if (alone) ((height - 100) / 16).coerceIn(3, 4) else ((height - 40) / 16).coerceIn(3, ARCS.size)
         }
 
-        /** Names short enough for a row of the square widget. */
-        private val SHORT = mapOf(
-            "North America" to "N. America", "Emerging markets" to "Emerging", "Asia-Pacific developed" to "Asia-Pac. dev.",
-            "Other or no data" to "Other", "Financial services" to "Financials", "Communication services" to "Comm. services",
-            "Consumer cyclical" to "Cons. cyclical", "Consumer defensive" to "Cons. defensive", "Basic materials" to "Materials",
-            "Other sectors" to "Others",
-        )
-
         private fun legendRow(context: Context, paint: WidgetPaint, part: DonutPart, short: Boolean) =
             RemoteViews(context.packageName, R.layout.widget_breakdown_row).apply {
-                setTextViewText(R.id.label, if (short) SHORT[part.label] ?: part.label else part.label)
+                setTextViewText(R.id.label, if (short) part.shortLabel else part.label)
                 setTextViewText(R.id.percent, part.percent)
                 with(paint) {
                     tint(R.id.dot) { it.of(part.color) }

@@ -83,6 +83,16 @@ class BreakdownChartTest {
         )
     }
 
+    @Test fun legendsBesideADonutUseShortNamesForTheLongOnes() {
+        assertEquals(listOf("N. America", "Europe", "Japan", "Emerging", "Other"), shown(BreakdownChart.REGIONS).parts.map { it.shortLabel })
+        val sectors = shown(BreakdownChart.SECTORS).parts
+        assertEquals(listOf("Technology", "Financials", "Healthcare", "Cons. cyclical", "Industrials", "Others"), sectors.map { it.shortLabel })
+        assertEquals(listOf("Comm. services", "Utilities", "Cons. defensive", "Energy"), sectors.last().members.map { it.shortLabel })
+        assertEquals("Asia-Pac. dev.", part("Asia-Pacific developed", "1,0%", 1, Palette(4)).shortLabel)
+        assertEquals("Materials", part("Basic materials", "1,0%", 1, Rest).shortLabel)
+        assertEquals("North America", shown(BreakdownChart.REGIONS).parts.first().label, "the full name stays for the donut's hole")
+    }
+
     @Test fun sixSectorsAreAllShownSinceOneLeftOverIsNotWorthMerging() {
         val six = world.copy(extraEtf = world.extraEtf.copy(sectors = world.extraEtf.sectors.filterKeys { it !in setOf(Sector.UTILITIES, Sector.CONSUMER_DEFENSIVE, Sector.ENERGY) }))
         val parts = shown(BreakdownChart.SECTORS, listOf(six)).parts
