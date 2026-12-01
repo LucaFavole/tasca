@@ -109,7 +109,7 @@ fun InvestmentDashboard(
         } else {
             Header(b, c, updating, lastUpdate, onUpdate, values) { values = it }
             NeedsAttention(b, c, holdings, onEdit)
-            if (b.stockCents > 0) BreakdownChart.entries.forEach { ChartCard(it, b, values) }
+            if (b.stockCents > 0) BreakdownChart.entries.forEach { ChartCard(it, b, values, holdings, quotes, funds, onEdit) }
             MoreDetails(b, c, values)
         }
     }

@@ -5,7 +5,11 @@ import app.tasca.data.Holding
 import app.tasca.data.Quote
 import app.tasca.domain.Allocation
 import app.tasca.domain.Breakdown
+import app.tasca.domain.CapSize
+import app.tasca.domain.Region
+import app.tasca.domain.Sector
 import app.tasca.domain.Slice
+import app.tasca.domain.SliceDetail
 import app.tasca.ui.components.chartColorCount
 import app.tasca.ui.screens.hasFetched
 
@@ -49,6 +53,16 @@ enum class BreakdownChart(val title: String) {
         REGIONS -> donutParts(b.regions, none = OTHER_OR_NO_DATA) { it.label }
         SECTORS -> donutParts(b.sectors, none = "No data", arcs = sectors, rest = "Other sectors") { it.label }
         SIZES -> donutParts(b.sizes, none = "No data") { it.label }
+    }
+
+    /**
+     * The holdings behind the part named [label], and a region's countries. A name that is no region, sector or size
+     * is the Other or No data part.
+     */
+    fun detail(label: String, holdings: List<Holding>, quotes: Map<String, Quote>, funds: List<Fund>): SliceDetail = when (this) {
+        REGIONS -> Allocation.regionDetail(holdings, quotes, funds, Region.entries.firstOrNull { it.label == label })
+        SECTORS -> Allocation.sectorDetail(holdings, quotes, funds, Sector.entries.firstOrNull { it.label == label })
+        SIZES -> Allocation.sizeDetail(holdings, quotes, funds, CapSize.entries.firstOrNull { it.label == label })
     }
 
     /** What a home-screen widget shows for this chart, from the stored holdings, prices and fund data. */
