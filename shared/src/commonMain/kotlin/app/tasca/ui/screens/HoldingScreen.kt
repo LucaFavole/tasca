@@ -100,6 +100,8 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
         filled = true
     }
     val fund = existing?.let { e -> funds.firstOrNull { it.symbol == e.symbol } }
+    // A single stock or a cryptocurrency has no ISIN or TER to ask for, unless extraETF knows it by an ISIN.
+    val showFund = existing != null && !(fund != null && fund.extraEtf.isEmpty && (fund.yahoo.isStock || fund.yahoo.isOther))
     // A field takes the stored value only while it still shows the last one it took, so typing is never overwritten.
     LaunchedEffect(fund?.isin, fund?.typed?.terPct) {
         if (fund == null) return@LaunchedEffect
@@ -167,21 +169,24 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                if (fund?.yahoo?.isStock == true) StockDetails(fund)
-                else if (existing != null) FundDetails(fund, isin, { isin = it.uppercase() }, ter, { ter = it })
+                when {
+                    showFund -> FundDetails(fund, isin, { isin = it.uppercase() }, ter, { ter = it })
+                    fund != null && fund.yahoo.isStock -> StockDetails(fund)
+                    fund != null -> OtherDetails()
+                }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             Button(
                 onClick = dropUnlessResumed {
                     val qty = number(quantity)
                     val avg = number(avgPrice)
-                    val typed = typedDetails(isin, ter, fund)
+                    val typed = if (showFund) typedDetails(isin, ter, fund) else null
                     error = when {
                         accountId == null -> "Pick an account"
                         qty == null || qty <= 0 -> "Enter how many shares"
                         avg == null || avg < 0 -> "Enter the average buy price"
-                        isin.isNotBlank() && Isin.parse(isin) == null -> "The ISIN isn't valid. Correct it or clear it."
-                        typed == null -> "Enter the TER as a percent, such as 0,22, or clear it."
+                        showFund && isin.isNotBlank() && Isin.parse(isin) == null -> "The ISIN isn't valid. Correct it or clear it."
+                        showFund && typed == null -> "Enter the TER as a percent between 0 and 20, such as 0,22, or clear it."
                         else -> null
                     }
                     if (error == null) {
@@ -190,7 +195,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                             val n = shares(qty!!)
                             vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, n, cost(n, avg!!)))
                         }
-                        if (existing != null && typed != (fund?.typed ?: TypedDetails())) vm.saveFundDetails(p.symbol, typed!!)
+                        if (typed != null && typed != (fund?.typed ?: TypedDetails())) vm.saveFundDetails(p.symbol, typed)
                         if (existing == null) p.isin?.let { vm.rememberIsin(p.symbol, it) }
                         onDone()
                     }
@@ -239,14 +244,27 @@ private fun StockDetails(fund: Fund) {
     )
 }
 
-/** A fund's ISIN and TER as typed; the screen's Save stores them. */
+/** A cryptocurrency, a currency or the like: all Other, with nothing to type. */
+@Composable
+private fun OtherDetails() {
+    Label("About this investment")
+    Text("Counted as Other in the asset mix. It has no TER or ISIN to add.")
+}
+
+/**
+ * A fund's ISIN and TER as typed; the screen's Save stores them. Each field says what Save will do with it, as
+ * clearing an ISIN found automatically drops that fund.
+ */
 @Composable
 private fun FundDetails(fund: Fund?, isin: String, onIsin: (String) -> Unit, ter: String, onTer: (String) -> Unit) {
     val parsed = Isin.parse(isin)
     val isinBad = isin.isNotBlank() && parsed == null
+    val fetched = hasFetched(fund)
+    val userIsin = fund?.typed?.isin
+    val matched = fund?.matchedIsin
     Label("Fund details")
     Text(
-        "They apply to every account holding this fund.",
+        if (fetched) "They apply to every account holding this fund." else "They apply to every account holding it. A single stock needs neither.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedTextField(
@@ -256,10 +274,18 @@ private fun FundDetails(fund: Fund?, isin: String, onIsin: (String) -> Unit, ter
             Text(
                 when {
                     isinBad -> "Not a valid ISIN. Check it on the fund's factsheet: 12 characters, like IE00BK5BQT80."
-                    parsed == null -> "With it, Update fund data finds the fund's regions, sectors and company sizes."
+                    parsed == null && userIsin == null && matched != null ->
+                        "Save to drop the fund that was found automatically. You can type the right ISIN later."
+                    parsed == null && userIsin != null && matched != null && matched != userIsin ->
+                        "Save to go back to $matched, the ISIN found automatically."
+                    parsed == null && userIsin != null -> "Save to remove this ISIN and the data fetched with it."
+                    parsed == null && !fetched -> "Update fund data tries to find it. Type it only if it can't."
+                    parsed == null -> "With the ISIN, Update fund data can fetch this fund's regions, sectors and company sizes."
                     fund == null || parsed != fund.isin -> "Tap Update fund data after saving to fetch this fund."
-                    fund.extraEtf.name.isBlank() -> "No data for this ISIN yet."
-                    fund.typed.isin == null -> "Matched: ${fund.extraEtf.name}. Found automatically, change it if this is the wrong fund."
+                    fund.extraEtf.name.isBlank() ->
+                        "Nothing fetched for this ISIN. Tap Update fund data; if it stays empty, extraETF doesn't list this fund." +
+                            if (userIsin == null) " Found automatically." else ""
+                    userIsin == null -> "Matched: ${fund.extraEtf.name}. Found automatically: correct or clear it if this is the wrong fund."
                     else -> "Matched: ${fund.extraEtf.name}"
                 },
             )
@@ -267,11 +293,18 @@ private fun FundDetails(fund: Fund?, isin: String, onIsin: (String) -> Unit, ter
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
     )
     val known = fund?.extraEtf?.terPct?.let { it to "extraETF" } ?: fund?.yahoo?.yahooTerPct?.let { it to "Yahoo" }
+    val terBad = ter.isNotBlank() && terPct(ter) == null
     OutlinedTextField(
         ter, onTer, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text("TER") }, singleLine = true,
-        suffix = { Text("%") }, isError = ter.isNotBlank() && terPct(ter) == null,
+        suffix = { Text("%") }, isError = terBad,
         supportingText = {
-            Text(known?.let { (pct, source) -> "Leave empty to use ${percent(pct, 2)} from $source." } ?: "No TER known for this fund. Find it on its factsheet.")
+            Text(
+                when {
+                    terBad -> "A TER is a percent between 0 and 20, such as 0,22."
+                    known != null -> "Leave empty to use ${percent(known.first, 2)} from ${known.second}."
+                    else -> "No TER known for this fund. Find it on its factsheet."
+                },
+            )
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
@@ -279,15 +312,21 @@ private fun FundDetails(fund: Fund?, isin: String, onIsin: (String) -> Unit, ter
 
 /**
  * What the fields hold, or null when the ISIN or the TER isn't valid. An ISIN an update found, left as it is, stays
- * found rather than becoming the user's.
+ * found rather than becoming the user's; cleared, it is rejected, so no update matches it again.
  */
 private fun typedDetails(isin: String, ter: String, fund: Fund?): TypedDetails? {
     val parsedIsin = if (isin.isBlank()) null else Isin.parse(isin) ?: return null
     val pct = if (ter.isBlank()) null else terPct(ter) ?: return null
-    return TypedDetails(pct, parsedIsin.takeUnless { fund != null && fund.typed.isin == null && it == fund.matchedIsin })
+    val stored = fund?.typed ?: TypedDetails()
+    val matched = fund?.matchedIsin
+    return when {
+        stored.isin == null && matched != null && parsedIsin == matched -> TypedDetails(pct, null, stored.rejectedIsin)
+        stored.isin == null && matched != null && parsedIsin == null -> TypedDetails(pct, null, matched)
+        else -> TypedDetails(pct, parsedIsin, stored.rejectedIsin.takeUnless { it == parsedIsin })
+    }
 }
 
-private fun terPct(text: String): Double? = number(text)?.takeIf { it >= 0 }
+private fun terPct(text: String): Double? = number(text)?.takeIf(TypedDetails::isTer)
 
 @Composable
 private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
