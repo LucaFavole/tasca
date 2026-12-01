@@ -62,9 +62,12 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     PLAN("plan", "Plan", Icons.Outlined.EventRepeat),
 }
 
+/** The [TascaUi] route a breakdown widget opens: Stats, switched to Investments. */
+const val INVESTMENTS_ROUTE = "stats/investments"
+
 /**
- * The whole app, the same on every phone. Setting [openRoute] opens that screen, such as "txn" for the keypad or
- * "txn?id=7" for a transaction, and clears the request.
+ * The whole app, the same on every phone. Setting [openRoute] opens that screen, such as "txn" for the keypad,
+ * "txn?id=7" for a transaction or [INVESTMENTS_ROUTE], and clears the request.
  */
 @Composable
 fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String?>) {
@@ -81,7 +84,10 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         // The NavHost sets its graph when it is first laid out, which can come after this effect starts.
         nav.currentBackStackEntryFlow.first()
         openRoute.value = null
-        nav.navigate(route)
+        if (route == INVESTMENTS_ROUTE) {
+            vm.statsAskedForInvestments.value = true
+            nav.goTab(Tab.STATS.route)
+        } else nav.navigate(route)
     }
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
     LaunchedEffect(Unit) {

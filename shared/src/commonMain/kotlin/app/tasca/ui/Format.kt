@@ -17,3 +17,6 @@ internal expect fun plainDecimal(value: Double, maxDecimals: Int = 6): String
 
 /** A percent with a decimal comma, as amounts are written: "23,4%". */
 internal fun percent(value: Double, decimals: Int = 1): String = fixed(value, decimals, ',') + "%"
+
+/** A share of a whole as a [percent], or "<0,1%" for a part too small to show as 0,1%. */
+internal fun share(pct: Double): String = if (pct > 0 && pct < 0.05) "<" + percent(0.1) else percent(pct)

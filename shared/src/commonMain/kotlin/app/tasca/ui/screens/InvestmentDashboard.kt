@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,12 +42,17 @@ import app.tasca.domain.Money
 import app.tasca.domain.Slice
 import app.tasca.domain.exposure
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.BreakdownChart
+import app.tasca.ui.OTHER_OR_NO_DATA
+import app.tasca.ui.PartColor
 import app.tasca.ui.components.Donut
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.chartColors
+import app.tasca.ui.components.noDataGrey
 import app.tasca.ui.formatDate
 import app.tasca.ui.percent
+import app.tasca.ui.share
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atTime
 import app.tasca.ui.components.Slice as Arc
@@ -86,9 +90,7 @@ fun InvestmentDashboard(
         Header(b, c, updating, lastUpdate, onUpdate)
         if (c.anyFetched) {
             if (b.stockCents > 0) {
-                ChartCard("Regions", b.regions, none = OTHER) { it.label }
-                ChartCard("Sectors", b.sectors, none = "No data", arcs = 5, rest = "Other sectors") { it.label }
-                ChartCard("Company size", b.sizes, none = "No data") { it.label }
+                BreakdownChart.entries.forEach { ChartCard(it, b) }
                 TopCountries(b)
                 SectionCard(title = "Currencies") { TopBars(b.currencies, 5, "currencies", none = "No data") { it } }
                 if (b.topCompanies.isNotEmpty()) Companies(b)
@@ -102,8 +104,6 @@ fun InvestmentDashboard(
         }
     }
 }
-
-private const val OTHER = "Other or no data"
 
 /**
  * Which held symbols nothing was fetched for yet ([waiting]), whether anything was fetched at all, and how many held
@@ -165,65 +165,51 @@ private fun investments(n: Int) = if (n == 1) "1 investment" else "$n investment
 
 private fun day(d: LocalDate) = formatDate(d.atTime(0, 0), "d MMM yyyy")
 
-/** A percent, or "<0,1%" for a part too small to show as 0,1%. */
-private fun share(pct: Double) = if (pct > 0 && pct < 0.05) "<" + percent(0.1) else percent(pct)
-
 /** The grey of Other and No data, readable on the cards of light and dark themes alike. */
 @Composable
-private fun neutral(): Color = lerp(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.onSurfaceVariant, 0.5f)
+private fun neutral(): Color = noDataGrey(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.onSurfaceVariant)
 
-/**
- * A donut of [slices] with a legend listing every one. The largest [arcs] get their own colour; when at least two
- * more are left, those share one grey arc named [rest]. The null row, called [none], takes the neutral grey.
- */
+/** The donut of [chart] with a legend listing every part, and under a merged rest every part it stands for. */
 @Composable
-private fun <K> ChartCard(
-    title: String,
-    slices: List<Slice<K>>,
-    none: String,
-    arcs: Int = 8,
-    rest: String = "",
-    label: (K) -> String,
-) {
-    if (slices.isEmpty()) return
+private fun ChartCard(chart: BreakdownChart, b: Breakdown) {
+    val parts = chart.parts(b)
+    if (parts.isEmpty()) return
     val palette = chartColors()
     val grouped = MaterialTheme.colorScheme.onSurfaceVariant
     val neutral = neutral()
-    val named = slices.filter { it.key != null }
-    val own = named.take(if (named.size - arcs >= 2) arcs else minOf(named.size, palette.size))
-    val others = named.drop(own.size)
-    val unknown = slices.filter { it.key == null }
-    val name = { s: Slice<K> -> s.key?.let(label) ?: none }
-    SectionCard(title = title) {
+    val colorOf = { c: PartColor ->
+        when (c) {
+            is PartColor.Palette -> palette[c.index]
+            PartColor.Rest -> grouped
+            PartColor.NoData -> neutral
+        }
+    }
+    SectionCard(title = chart.title) {
         Donut(
-            own.mapIndexed { i, s -> Arc(s.cents, palette[i]) } +
-                listOfNotNull(others.takeIf { it.isNotEmpty() }?.let { Arc(it.sumOf { s -> s.cents }, grouped) }) +
-                unknown.map { Arc(it.cents, neutral) },
+            parts.map { Arc(it.cents, colorOf(it.color)) },
             Modifier.align(Alignment.CenterHorizontally).size(168.dp),
             thickness = 20.dp,
         ) {
-            val top = slices.first()
+            val top = parts.first()
             Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(percent(top.pct), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(top.percent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    name(top), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    top.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
-        own.forEachIndexed { i, s -> LegendLine(palette[i], name(s), s.pct, s.cents) }
-        if (others.isNotEmpty()) {
-            LegendLine(grouped, rest, others.sumOf { it.pct }, others.sumOf { it.cents })
-            others.forEach { LegendLine(null, name(it), it.pct, it.cents) }
+        for (p in parts) {
+            LegendLine(colorOf(p.color), p.label, p.percent, p.cents)
+            p.members.forEach { LegendLine(null, it.label, it.percent, it.cents) }
         }
-        unknown.forEach { LegendLine(neutral, none, it.pct, it.cents) }
     }
 }
 
 /** One legend row: the colour dot, or an indent when [color] is null, then the name, the percent and the amount. */
 @Composable
-private fun LegendLine(color: Color?, name: String, pct: Double, cents: Long) {
+private fun LegendLine(color: Color?, name: String, percent: String, cents: Long) {
     val small = color == null
     Row(
         Modifier.fillMaxWidth().padding(start = if (small) 18.dp else 0.dp, top = 4.dp, bottom = 4.dp),
@@ -234,7 +220,7 @@ private fun LegendLine(color: Color?, name: String, pct: Double, cents: Long) {
         val style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
         val ink = if (small) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
         Text(name, Modifier.weight(1f), style = style, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(share(pct), Modifier.width(52.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        Text(percent, Modifier.width(52.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
         Text(Money.format(cents), style = style, color = ink, fontWeight = if (small) null else FontWeight.SemiBold)
     }
 }
@@ -243,9 +229,9 @@ private fun LegendLine(color: Color?, name: String, pct: Double, cents: Long) {
 private fun TopCountries(b: Breakdown) {
     if (b.countries.isEmpty()) return
     SectionCard(title = "Top countries") {
-        Caption(b.markets.filter { it.pct >= 0.05 }.joinToString(" · ") { "${it.key?.label ?: OTHER} ${percent(it.pct)}" })
+        Caption(b.markets.filter { it.pct >= 0.05 }.joinToString(" · ") { "${it.key?.label ?: OTHER_OR_NO_DATA} ${percent(it.pct)}" })
         Spacer(Modifier.height(4.dp))
-        TopBars(b.countries, 8, "countries", none = OTHER) { Countries.name(it) }
+        TopBars(b.countries, 8, "countries", none = OTHER_OR_NO_DATA) { Countries.name(it) }
     }
 }
 
