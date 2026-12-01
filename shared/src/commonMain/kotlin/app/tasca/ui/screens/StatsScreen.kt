@@ -131,13 +131,10 @@ private fun Spending(vm: AppViewModel, listPadding: PaddingValues) {
 @Composable
 private fun Investments(vm: AppViewModel, listPadding: PaddingValues, onEditHolding: (Long) -> Unit) {
     val holdings by vm.holdings.collectAsStateWithLifecycle()
-    val quotes by vm.quotes.collectAsStateWithLifecycle()
-    val funds by vm.funds.collectAsStateWithLifecycle()
-    val updating by vm.updatingFunds.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = listPadding) {
         item {
             if (holdings.isEmpty()) EmptyHint("No investments yet. Add them from Investments, on the Accounts tab.")
-            else InvestmentDashboard(holdings, quotes.associateBy { it.symbol }, funds, updating, vm::refreshFunds, onEditHolding)
+            else InvestmentDashboard(vm, onEditHolding)
         }
     }
 }

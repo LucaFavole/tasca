@@ -80,9 +80,7 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
     val holdings by vm.holdings.collectAsStateWithLifecycle()
     val quotes by vm.quotes.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
-    val funds by vm.funds.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
-    val updatingFunds by vm.updatingFunds.collectAsStateWithLifecycle()
     var fetched by rememberSaveable { mutableStateOf(false) }
     var view by rememberSaveable { mutableStateOf(InvestmentsView.HOLDINGS) }
     LaunchedEffect(Unit) { if (!fetched) { fetched = true; vm.refreshQuotes() } }
@@ -136,7 +134,7 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                view == InvestmentsView.BREAKDOWN -> item { InvestmentDashboard(holdings, bySymbol, funds, updatingFunds, vm::refreshFunds, onEdit) }
+                view == InvestmentsView.BREAKDOWN -> item { InvestmentDashboard(vm, onEdit) }
                 else -> holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
                     val p = Portfolio.of(list, bySymbol)
                     item(key = "a$accountId") {
