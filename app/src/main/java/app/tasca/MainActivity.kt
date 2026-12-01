@@ -22,6 +22,7 @@ import app.tasca.data.Ledger
 import app.tasca.data.get
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.INVESTMENTS_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.get
@@ -49,6 +50,7 @@ class TascaApp : Application() {
             Ledger.get(this@TascaApp).dao.ledgerChanges().debounce(500).collect {
                 runCatching { LeftWidget.refresh(this@TascaApp) }
                 runCatching { RecentWidget.refresh(this@TascaApp) }
+                runCatching { BreakdownWidget.refresh(this@TascaApp) }
             }
         }
         scope.launch {
@@ -66,6 +68,7 @@ class TascaApp : Application() {
         runCatching { LeftWidget.refresh(this) }
         runCatching { RecentWidget.refresh(this) }
         runCatching { QuickAddWidget.refresh(this) }
+        runCatching { BreakdownWidget.refresh(this) }
     }
 }
 
@@ -102,6 +105,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         intent.getLongExtra(EXTRA_TXN, -1).takeIf { it > 0 }?.let { openRoute.value = "txn?id=$it"; return }
+        if (intent.getBooleanExtra(EXTRA_INVESTMENTS, false)) {
+            openRoute.value = INVESTMENTS_ROUTE
+            return
+        }
         val mode = QuickAdd.of(intent) ?: return
         NotificationManagerCompat.from(this).cancel(Reminder.ID)
         when (mode) {
@@ -123,5 +130,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Id of a transaction to open, sent by the recent activity widget. */
         const val EXTRA_TXN = "txn"
+        /** Sent by the breakdown widgets: open Stats on Investments. */
+        const val EXTRA_INVESTMENTS = "investments"
     }
 }

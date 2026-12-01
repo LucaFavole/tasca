@@ -30,7 +30,11 @@ android {
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.forkEvery = 1 }
+        unitTests.all {
+            it.forkEvery = 1
+            // PNGs of the home-screen widgets, only when asked for: ./gradlew :app:testDebugUnitTest -Pscreenshots=<folder>
+            providers.gradleProperty("screenshots").orNull?.let { folder -> it.systemProperty("tasca.screenshots", folder) }
+        }
     }
 }
 

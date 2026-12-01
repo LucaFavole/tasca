@@ -1,0 +1,6 @@
+<resources>
+    <!-- The breakdown widgets' donut, its ring and the hole inside it that holds the largest part's percent. -->
+    <dimen name="widget_donut">76dp</dimen>
+    <dimen name="widget_donut_ring">10dp</dimen>
+    <dimen name="widget_donut_hole">52dp</dimen>
+</resources>

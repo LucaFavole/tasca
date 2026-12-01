@@ -79,7 +79,7 @@ class LeftWidget : AppWidgetProvider() {
     }
 }
 
-private fun BroadcastReceiver.inBackground(block: suspend () -> Unit) {
+internal fun BroadcastReceiver.inBackground(block: suspend () -> Unit) {
     val pending = goAsync()
     CoroutineScope(Dispatchers.IO).launch {
         try {

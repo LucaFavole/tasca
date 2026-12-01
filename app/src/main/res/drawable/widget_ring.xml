@@ -1,0 +1,8 @@
+<!-- The donut's ring in the widget picker's preview, before any part is drawn. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:innerRadiusRatio="2.8"
+    android:shape="ring"
+    android:thicknessRatio="8"
+    android:useLevel="false">
+    <solid android:color="#FFFFFFFF" />
+</shape>
