@@ -21,10 +21,6 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
@@ -37,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +45,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.tasca.Features
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
 import app.tasca.domain.Insights
@@ -72,41 +66,9 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.yearMonth
 import kotlin.math.roundToInt
 
-private enum class StatsView { SPENDING, INVESTMENTS }
-
 @Composable
-fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEditHolding: (Long) -> Unit) {
-    var view by rememberSaveable { mutableStateOf(StatsView.SPENDING) }
-    val askedForInvestments by vm.statsAskedForInvestments.collectAsStateWithLifecycle()
-    LaunchedEffect(askedForInvestments) {
-        if (!askedForInvestments) return@LaunchedEffect
-        view = StatsView.INVESTMENTS
-        vm.statsAskedForInvestments.value = false
-    }
+fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit) {
     val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
-    if (!Features.investmentBreakdown) {
-        Spending(vm, listPadding, onSettings)
-        return
-    }
-    Column {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                listOf(StatsView.SPENDING to "Spending", StatsView.INVESTMENTS to "Investments").forEachIndexed { i, (v, label) ->
-                    SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
-                }
-            }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
-        }
-        when (view) {
-            StatsView.SPENDING -> Spending(vm, listPadding)
-            StatsView.INVESTMENTS -> Investments(vm, listPadding, onEditHolding)
-        }
-    }
-}
-
-/** Given [onSettings], as when Stats has no Spending | Investments switch, the first row ends with the Settings button. */
-@Composable
-private fun Spending(vm: AppViewModel, listPadding: PaddingValues, onSettings: (() -> Unit)? = null) {
     val range by vm.statsRange.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     val totals by vm.statsTotals.collectAsStateWithLifecycle()
@@ -116,8 +78,7 @@ private fun Spending(vm: AppViewModel, listPadding: PaddingValues, onSettings: (
     val ins = insights
 
     Column {
-        val edges = if (onSettings == null) Modifier.padding(start = 4.dp, end = 16.dp) else Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp)
-        Row(Modifier.fillMaxWidth().then(edges), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
@@ -129,7 +90,7 @@ private fun Spending(vm: AppViewModel, listPadding: PaddingValues, onSettings: (
                     leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
                 )
             }
-            onSettings?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Settings, "Settings") } }
+            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
         }
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
@@ -141,17 +102,6 @@ private fun Spending(vm: AppViewModel, listPadding: PaddingValues, onSettings: (
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
-}
-
-@Composable
-private fun Investments(vm: AppViewModel, listPadding: PaddingValues, onEditHolding: (Long) -> Unit) {
-    val holdings by vm.holdings.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = listPadding) {
-        item {
-            if (holdings.isEmpty()) EmptyHint("No investments yet. Add them from Investments, on the Accounts tab.")
-            else InvestmentDashboard(vm, onEditHolding)
-        }
-    }
 }
 
 @Composable

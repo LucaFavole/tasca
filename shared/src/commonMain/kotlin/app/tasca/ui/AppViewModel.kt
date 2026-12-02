@@ -137,8 +137,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         homeView.value = HomeView.TRANSACTIONS
     }
 
-    /** Set when a breakdown widget opens the app; Stats switches to Investments and clears it. */
-    val statsAskedForInvestments = MutableStateFlow(false)
+    /** Set when a breakdown widget opens the app; Investments switches to Breakdown and clears it. */
+    val breakdownAsked = MutableStateFlow(false)
 
     /** The donut a breakdown widget was showing when it was tapped; the dashboard opens it large and clears this. */
     val chartAskedLarge = MutableStateFlow<BreakdownChart?>(null)

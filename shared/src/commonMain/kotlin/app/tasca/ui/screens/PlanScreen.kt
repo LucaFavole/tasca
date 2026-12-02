@@ -1,6 +1,5 @@
 package app.tasca.ui.screens
 
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -77,7 +76,7 @@ import kotlinx.datetime.plus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEditRecurring: (Long?) -> Unit) {
+fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) -> Unit) {
     val recurring by vm.recurring.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
@@ -85,14 +84,9 @@ fun PlanScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -
     var budgetFor by remember { mutableStateOf<Category?>(null) }
     var pickBudget by remember { mutableStateOf(false) }
 
-    Column {
-        TopAppBar(
-            title = { Text("Plan", fontWeight = FontWeight.Bold) },
-            actions = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        )
+    SubScreen("Plan", onBack) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

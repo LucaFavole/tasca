@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,11 +60,11 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     HOME("home", "Home", Icons.Outlined.Home),
     ACCOUNTS("accounts", "Accounts", Icons.Outlined.AccountBalanceWallet),
     STATS("stats", "Stats", Icons.Outlined.BarChart),
-    PLAN("plan", "Plan", Icons.Outlined.EventRepeat),
+    INVESTMENTS("investments", "Investments", Icons.AutoMirrored.Outlined.ShowChart),
 }
 
-/** The [TascaUi] route a breakdown widget opens: Stats, switched to Investments; with the breakdown off, just the app. */
-const val INVESTMENTS_ROUTE = "stats/investments"
+/** The [TascaUi] route a breakdown widget opens: Investments, switched to Breakdown; with the breakdown off, just the app. */
+const val INVESTMENTS_ROUTE = "investments/breakdown"
 
 /**
  * The whole app, the same on every phone. Setting [openRoute] opens that screen, such as "txn" for the keypad,
@@ -89,9 +89,9 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         when {
             !route.startsWith(INVESTMENTS_ROUTE) -> nav.navigate(route)
             Features.investmentBreakdown -> {
-                vm.statsAskedForInvestments.value = true
+                vm.breakdownAsked.value = true
                 vm.chartAskedLarge.value = BreakdownChart.entries.firstOrNull { it.name == route.substringAfter("$INVESTMENTS_ROUTE/", "") }
-                nav.goTab(Tab.STATS.route)
+                nav.goTab(Tab.INVESTMENTS.route)
             }
         }
     }
@@ -141,7 +141,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (tab == null) padding.calculateBottomPadding() else 0.dp)) {
             NavHost(nav, startDestination = Tab.HOME.route) {
                 composable(Tab.HOME.route) {
-                    HomeScreen(vm, padding, onEditTxn = { nav.navigate("txn?id=$it") }, onSettings = { nav.navigate("settings") })
+                    HomeScreen(vm, padding, onEditTxn = { nav.navigate("txn?id=$it") }, onPlan = { nav.navigate("plan") }, onSettings = { nav.navigate("settings") })
                 }
                 composable(Tab.ACCOUNTS.route) {
                     AccountsScreen(
@@ -151,22 +151,22 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                             vm.showTransactions(id)
                             nav.goTab(Tab.HOME.route)
                         },
-                        onInvestments = { nav.navigate("stocks") },
+                        onInvestments = { nav.goTab(Tab.INVESTMENTS.route) },
                         onSettings = { nav.navigate("settings") },
                     )
                 }
-                composable("stocks") {
-                    StocksScreen(vm, { nav.popBackStack() }) { id -> nav.navigate(if (id == null) "holding" else "holding?id=$id") }
+                composable(Tab.INVESTMENTS.route) {
+                    StocksScreen(vm, padding, onSettings = { nav.navigate("settings") }) { id -> nav.navigate(if (id == null) "holding" else "holding?id=$id") }
                 }
                 composable(
                     "holding?id={id}",
                     arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
                 ) { e -> EditHoldingScreen(vm, e.id()) { nav.popBackStack() } }
                 composable(Tab.STATS.route) {
-                    StatsScreen(vm, padding, onSettings = { nav.navigate("settings") }) { id -> nav.navigate("holding?id=$id") }
+                    StatsScreen(vm, padding, onSettings = { nav.navigate("settings") })
                 }
-                composable(Tab.PLAN.route) {
-                    PlanScreen(vm, padding, onSettings = { nav.navigate("settings") }) { id -> nav.navigate(if (id == null) "recurring" else "recurring?id=$id") }
+                composable("plan") {
+                    PlanScreen(vm, { nav.popBackStack() }) { id -> nav.navigate(if (id == null) "recurring" else "recurring?id=$id") }
                 }
                 composable(
                     "txn?id={id}&kind={kind}",

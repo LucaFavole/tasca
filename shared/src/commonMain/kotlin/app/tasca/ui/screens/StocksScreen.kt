@@ -1,7 +1,9 @@
 package app.tasca.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +35,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,8 +82,13 @@ private fun pct(p: Double?) = p?.let { (if (it > 0) "+" else "") + percent(it, 2
 
 private enum class InvestmentsView { HOLDINGS, BREAKDOWN }
 
+/**
+ * The Investments tab: what the holdings are worth now, then the holdings by account or, on Breakdown, the dashboard.
+ * A tapped breakdown widget opens it on Breakdown.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) {
+fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEdit: (Long?) -> Unit) {
     val holdings by vm.holdings.collectAsStateWithLifecycle()
     val quotes by vm.quotes.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
@@ -85,58 +96,67 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
     var fetched by rememberSaveable { mutableStateOf(false) }
     var view by rememberSaveable { mutableStateOf(InvestmentsView.HOLDINGS) }
     LaunchedEffect(Unit) { if (!fetched) { fetched = true; vm.refreshQuotes() } }
+    val breakdownAsked by vm.breakdownAsked.collectAsStateWithLifecycle()
+    LaunchedEffect(breakdownAsked) {
+        if (!breakdownAsked) return@LaunchedEffect
+        view = InvestmentsView.BREAKDOWN
+        vm.breakdownAsked.value = false
+    }
 
     val bySymbol = quotes.associateBy { it.symbol }
     val all = Portfolio.of(holdings, bySymbol)
-    val cash = balances.sumOf { it.balanceCents }
     val updated = holdings.mapNotNull { bySymbol[it.symbol]?.fetchedAt }.minOrNull()
+    val add = @Composable { FilledTonalButton(onClick = { onEdit(null) }) { Icon(Icons.Outlined.Add, null); Text("Add stock or ETF") } }
 
-    SubScreen("Investments", onBack, actions = {
-        if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
-        else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, "Refresh prices") }
-    }) {
-        LazyColumn(Modifier.padding(horizontal = 16.dp)) {
-            if (Features.investmentBreakdown) item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(InvestmentsView.HOLDINGS to "Holdings", InvestmentsView.BREAKDOWN to "Breakdown").forEachIndexed { i, (v, label) ->
-                        SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
-                    }
-                }
-            }
+    Column {
+        TopAppBar(
+            title = { Text("Investments", fontWeight = FontWeight.Bold) },
+            actions = {
+                if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+                else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, "Refresh prices") }
+                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        )
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding())) {
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Total with gains", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.format(cash + all.gainCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text("Value now", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.format(all.valueCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                     Text(
                         "${Money.signed(all.gainCents)}  ${pct(all.gainPct)}",
                         color = gainColor(all.gainCents), fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Total without gains ${Money.format(cash)}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "Invested ${Money.format(all.investedCents)} → now ${Money.format(all.valueCents)}",
+                        "Invested ${Money.format(all.investedCents)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         updated?.let { "Prices from Yahoo Finance, " + formatDate(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.currentSystemDefault()), "d MMM HH:mm") } ?: "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(onClick = { onEdit(null) }) { Icon(Icons.Outlined.Add, null); Text("Add stock or ETF") }
                 }
             }
-            when {
-                holdings.isEmpty() -> item {
+            if (holdings.isEmpty()) item {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    add()
                 }
-                view == InvestmentsView.BREAKDOWN -> item { InvestmentDashboard(vm, onEdit) }
-                else -> holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
+            } else {
+                if (Features.investmentBreakdown) item {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                        listOf(InvestmentsView.HOLDINGS to "Holdings", InvestmentsView.BREAKDOWN to "Breakdown").forEachIndexed { i, (v, label) ->
+                            SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                        }
+                    }
+                }
+                if (view == InvestmentsView.BREAKDOWN && Features.investmentBreakdown) item { InvestmentDashboard(vm, onEdit) }
+                else holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
                     val p = Portfolio.of(list, bySymbol)
                     item(key = "a$accountId") {
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,6 +173,9 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
                         }
                     }
                     items(list, key = { it.id }) { h -> HoldingRow(h, bySymbol[h.symbol]) { onEdit(h.id) } }
+                }
+                if (view == InvestmentsView.HOLDINGS || !Features.investmentBreakdown) item {
+                    Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) { add() }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
