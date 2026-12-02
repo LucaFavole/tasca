@@ -99,6 +99,21 @@ Android only. iOS has no breakdown widgets.
 - **Tap** opens Stats on Investments (`INVESTMENTS_ROUTE`).
 - **Refresh.** They never fetch; they redraw from the database. `ledgerChanges` now also watches the fund table, so they redraw after Update fund data, a price refresh or any edit, as the other widgets do; also on a theme or wallpaper change, on an app update, and every 30 minutes.
 
+## Feature flag
+
+The whole feature sits behind one code-only switch: `Features.investmentBreakdown` in `shared/src/commonMain/kotlin/app/tasca/Features.kt`, `true` by default. There is no setting on the phone. To turn the feature off, set that line to `false` and build and install the app again; installing the update redraws placed widgets.
+
+Off, it gates:
+
+- **Stats** (`StatsScreen`): no Spending | Investments switch and no dashboard; Stats is the Spending view with the Settings button on its first row, as before the feature.
+- **Investments page** (`StocksScreen`): no Holdings | Breakdown switch; the holdings list only.
+- **Edit holding** (`EditHoldingScreen`): no Fund details (ISIN, TER), no "About this stock" or "About this investment" line, Save stores no fund details, and adding through an ISIN search neither shows nor remembers the ISIN.
+- **Update fund data** (`AppViewModel.refreshFunds`): returns at once, so no request goes to extraETF, onvista or Yahoo's quoteSummary. Prices and symbol search work as before.
+- **Widget link** (`INVESTMENTS_ROUTE` in `TascaUi`): just opens the app.
+- **Widgets** (`BreakdownWidget`): a placed widget shows "Not available" instead of its donut. The widgets stay in the manifest and the picker.
+
+It leaves alone: the `fund` table and DB version 5, the "Fund details" sheet on Excel export and import, Erase all, and the stored fund data, so turning the flag back on shows the data that was there.
+
 ## Steps
 
 - [x] 1. Data check against the live Yahoo endpoints (this document)
