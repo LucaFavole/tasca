@@ -2,6 +2,7 @@ package app.tasca.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tasca.Features
 import app.tasca.data.Account
 import app.tasca.data.AccountBalance
 import app.tasca.data.Budget
@@ -207,9 +208,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** What the last fund data update did, for the dashboard to keep showing after the snackbar goes. */
     val fundUpdate = MutableStateFlow<String?>(null)
 
-    /** Fetches what every held symbol is made of, only when the user asks for it. */
+    /** Fetches what every held symbol is made of, only when the user asks for it and the investment breakdown is on. */
     fun refreshFunds() {
-        if (updatingFunds.value) return
+        if (!Features.investmentBreakdown || updatingFunds.value) return
         updatingFunds.value = true
         viewModelScope.launch {
             val now = Clock.System.now().toEpochMilliseconds()

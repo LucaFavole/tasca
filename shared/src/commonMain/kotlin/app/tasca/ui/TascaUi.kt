@@ -41,6 +41,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.savedstate.read
+import app.tasca.Features
 import app.tasca.data.TxnKind
 import app.tasca.ui.screens.AccountsScreen
 import app.tasca.ui.screens.CategoriesScreen
@@ -62,7 +63,7 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     PLAN("plan", "Plan", Icons.Outlined.EventRepeat),
 }
 
-/** The [TascaUi] route a breakdown widget opens: Stats, switched to Investments. */
+/** The [TascaUi] route a breakdown widget opens: Stats, switched to Investments; with the breakdown off, just the app. */
 const val INVESTMENTS_ROUTE = "stats/investments"
 
 /**
@@ -85,11 +86,14 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         // The NavHost sets its graph when it is first laid out, which can come after this effect starts.
         nav.currentBackStackEntryFlow.first()
         openRoute.value = null
-        if (route.startsWith(INVESTMENTS_ROUTE)) {
-            vm.statsAskedForInvestments.value = true
-            vm.chartAskedLarge.value = BreakdownChart.entries.firstOrNull { it.name == route.substringAfter("$INVESTMENTS_ROUTE/", "") }
-            nav.goTab(Tab.STATS.route)
-        } else nav.navigate(route)
+        when {
+            !route.startsWith(INVESTMENTS_ROUTE) -> nav.navigate(route)
+            Features.investmentBreakdown -> {
+                vm.statsAskedForInvestments.value = true
+                vm.chartAskedLarge.value = BreakdownChart.entries.firstOrNull { it.name == route.substringAfter("$INVESTMENTS_ROUTE/", "") }
+                nav.goTab(Tab.STATS.route)
+            }
+        }
     }
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
     LaunchedEffect(Unit) {

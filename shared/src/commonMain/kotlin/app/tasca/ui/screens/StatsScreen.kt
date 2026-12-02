@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
 import app.tasca.domain.Insights
@@ -82,6 +83,11 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
         view = StatsView.INVESTMENTS
         vm.statsAskedForInvestments.value = false
     }
+    val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
+    if (!Features.investmentBreakdown) {
+        Spending(vm, listPadding, onSettings)
+        return
+    }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
@@ -91,7 +97,6 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
             }
             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
         }
-        val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
         when (view) {
             StatsView.SPENDING -> Spending(vm, listPadding)
             StatsView.INVESTMENTS -> Investments(vm, listPadding, onEditHolding)
@@ -99,8 +104,9 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
     }
 }
 
+/** Given [onSettings], as when Stats has no Spending | Investments switch, the first row ends with the Settings button. */
 @Composable
-private fun Spending(vm: AppViewModel, listPadding: PaddingValues) {
+private fun Spending(vm: AppViewModel, listPadding: PaddingValues, onSettings: (() -> Unit)? = null) {
     val range by vm.statsRange.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     val totals by vm.statsTotals.collectAsStateWithLifecycle()
@@ -110,7 +116,8 @@ private fun Spending(vm: AppViewModel, listPadding: PaddingValues) {
     val ins = insights
 
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val edges = if (onSettings == null) Modifier.padding(start = 4.dp, end = 16.dp) else Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp)
+        Row(Modifier.fillMaxWidth().then(edges), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
@@ -122,6 +129,7 @@ private fun Spending(vm: AppViewModel, listPadding: PaddingValues) {
                     leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
                 )
             }
+            onSettings?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Settings, "Settings") } }
         }
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn

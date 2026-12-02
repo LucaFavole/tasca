@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import app.tasca.Features
 import app.tasca.data.Fund
 import app.tasca.data.Holding
 import app.tasca.data.TypedDetails
@@ -70,6 +71,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     val balances by vm.balances.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()
     val funds by vm.funds.collectAsStateWithLifecycle()
+    val breakdown = Features.investmentBreakdown
     val existing = holdings.firstOrNull { it.id == id }
 
     var picked by remember { mutableStateOf<SymbolHit?>(null) }
@@ -99,9 +101,9 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
         seededPrice = avgPrice
         filled = true
     }
-    val fund = existing?.let { e -> funds.firstOrNull { it.symbol == e.symbol } }
+    val fund = existing?.takeIf { breakdown }?.let { e -> funds.firstOrNull { it.symbol == e.symbol } }
     // A single stock or a cryptocurrency has no ISIN or TER to ask for, unless extraETF knows it by an ISIN.
-    val showFund = existing != null && !(fund != null && fund.extraEtf.isEmpty && (fund.yahoo.isStock || fund.yahoo.isOther))
+    val showFund = breakdown && existing != null && !(fund != null && fund.extraEtf.isEmpty && (fund.yahoo.isStock || fund.yahoo.isOther))
     // A field takes the stored value only while it still shows the last one it took, so typing is never overwritten.
     LaunchedEffect(fund?.isin, fund?.typed?.terPct) {
         if (fund == null) return@LaunchedEffect
@@ -137,7 +139,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                             " · today ${Money.format((price * 100).roundToLong())}" + if (cur != currency) " (from $cur)" else ""
                         }.orEmpty()
                         Text(listOf(p.symbol, p.exchange).filter { it.isNotEmpty() }.joinToString(" · ") + now, style = MaterialTheme.typography.bodySmall)
-                        if (existing == null) p.isin?.let { Text("ISIN $it", style = MaterialTheme.typography.bodySmall) }
+                        if (breakdown && existing == null) p.isin?.let { Text("ISIN $it", style = MaterialTheme.typography.bodySmall) }
                     }
                     if (existing == null) TextButton(onClick = { picked = null }) { Text("Change") }
                 }
@@ -197,7 +199,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                             vm.saveHolding(Holding(existing?.id ?: 0, accountId!!, p.symbol, p.name, n, cost(n, avg!!)))
                         }
                         if (typed != null && typed != (fund?.typed ?: TypedDetails())) vm.saveFundDetails(p.symbol, typed)
-                        if (existing == null) p.isin?.let { vm.rememberIsin(p.symbol, it) }
+                        if (breakdown && existing == null) p.isin?.let { vm.rememberIsin(p.symbol, it) }
                         onDone()
                     }
                 },

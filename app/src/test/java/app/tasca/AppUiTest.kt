@@ -48,6 +48,7 @@ import app.tasca.domain.today
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -386,6 +387,48 @@ class BreakdownWidgetLinkTest {
             compose.onNodeWithText("Investments").assertIsSelected()
             compose.onNodeWithText("Stats").assertIsSelected()
             compose.waitUntil(30_000) { compose.onAllNodesWithText("Sectors").fetchSemanticsNodes().size == 2 }
+        }
+    }
+}
+
+/**
+ * With the investment breakdown off in the code, a widget's link only opens the app, and Stats, Investments and a
+ * holding show none of it.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class InvestmentBreakdownOffTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @After fun turnBackOn() {
+        Features.investmentBreakdown = true
+    }
+
+    @Test fun offTheWidgetLinkOpensHomeAndNoScreenShowsTheBreakdown() {
+        Features.investmentBreakdown = false
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedInvestments(app)
+        ActivityScenario.launch<MainActivity>(shadowOf(BreakdownWidget.opening(app, BreakdownChart.SECTORS)).savedIntent).use {
+            compose.waitUntilAtLeastOneExists(hasText("Expenses"), 30_000)
+            compose.onNodeWithText("Home").assertIsSelected()
+
+            compose.onNodeWithText("Stats").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("3M"), 30_000)
+            compose.onNodeWithText("Spending").assertDoesNotExist()
+            compose.onNodeWithText("Investments").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Settings").assertExists()
+
+            compose.onNodeWithText("Accounts").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Investments"), 30_000)
+            compose.onNodeWithText("Investments").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Bond ETF"), 30_000)
+            compose.onNodeWithText("Holdings").assertDoesNotExist()
+            compose.onNodeWithText("Breakdown").assertDoesNotExist()
+
+            compose.onNodeWithText("Bond ETF").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Buy more"), 30_000)
+            compose.onNodeWithText("Fund details").assertDoesNotExist()
         }
     }
 }
