@@ -1,0 +1,94 @@
+# Builds Tasca for iPhone on a GitHub macOS runner and tries it in the iOS simulator, since there is no Mac at hand.
+# The run's artifact "ios-results" holds the screenshots, both widget.json files, the rendered widgets and the logs.
+# What each step checks is listed in docs/ios-verify.md under "Checks on GitHub's Mac".
+name: iOS
+
+on:
+  push:
+    branches: [ios-verification]
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      OUT: ${{ github.workspace }}/ci-out
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Pick the newest Xcode 26
+        run: |
+          mkdir -p "$OUT"
+          xcode=$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version | tee "$OUT/xcode-version.txt"
+
+      - name: Kotlin tests on the iOS simulator
+        run: ./gradlew :shared:iosSimulatorArm64Test --console=plain
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd iosApp && xcodegen generate
+
+      - name: Pick the newest iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in runtimes if ".iOS-" in k), key=lambda k: [int(p) for p in k.split(".iOS-")[1].split("-")])
+          print(next(d["udid"] for k in reversed(ios) for d in runtimes[k] if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl list devices | grep "$udid" | tee "$OUT/simulator.txt"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      # Ad-hoc signing keeps the App Group entitlement, which the simulator needs for widget.json.
+      - name: Build the app, the widgets and the control
+        run: |
+          set -o pipefail
+          xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp -configuration Debug -sdk iphonesimulator ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            build < /dev/null 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" "$OUT/xcodebuild.log"
+
+      - name: Inspect the app bundle and the Kotlin header
+        run: |
+          app=iosApp/build/Debug-iphonesimulator/Tasca.app
+          (cd "$app" && find . -maxdepth 3 | sort) > "$OUT/bundle.txt"
+          header=$(find shared/build/xcode-frameworks -name Shared.h | head -1)
+          grep -n -B2 -A12 'swift_name("IosApp")' "$header" > "$OUT/IosApp-header.txt"
+          cat "$OUT/IosApp-header.txt"
+          codesign -d --entitlements - "$app" > "$OUT/entitlements-app.txt" 2>&1 || true
+          codesign -d --entitlements - "$app/PlugIns/TascaWidgets.appex" > "$OUT/entitlements-widgets.txt" 2>&1 || true
+
+      - name: Run on the simulator
+        run: bash .github/ios/simulator-checks.sh "$UDID" iosApp/build/Debug-iphonesimulator/Tasca.app "$OUT"
+
+      - name: Render the widgets from the simulator's widget.json
+        run: |
+          sed '/^@main/,/^}/d' iosApp/TascaWidgets/TascaWidgets.swift > "$RUNNER_TEMP/WidgetShared.swift"
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14 -o "$RUNNER_TEMP/render-widgets" \
+            iosApp/Common/TascaLink.swift iosApp/TascaWidgets/BalanceWidget.swift iosApp/TascaWidgets/RecentWidget.swift \
+            iosApp/TascaWidgets/QuickAddWidget.swift "$RUNNER_TEMP/WidgetShared.swift" .github/ios/RenderWidgets.swift
+          mkdir -p "$OUT/widgets"
+          "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets"
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-results
+          path: |
+            ci-out/
+            shared/build/reports/tests/iosSimulatorArm64Test/
