@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent) {
         intent.getLongExtra(EXTRA_TXN, -1).takeIf { it > 0 }?.let { openRoute.value = "txn?id=$it"; return }
         if (intent.getBooleanExtra(EXTRA_INVESTMENTS, false)) {
-            openRoute.value = INVESTMENTS_ROUTE
+            openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, intent.getStringExtra(EXTRA_CHART)).joinToString("/")
             return
         }
         val mode = QuickAdd.of(intent) ?: return
@@ -132,5 +132,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_TXN = "txn"
         /** Sent by the breakdown widgets: open Stats on Investments. */
         const val EXTRA_INVESTMENTS = "investments"
+
+        /** With [EXTRA_INVESTMENTS], the name of the BreakdownChart to open large. */
+        const val EXTRA_CHART = "chart"
     }
 }

@@ -57,9 +57,11 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
             }
         }
 
-        internal fun opening(context: Context): PendingIntent = PendingIntent.getActivity(
-            context, 200,
+        /** Opens Stats on Investments with [chart]'s donut large, every part named. */
+        internal fun opening(context: Context, chart: BreakdownChart): PendingIntent = PendingIntent.getActivity(
+            context, 200 + chart.ordinal,
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_INVESTMENTS, true)
+                .putExtra(MainActivity.EXTRA_CHART, chart.name)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -82,7 +84,7 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
                 setViewVisibility(R.id.message, if (shown.message == null) View.GONE else View.VISIBLE)
                 setViewVisibility(R.id.donut, if (shown.parts.isEmpty()) View.GONE else View.VISIBLE)
                 setTextViewText(R.id.centre, shown.parts.firstOrNull()?.percent)
-                setTextViewText(R.id.centre_label, shown.parts.firstOrNull()?.label)
+                setTextViewText(R.id.centre_label, shown.parts.firstOrNull()?.shortLabel)
                 removeAllViews(R.id.legend)
                 with(paint) {
                     tint(R.id.bg) { it.background }
@@ -98,14 +100,15 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
                             tint(id) { it.of(part.color) }
                         }
                     }
-                    shown.parts.take(legendRows(manager, id, alone)).forEach { addView(R.id.legend, legendRow(context, paint, it, short = alone)) }
+                    if (!alone) shown.parts.take(legendRows(manager, id)).forEach { addView(R.id.legend, legendRow(context, paint, it)) }
                 }
-                setOnClickPendingIntent(R.id.root, opening(context))
+                setOnClickPendingIntent(R.id.root, opening(context, chart))
             })
         }
 
         /**
-         * The donut alone, as the widget is placed by default, or with its legend once it is made wide enough for one.
+         * The donut alone, as the widget is placed by default (a tap shows every part's name in the app), or with its
+         * legend once it is made wide enough for one.
          * A host that gives no size gets the legend.
          */
         private fun layout(manager: AppWidgetManager, id: Int): Int {
@@ -113,18 +116,15 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
             return if (width in 1 until 250) R.layout.widget_breakdown_donut else R.layout.widget_breakdown
         }
 
-        /**
-         * How many legend rows fit at the widget's current height, the largest parts first: under the title beside the
-         * donut, or under the donut when it stands [alone], where three or four names are all there is room for.
-         */
-        private fun legendRows(manager: AppWidgetManager, id: Int, alone: Boolean): Int {
+        /** How many legend rows fit under the title at the widget's current height; the largest parts come first. */
+        private fun legendRows(manager: AppWidgetManager, id: Int): Int {
             val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: 150
-            return if (alone) ((height - 100) / 16).coerceIn(3, 4) else ((height - 40) / 16).coerceIn(3, ARCS.size)
+            return ((height - 40) / 16).coerceIn(3, ARCS.size)
         }
 
-        private fun legendRow(context: Context, paint: WidgetPaint, part: DonutPart, short: Boolean) =
+        private fun legendRow(context: Context, paint: WidgetPaint, part: DonutPart) =
             RemoteViews(context.packageName, R.layout.widget_breakdown_row).apply {
-                setTextViewText(R.id.label, if (short) part.shortLabel else part.label)
+                setTextViewText(R.id.label, part.label)
                 setTextViewText(R.id.percent, part.percent)
                 with(paint) {
                     tint(R.id.dot) { it.of(part.color) }

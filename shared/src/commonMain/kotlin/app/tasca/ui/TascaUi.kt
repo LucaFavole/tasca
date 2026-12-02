@@ -67,7 +67,8 @@ const val INVESTMENTS_ROUTE = "stats/investments"
 
 /**
  * The whole app, the same on every phone. Setting [openRoute] opens that screen, such as "txn" for the keypad,
- * "txn?id=7" for a transaction or [INVESTMENTS_ROUTE], and clears the request.
+ * "txn?id=7" for a transaction or [INVESTMENTS_ROUTE] (followed by "/" and a [BreakdownChart]'s name to open that donut
+ * large), and clears the request.
  */
 @Composable
 fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String?>) {
@@ -84,8 +85,9 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         // The NavHost sets its graph when it is first laid out, which can come after this effect starts.
         nav.currentBackStackEntryFlow.first()
         openRoute.value = null
-        if (route == INVESTMENTS_ROUTE) {
+        if (route.startsWith(INVESTMENTS_ROUTE)) {
             vm.statsAskedForInvestments.value = true
+            vm.chartAskedLarge.value = BreakdownChart.entries.firstOrNull { it.name == route.substringAfter("$INVESTMENTS_ROUTE/", "") }
             nav.goTab(Tab.STATS.route)
         } else nav.navigate(route)
     }
