@@ -2,7 +2,6 @@ package app.tasca.ui.screens
 
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.selection.selectable
@@ -61,6 +60,10 @@ import app.tasca.ui.components.IconBubble
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlin.math.abs
 
+/**
+ * The accounts by the cash in each, and beside it what its investments are worth now. The figure on top is the two
+ * together; before any investment it is the Total of the accounts.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
@@ -75,6 +78,10 @@ fun AccountsScreen(
     var closing by remember { mutableStateOf<AccountBalance?>(null) }
     val visible = balances.filter { !it.deleted }
     val stuck = balances.filter { it.deleted && it.balanceCents != 0L }
+    val bySymbol = quotes.associateBy { it.symbol }
+    val invested = holdings.groupBy { it.accountId }.mapValues { Portfolio.of(it.value, bySymbol) }
+    val all = Portfolio.of(holdings, bySymbol)
+    val total = balances.sumOf { it.balanceCents }
 
     Column {
         TopAppBar(
@@ -85,8 +92,17 @@ fun AccountsScreen(
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Total", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.format(balances.sumOf { it.balanceCents }), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text(if (holdings.isEmpty()) "Total" else "Net worth", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.format(total + all.gainCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    if (holdings.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Cash ${Money.format(total - all.investedCents)}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("|", color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            "Investments ${Money.format(all.valueCents)}",
+                            Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         FilledTonalButton(onClick = onTransfer) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(6.dp)); Text("Transfer") }
@@ -101,27 +117,17 @@ fun AccountsScreen(
                 ) {
                     IconBubble(a.icon, Color(a.color))
                     Spacer(Modifier.width(12.dp))
-                    Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val p = invested[a.id]
+                    val cash = a.balanceCents - (p?.investedCents ?: 0)
                     Text(
-                        Money.format(a.balanceCents), fontWeight = FontWeight.SemiBold,
-                        color = if (a.balanceCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                        Money.format(cash), fontWeight = FontWeight.SemiBold,
+                        color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
                     )
-                }
-            }
-            item {
-                val p = Portfolio.of(holdings, quotes.associateBy { it.symbol })
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp).clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onInvestments).padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.ShowChart, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Investments", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    if (holdings.isNotEmpty()) Text(
-                        Money.signed(p.gainCents), fontWeight = FontWeight.SemiBold,
-                        color = if (p.gainCents >= 0) LocalMoneyColors.current.income else LocalMoneyColors.current.expense,
-                    )
+                    if (p != null) {
+                        Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(Money.format(p.valueCents), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
             if (stuck.isNotEmpty()) item {

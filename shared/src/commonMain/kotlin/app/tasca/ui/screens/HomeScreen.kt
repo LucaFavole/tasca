@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,7 +86,7 @@ import kotlin.math.roundToLong
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long) -> Unit, onPlan: () -> Unit, onSettings: () -> Unit) {
     val balances by vm.balances.collectAsStateWithLifecycle()
     val selected by vm.selectedAccount.collectAsStateWithLifecycle()
     val period by vm.homePeriod.collectAsStateWithLifecycle()
@@ -118,6 +119,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 searching = !searching
                 if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.homeQuery.value = ""
             }) { Icon(if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Search, "Search") }
+            IconButton(onClick = onPlan) { Icon(Icons.Outlined.EventRepeat, "Plan") }
             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
         }
         LazyColumn(

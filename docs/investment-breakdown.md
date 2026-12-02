@@ -76,7 +76,7 @@ Read the code for the signatures:
 
 ## Screens
 
-- **Investments dashboard** (`ui/screens/InvestmentDashboard.kt`), one composable, `InvestmentDashboard(vm, onEdit)`, reached two ways: the **Spending | Investments** toggle at the top of Stats, and the **Holdings | Breakdown** toggle on the Investments page (both saved with `rememberSaveable`; the Investments page keeps its totals header). Built so the three charts fit in about one and a half phone screens. Top to bottom:
+- **Investments dashboard** (`ui/screens/InvestmentDashboard.kt`), one composable, `InvestmentDashboard(vm, onEdit)`, reached one way: the **Holdings | Breakdown** toggle on the Investments tab (saved with `rememberSaveable`), under the tab's header of value now, gain and invested. Stats is spending only. See App layout below. Built so the three charts fit in about one and a half phone screens. Top to bottom:
   - **Header**, one short line that stays on one line at a 1.3 font scale: "Stocks 74% · data 26 Nov", the newest fund data's date ("All stocks" when the rest is under 1%, "No stocks" when nothing holds stocks; the year only when it isn't this year's), then a **% | €** switch (48 dp a segment) and **Update fund data** as a cloud icon button (labelled for screen readers, a spinner while updating). Captions under it only when they apply: "None of your investments hold stocks, ...", "Fund data from 31 Oct to 26 Nov." when the funds' dates differ, "N investments with no data count as stocks.", "N investments have no fund data yet: tap the cloud icon." for held symbols with no fund row or nothing ever fetched, and "Last update: ..." with the last update's result.
   - **Needs attention**, when not empty, since the charts are wrong until it is dealt with: funds without an ISIN or a TER, and holdings whose countries are unknown, each with its ticker and opening its edit screen; symbols nothing was fetched for are left out.
   - **Regions**, **Sectors** and **Company size** (`ui/screens/ChartCard.kt`): a donut on the left (34% of the card) with the largest part's percent and full name in its hole, at a fixed text size since the hole does not grow with the font, and the legend on the right, one line per part (dot, short name, value) in `bodySmall`, cut with an ellipsis only as a last resort. The short names are `DonutPart.shortLabel` in `ui/BreakdownChart.kt`, the same as the widgets': "N. America", "Asia-Pac. dev.", "Emerging", "Other", "Financials", "Comm. services", "Cons. cyclical", "Cons. defensive", "Materials", "Others"; every other name is already short. When the card is under 260 dp at the font scale, the legend goes under the donut, so on a 411 dp phone it stays beside it up to a 1.3 font scale.
@@ -96,8 +96,18 @@ Android only. iOS has no breakdown widgets.
 - **What they show.** The dashboard's donut for that chart, the largest part's percent in the centre and a legend of label and percent. No amounts, since the home screen is visible to anyone nearby.
 - **Same as the dashboard by construction.** `BreakdownChart.parts` (`ui/BreakdownChart.kt`) turns a `Breakdown` into the ordered parts, percents and colour slots, and the dashboard's donuts use it too. `BreakdownChart.widget` adds the empty states: "No investments yet", "Open Tasca and tap Update fund data", "None of your investments hold stocks".
 - **Colours.** `chartColors()` and the dashboard's grey for Other and No data, in the app's theme for light and dark mode (`WidgetColors.chart`, `noData`). Each part is a white arc bitmap on its own layer, tinted the way the other widgets tint their shapes, so the donut switches with the phone's dark mode.
-- **Tap** opens Stats on Investments (`INVESTMENTS_ROUTE`).
+- **Tap** opens the Investments tab on Breakdown (`INVESTMENTS_ROUTE`).
 - **Refresh.** They never fetch; they redraw from the database. `ledgerChanges` now also watches the fund table, so they redraw after Update fund data, a price refresh or any edit, as the other widgets do; also on a theme or wallpaper change, on an app update, and every 30 minutes.
+
+## App layout
+
+The bottom bar is **Home, Accounts, Stats, Investments**.
+
+- **Investments** (`StocksScreen`) is a tab of its own, with everything about investments: value now, gain and invested on top, then Holdings | Breakdown. It was a page under Accounts.
+- **Stats** shows spending only. The dashboard was once also there, under a Spending | Investments switch; one place is enough.
+- **Plan** (regular payments and budgets) is no longer a tab: the icon beside Settings on Home opens it.
+- **Accounts** shows each account's cash and, after a `|`, what its investments are worth now. On top is the net worth (cash plus investments at today's value) over the Cash and Investments totals; the Investments figure opens the tab. An account's stored balance still includes what was invested from it, at cost; only the display splits it. With no holdings the page is as before, a Total over the accounts.
+- The tags `before-investments-tab` and `after-investments-tab` mark the two layouts for comparison.
 
 ## Feature flag
 
@@ -105,8 +115,7 @@ The whole feature sits behind one code-only switch: `Features.investmentBreakdow
 
 Off, it gates:
 
-- **Stats** (`StatsScreen`): no Spending | Investments switch and no dashboard; Stats is the Spending view with the Settings button on its first row, as before the feature.
-- **Investments page** (`StocksScreen`): no Holdings | Breakdown switch; the holdings list only.
+- **Investments tab** (`StocksScreen`): no Holdings | Breakdown switch; the holdings list only.
 - **Edit holding** (`EditHoldingScreen`): no Fund details (ISIN, TER), no "About this stock" or "About this investment" line, Save stores no fund details, and adding through an ISIN search neither shows nor remembers the ISIN.
 - **Update fund data** (`AppViewModel.refreshFunds`): returns at once, so no request goes to extraETF, onvista or Yahoo's quoteSummary. Prices and symbol search work as before.
 - **Widget link** (`INVESTMENTS_ROUTE` in `TascaUi`): just opens the app.

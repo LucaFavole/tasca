@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
@@ -59,7 +60,7 @@ import org.robolectric.annotation.Config
 // The ledger and the settings are one per process, so each class runs in its own JVM (forkEvery = 1) with fresh data.
 // The waits are long because the first screen of a cold Robolectric JVM can take over 10 s on a busy machine.
 
-/** The tabs and Settings show, every tab reaches Settings, and the reminder asks for notifications once at launch. */
+/** The tabs and Settings show, every tab reaches Settings, Home reaches Plan, and the reminder asks for notifications once at launch. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -69,12 +70,15 @@ class TabsAndSettingsTest {
     @Test fun tabsSettingsAndTheLaunchPrompt() {
         compose.onNodeWithText("Accounts").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Main"), 30_000)
-        for (next in listOf("Stats", "Plan", "Home")) {
+        for (next in listOf("Stats", "Investments", "Home")) {
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Export to Excel").assertExists()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText(next).performClick()
         }
+        compose.onNodeWithContentDescription("Plan").performClick()
+        compose.onNodeWithText("Regular payments").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Daily reminder"))
         compose.onNodeWithText("Daily reminder").assertExists()
@@ -312,8 +316,6 @@ private fun seedInvestments(app: Application) = runBlocking {
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeTestRule.openInvestments() {
-    waitUntilAtLeastOneExists(hasText("Accounts"), 30_000)
-    onNodeWithText("Accounts").performClick()
     waitUntilAtLeastOneExists(hasText("Investments"), 30_000)
     onNodeWithText("Investments").performClick()
     waitUntilAtLeastOneExists(hasText("Breakdown"), 30_000)
@@ -346,46 +348,46 @@ class InvestmentBreakdownTest {
     }
 }
 
-/** Stats switches to Investments, the same dashboard, and a Needs attention row opens the holding from there too. */
+/** Accounts shows each account's cash beside what its investments are worth, under the two together. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
-class StatsInvestmentsTest {
+class AccountsCashAndInvestmentsTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun statsShowsTheDashboardAndOpensAFundMissingItsTer() {
+    @Test fun accountsSplitsCashFromInvestmentsAndOpensTheInvestmentsTab() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         seedInvestments(app)
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntilAtLeastOneExists(hasText("Stats"), 30_000)
-            compose.onNodeWithText("Stats").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Spending"), 30_000)
-            compose.onNodeWithText("Spending").assertIsSelected()
+            compose.waitUntilAtLeastOneExists(hasText("Accounts"), 30_000)
+            compose.onNodeWithText("Accounts").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Net worth"), 30_000)
+            // No price is fetched in a test, so the 10,000.00 paid is also what the holdings are worth.
+            for (figure in listOf("Investments ", "Cash ")) {
+                val text = compose.onNodeWithText(figure, substring = true).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+                assertEquals("1000000", text.filter { it.isDigit() })
+            }
 
-            compose.onNodeWithText("Investments").performClick()
-            compose.onNodeWithText("Investments").assertIsSelected()
-            compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
-            // Scrolled just into view, the last row sits under the tab bar, so its click is invoked rather than tapped.
-            compose.onNodeWithText("Bond ETF").performSemanticsAction(SemanticsActions.OnClick)
-            compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
+            compose.onNodeWithText("Investments ", substring = true).performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Value now"), 30_000)
+            compose.onNodeWithText("World ETF").assertExists()
         }
     }
 }
 
-/** Tapping a breakdown widget opens Stats on Investments, also on a cold start. */
+/** Tapping a breakdown widget opens Investments on Breakdown, also on a cold start. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
 class BreakdownWidgetLinkTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun widgetOpensStatsOnInvestmentsWithItsDonutLarge() {
+    @Test fun widgetOpensInvestmentsOnBreakdownWithItsDonutLarge() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         seedInvestments(app)
         ActivityScenario.launch<MainActivity>(shadowOf(BreakdownWidget.opening(app, BreakdownChart.SECTORS)).savedIntent).use {
             compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
-            compose.onNodeWithText("Investments").assertIsSelected()
-            compose.onNodeWithText("Stats").assertIsSelected()
+            compose.onNodeWithText("Breakdown").assertIsSelected()
             compose.waitUntil(30_000) { compose.onAllNodesWithText("Sectors").fetchSemanticsNodes().size == 2 }
         }
     }
@@ -415,12 +417,8 @@ class InvestmentBreakdownOffTest {
 
             compose.onNodeWithText("Stats").performClick()
             compose.waitUntilAtLeastOneExists(hasText("3M"), 30_000)
-            compose.onNodeWithText("Spending").assertDoesNotExist()
-            compose.onNodeWithText("Investments").assertDoesNotExist()
             compose.onNodeWithContentDescription("Settings").assertExists()
 
-            compose.onNodeWithText("Accounts").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Investments"), 30_000)
             compose.onNodeWithText("Investments").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Bond ETF"), 30_000)
             compose.onNodeWithText("Holdings").assertDoesNotExist()
