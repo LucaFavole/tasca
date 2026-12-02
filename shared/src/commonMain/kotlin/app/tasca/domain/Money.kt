@@ -26,6 +26,24 @@ object Money {
 
     fun toDouble(cents: Long): Double = cents / 100.0
 
+    /**
+     * A written amount in cents: "12", "12,5", "12.50", "1.200", "1.234,56" or "1,234.56". The last . or , with one
+     * or two digits after it is the decimal point; any other one groups thousands. Null unless it is a positive amount
+     * under a billion.
+     */
+    fun parse(text: String): Long? {
+        val s = text.trimEnd('.', ',')
+        val point = s.indexOfLast { it == '.' || it == ',' }.takeIf { it >= 0 && s.length - it - 1 in 1..2 }
+        val whole = if (point == null) s else s.substring(0, point)
+        if (!GROUPED.matches(whole)) return null
+        val units = whole.filter { it != '.' && it != ',' }.trimStart('0').ifEmpty { "0" }
+        if (units.length > 9) return null
+        val fraction = point?.let { s.substring(it + 1).padEnd(2, '0') } ?: "00"
+        return (units.toLong() * 100 + fraction.toLong()).takeIf { it > 0 }
+    }
+
+    private val GROUPED = Regex("""\d+|\d{1,3}([.,]\d{3})+""")
+
     fun plain(cents: Long): String {
         val digits = cents.toString().removePrefix("-").padStart(3, '0')
         val fraction = digits.takeLast(2).trimEnd('0')

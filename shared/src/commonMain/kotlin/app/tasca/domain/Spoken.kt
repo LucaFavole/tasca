@@ -33,7 +33,7 @@ object SpokenParser {
 
         val cents = CENTS.find(t)
         val amount = cents?.let { it.groupValues[1].toLong() * 100 + it.groupValues[2].padEnd(2, '0').toLong() }
-            ?: NUMBER.find(t)?.value?.let(::amountOf)
+            ?: NUMBER.find(t)?.value?.let(Money::parse)
         val withoutAmount = (cents?.let { t.removeRange(it.range) } ?: NUMBER.replaceFirst(t, " "))
 
         val ofKind = categories.filter { it.kind == catKind }
@@ -46,16 +46,5 @@ object SpokenParser {
         }
         val note = withoutAmount.split(Regex("""\s+""")).filter { it.isNotBlank() && it !in FILLER }.joinToString(" ")
         return Spoken(amount, kind, category?.id, note, date)
-    }
-
-    /** "12", "12,50", "12.50" and "1.200" (thousands); null when it isn't a positive amount. */
-    private fun amountOf(raw: String): Long? {
-        val s = raw.trimEnd('.', ',')
-        val normal = when {
-            ',' in s -> s.replace(".", "").replace(',', '.')
-            Regex("""\d{1,3}(\.\d{3})+""").matches(s) -> s.replace(".", "")
-            else -> s
-        }
-        return normal.toDoubleOrNull()?.takeIf { it > 0 && it < 1e9 }?.let(Money::fromDouble)
     }
 }
