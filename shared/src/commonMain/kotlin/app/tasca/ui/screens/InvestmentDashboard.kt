@@ -71,8 +71,9 @@ fun InvestmentDashboard(vm: AppViewModel, onEdit: (Long) -> Unit) {
     val funds by vm.funds.collectAsStateWithLifecycle()
     val updating by vm.updatingFunds.collectAsStateWithLifecycle()
     val lastUpdate by vm.fundUpdate.collectAsStateWithLifecycle()
+    val large by vm.chartAskedLarge.collectAsStateWithLifecycle()
     val bySymbol = remember(quotes) { quotes.associateBy { it.symbol } }
-    InvestmentDashboard(holdings, bySymbol, funds, updating, lastUpdate, vm::refreshFunds, onEdit)
+    InvestmentDashboard(holdings, bySymbol, funds, updating, lastUpdate, large, { vm.chartAskedLarge.value = null }, vm::refreshFunds, onEdit)
 }
 
 /** Whether the dashboard's rows show each part's share or its amount; never both. */
@@ -88,7 +89,8 @@ internal fun shown(pct: Double, rows: Int) = rows == 1 || pct >= 0.05
 /**
  * What the investments are made of: the three donuts first, the rest under More details. Regions, sectors, company
  * sizes, countries, currencies and companies cover only the stock part; the asset mix and the costs cover everything.
- * Fund data comes only from the Update fund data button; [lastUpdate] is what the last one did.
+ * Fund data comes only from the Update fund data button; [lastUpdate] is what the last one did. [askedLarge] is the
+ * donut to open large at once, as a tapped widget asks.
  */
 @Composable
 fun InvestmentDashboard(
@@ -97,6 +99,8 @@ fun InvestmentDashboard(
     funds: List<Fund>,
     updating: Boolean,
     lastUpdate: String? = null,
+    askedLarge: BreakdownChart? = null,
+    onLargeShown: () -> Unit = {},
     onUpdate: () -> Unit,
     onEdit: (Long) -> Unit,
 ) {
@@ -109,7 +113,7 @@ fun InvestmentDashboard(
         } else {
             Header(b, c, updating, lastUpdate, onUpdate, values) { values = it }
             NeedsAttention(b, c, holdings, onEdit)
-            if (b.stockCents > 0) BreakdownChart.entries.forEach { ChartCard(it, b, values, holdings, quotes, funds, onEdit) }
+            if (b.stockCents > 0) BreakdownChart.entries.forEach { ChartCard(it, b, values, holdings, quotes, funds, onEdit, it == askedLarge, onLargeShown) }
             MoreDetails(b, c, values)
         }
     }

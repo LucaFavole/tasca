@@ -100,7 +100,7 @@ class BreakdownWidgetTest {
         widgets.awaitShown(sizes, listOf("Company size", "85,0%", "Large cap 85,0%", "Mid cap 15,0%"))
     }
 
-    @Test fun atItsDefaultSquareSizeAWidgetIsTheDonutOverItsThreeLargestPartsShortNames() {
+    @Test fun atItsDefaultSquareSizeAWidgetIsTheDonutAloneWithItsLargestPartNamed() {
         val context: Context = ApplicationProvider.getApplicationContext()
         seedPortfolio(context)
         val manager = AppWidgetManager.getInstance(context)
@@ -109,7 +109,8 @@ class BreakdownWidgetTest {
         widgets.awaitShown(regions, listOf("Regions", "70,0%", "North America 70,0%", "Europe 10,0%", "Japan 10,0%", "Other or no data 10,0%"))
         manager.updateAppWidgetOptions(regions, android.os.Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 170) })
         runBlocking { BreakdownWidget.refresh(context) }
-        widgets.awaitShown(regions, listOf("Regions", "70,0%", "N. America 70,0%", "Europe 10,0%", "Japan 10,0%"))
+        widgets.awaitShown(regions, listOf("Regions", "70,0%"))
+        assertEquals("N. America", widgets.getViewFor(regions).findViewById<TextView>(R.id.centre_label).text.toString())
     }
 }
 

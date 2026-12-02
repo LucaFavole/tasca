@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +92,8 @@ internal fun ChartCard(
     quotes: Map<String, Quote>,
     funds: List<Fund>,
     onEdit: (Long) -> Unit,
+    askedLarge: Boolean = false,
+    onLargeShown: () -> Unit = {},
 ) {
     val parts = chart.parts(b, sectors = 7)
     if (parts.isEmpty()) return
@@ -98,6 +101,12 @@ internal fun ChartCard(
     var all by rememberSaveable { mutableStateOf(false) }
     var open by remember { mutableStateOf<DonutPart?>(null) }
     var large by remember { mutableStateOf(false) }
+    LaunchedEffect(askedLarge) {
+        if (askedLarge) {
+            large = true
+            onLargeShown()
+        }
+    }
     val enlarge = Modifier.clip(CircleShape).clickable(onClickLabel = "Show larger") { large = true }
     SectionCard(title = chart.title) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {

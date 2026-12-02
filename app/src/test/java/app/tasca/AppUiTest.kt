@@ -1,5 +1,6 @@
 package app.tasca
 
+import app.tasca.ui.BreakdownChart
 import android.Manifest
 import android.app.Application
 import android.content.Intent
@@ -377,13 +378,14 @@ class StatsInvestmentsTest {
 class BreakdownWidgetLinkTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun widgetOpensStatsOnInvestments() {
+    @Test fun widgetOpensStatsOnInvestmentsWithItsDonutLarge() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         seedInvestments(app)
-        ActivityScenario.launch<MainActivity>(shadowOf(BreakdownWidget.opening(app)).savedIntent).use {
+        ActivityScenario.launch<MainActivity>(shadowOf(BreakdownWidget.opening(app, BreakdownChart.SECTORS)).savedIntent).use {
             compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
             compose.onNodeWithText("Investments").assertIsSelected()
             compose.onNodeWithText("Stats").assertIsSelected()
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("Sectors").fetchSemanticsNodes().size == 2 }
         }
     }
 }

@@ -139,6 +139,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** Set when a breakdown widget opens the app; Stats switches to Investments and clears it. */
     val statsAskedForInvestments = MutableStateFlow(false)
 
+    /** The donut a breakdown widget was showing when it was tapped; the dashboard opens it large and clears this. */
+    val chartAskedLarge = MutableStateFlow<BreakdownChart?>(null)
+
     val homeTotals = combine(selectedAccount, homePeriod, homeKind, ::Triple)
         .flatMapLatest { (acc, p, kind) -> dao.categoryTotals(kind, p.start, p.end, acc) }
         .state(emptyList())

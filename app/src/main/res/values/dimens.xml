@@ -3,8 +3,8 @@
     <dimen name="widget_donut">76dp</dimen>
     <dimen name="widget_donut_ring">10dp</dimen>
     <dimen name="widget_donut_hole">52dp</dimen>
-    <!-- The same donut alone, as the widgets are placed by default, above the names of its largest parts. -->
-    <dimen name="widget_donut_alone">64dp</dimen>
-    <dimen name="widget_donut_alone_ring">9dp</dimen>
-    <dimen name="widget_donut_alone_hole">44dp</dimen>
+    <!-- The same donut alone, as the widgets are placed by default: larger, with the largest part's percent and short name in its hole. -->
+    <dimen name="widget_donut_alone">116dp</dimen>
+    <dimen name="widget_donut_alone_ring">15dp</dimen>
+    <dimen name="widget_donut_alone_hole">78dp</dimen>
 </resources>
