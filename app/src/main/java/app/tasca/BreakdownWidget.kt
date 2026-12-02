@@ -16,13 +16,15 @@ import app.tasca.data.get
 import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
 import app.tasca.ui.PartColor
+import app.tasca.ui.WidgetDonut
 import app.tasca.ui.components.DonutArc
 import app.tasca.ui.components.donutArcs
 import app.tasca.ui.theme.WidgetColors
 
 /**
  * Home-screen widget with one donut of Stats › Investments, the same parts in the same colours, with percents but no
- * amounts. It draws what is stored and never fetches; tapping it opens Stats on Investments.
+ * amounts. It draws what is stored and never fetches; tapping it opens Stats on Investments. With
+ * [Features.investmentBreakdown] off it says it is not available, and a tap just opens the app.
  */
 abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = inBackground {
@@ -72,7 +74,9 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
          */
         private suspend fun update(context: Context, manager: AppWidgetManager, ids: IntArray, chart: BreakdownChart) {
             val dao = Ledger.get(context).dao
-            val shown = chart.widget(dao.holdings(), dao.quotes().associateBy { it.symbol }, dao.funds())
+            val shown = if (Features.investmentBreakdown) {
+                chart.widget(dao.holdings(), dao.quotes().associateBy { it.symbol }, dao.funds())
+            } else WidgetDonut(emptyList(), "Not available")
             val paint = WidgetPaint.of(context)
             val arcs = donutArcs(shown.parts.map { it.cents })
             for (id in ids) manager.updateAppWidget(id, RemoteViews(context.packageName, layout(manager, id)).apply {
