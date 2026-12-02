@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.Holding
 import app.tasca.data.Portfolio
 import app.tasca.domain.Money
@@ -95,7 +96,7 @@ fun StocksScreen(vm: AppViewModel, onBack: () -> Unit, onEdit: (Long?) -> Unit) 
         else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, "Refresh prices") }
     }) {
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {
-            item {
+            if (Features.investmentBreakdown) item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf(InvestmentsView.HOLDINGS to "Holdings", InvestmentsView.BREAKDOWN to "Breakdown").forEachIndexed { i, (v, label) ->
                         SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }

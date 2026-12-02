@@ -862,6 +862,71 @@ class InvestmentScreensTest {
         assertNull(edit.fund("VHYL.DE"))
     }
 
+    /** Runs [block] with [Features.investmentBreakdown] off, then turns it back on. */
+    private fun breakdownOff(block: () -> Unit) {
+        Features.investmentBreakdown = false
+        try {
+            block()
+        } finally {
+            Features.investmentBreakdown = true
+        }
+    }
+
+    @Test fun offTheEditScreenHasNoFundDetailsAndSaveKeepsTheFundAsItWas() = runDesktopComposeUiTest(840, 2400) {
+        val stored = found.copy(typed = TypedDetails(terPct = 0.15))
+        val edit = Edit(world, stored)
+        breakdownOff {
+            openEdit(edit, waitFor = "Buy more")
+            onNodeWithText("Fund details").assertDoesNotExist()
+            onNode(hasText("ISIN") and hasSetTextAction()).assertDoesNotExist()
+
+            onAllNodes(hasSetTextAction())[0].performTextReplacement("4")
+            onNodeWithText("Save").performClick()
+            waitUntil(timeoutMillis = 10_000) { edit.holding()?.quantity == 4.0 }
+            assertEquals(stored, edit.fund("WORLD.MI"))
+        }
+    }
+
+    @Test fun offAStockShowsNothingAboutItself() = runDesktopComposeUiTest(840, 2400) {
+        val acme = { account: Long -> Holding(1, account, "ACME.MI", "Acme", 10.0, 10_000) }
+        val edit = Edit(acme, Fund("ACME.MI", FundProfile(type = "EQUITY", sectors = mapOf(Sector.UTILITIES to 1.0), country = "Italy")))
+        breakdownOff {
+            openEdit(edit, waitFor = "Buy more")
+            // Long enough for the fund row to arrive, as it does within a few frames when the breakdown is on.
+            Thread.sleep(500)
+            waitForIdle()
+            onNodeWithText("About this stock").assertDoesNotExist()
+            onNodeWithText("Italy", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun offAddingThroughAnIsinSearchRemembersNoIsin() = runDesktopComposeUiTest(840, 2400) {
+        val edit = Edit(null, null, search)
+        breakdownOff {
+            addThroughIsinSearch(edit, "Vanguard FTSE All-World UCITS ETF USD Accumulation")
+            onNodeWithText("ISIN IE00BK5BQT80").assertDoesNotExist()
+            onNodeWithText("Save").performClick()
+            waitUntil(timeoutMillis = 10_000) { edit.holdings().isNotEmpty() }
+            Thread.sleep(500)
+            assertNull(edit.fund("VWCE.DE"))
+        }
+    }
+
+    @Test fun offUpdateFundDataAsksNoSourceAndOnItDoes() = runDesktopComposeUiTest(840, 800) {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val edit = Edit(world, null, http = { url, _ -> asked += url; error("offline") })
+        breakdownOff {
+            edit.vm.refreshFunds()
+            assertEquals(false, edit.vm.updatingFunds.value)
+            Thread.sleep(500)
+            assertEquals(emptyList(), asked.toList())
+        }
+
+        edit.vm.refreshFunds()
+        waitUntil(timeoutMillis = 10_000) { asked.isNotEmpty() && !edit.vm.updatingFunds.value }
+        assertTrue(asked.first().startsWith("https://fc.yahoo.com"))
+    }
+
     private companion object {
         const val NOW = 1_800_000_000_000L
     }
