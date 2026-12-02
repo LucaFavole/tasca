@@ -19,6 +19,7 @@ import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Sector
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -136,6 +137,26 @@ class BreakdownWidgetEmptyTest {
             BreakdownWidget.refresh(context)
         }
         widgets.awaitShown(ids[2], listOf("Company size", "85,0%", "Large cap 85,0%", "Mid cap 15,0%"))
+    }
+}
+
+/** With the investment breakdown off in the code, a placed widget says it is not available instead of its donut. */
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34])
+class BreakdownWidgetOffTest {
+    @After fun turnBackOn() {
+        Features.investmentBreakdown = true
+    }
+
+    @Test fun offEachWidgetSaysItIsNotAvailable() {
+        Features.investmentBreakdown = false
+        val context: Context = ApplicationProvider.getApplicationContext()
+        seedPortfolio(context)
+        val widgets = shadowOf(AppWidgetManager.getInstance(context))
+        val ids = kinds.map { widgets.createWidget(it, R.layout.widget_breakdown) }
+        ids.zip(listOf("Regions", "Sectors", "Company size")).forEach { (id, title) ->
+            widgets.awaitShown(id, listOf(title, "Not available"))
+        }
     }
 }
 
