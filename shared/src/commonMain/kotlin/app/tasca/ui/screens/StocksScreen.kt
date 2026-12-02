@@ -78,7 +78,7 @@ import kotlin.time.Instant
 @Composable
 private fun gainColor(cents: Long) = when {
     cents > 0 -> LocalMoneyColors.current.income
-    cents < 0 -> LocalMoneyColors.current.expense
+    cents < 0 -> LocalMoneyColors.current.over
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -166,7 +166,7 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                             Text(
                                 "cash ${Money.format(cashCents)} · ${Money.format(p.valueCents)}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (cashCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                                color = if (cashCents < 0) LocalMoneyColors.current.over else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }

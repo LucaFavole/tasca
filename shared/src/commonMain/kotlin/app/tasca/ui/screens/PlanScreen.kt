@@ -1,5 +1,6 @@
 package app.tasca.ui.screens
 
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -109,7 +110,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                             Modifier.fillMaxWidth().clickable { onEditRecurring(r.id) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (c != null) IconBubble(c.icon, Color(c.color), 36.dp)
+                            if (c != null) IconBubble(c.icon, categoryColor(c.color), 36.dp)
                             else Icon(Icons.Outlined.SwapHoriz, null, tint = LocalMoneyColors.current.transfer, modifier = Modifier.padding(6.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
@@ -142,7 +143,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                             Modifier.fillMaxWidth().clickable { budgetFor = c }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconBubble(c.icon, Color(c.color), 36.dp)
+                            IconBubble(c.icon, categoryColor(c.color), 36.dp)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(c.name)
@@ -150,7 +151,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                                 Text(
                                     if (left >= 0) "${Money.format(left)} left this month" else "${Money.format(-left)} over budget",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else LocalMoneyColors.current.expense,
+                                    color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else LocalMoneyColors.current.over,
                                 )
                             }
                             Text(Money.format(b.monthlyCents), fontWeight = FontWeight.SemiBold)

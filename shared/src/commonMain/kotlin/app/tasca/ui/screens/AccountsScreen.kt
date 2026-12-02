@@ -1,5 +1,6 @@
 package app.tasca.ui.screens
 
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
@@ -28,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import app.tasca.ui.Text
+import app.tasca.ui.components.GhostRow
+import app.tasca.ui.components.RoundAction
 import app.tasca.ui.tr
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -110,9 +113,9 @@ fun AccountsScreen(
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FilledTonalButton(onClick = onTransfer) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(6.dp)); Text("Transfer") }
-                        FilledTonalButton(onClick = { creating = true }) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Account") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        RoundAction(Icons.Outlined.SwapHoriz, "Transfer", onTransfer)
+                        RoundAction(Icons.Outlined.Add, "Account") { creating = true }
                     }
                 }
             }
@@ -124,7 +127,7 @@ fun AccountsScreen(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).clickable { editing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconBubble(a.icon, Color(a.color))
+                    IconBubble(a.icon, categoryColor(a.color))
                     Spacer(Modifier.width(12.dp))
                     Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val p = invested[a.id]
@@ -132,7 +135,7 @@ fun AccountsScreen(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             Money.format(cash), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                            color = if (cash < 0) LocalMoneyColors.current.over else MaterialTheme.colorScheme.onSurface,
                         )
                         if (p != null) Text(
                             "Investments ${Money.format(p.valueCents)}", style = MaterialTheme.typography.bodySmall,
@@ -141,6 +144,7 @@ fun AccountsScreen(
                     }
                 }
             }
+            if (visible.size == 1) item { GhostRow("Add card or savings", onClick = { creating = true }, trailing = Icons.Outlined.Add) }
             if (stuck.isNotEmpty()) item {
                 Text(
                     "Deleted, still counted in the Total",
@@ -153,7 +157,7 @@ fun AccountsScreen(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).clickable { closing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconBubble(a.icon, Color(a.color))
+                    IconBubble(a.icon, categoryColor(a.color))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(a.name, style = MaterialTheme.typography.bodyLarge)
@@ -161,7 +165,7 @@ fun AccountsScreen(
                     }
                     Text(
                         Money.format(a.balanceCents), fontWeight = FontWeight.SemiBold,
-                        color = if (a.balanceCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                        color = if (a.balanceCents < 0) LocalMoneyColors.current.over else MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }

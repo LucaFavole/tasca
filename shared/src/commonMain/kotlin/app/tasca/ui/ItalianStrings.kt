@@ -1,11 +1,8 @@
 package app.tasca.ui
 
-/** Words that name one thing: the form that differs from [ITALIAN]. */
 internal val ITALIAN_ONE: Map<String, String> = mapOf("Income" to "Entrata")
 
-/** The Italian for the app's words, keyed by the English text in the code. See [tr]. */
 internal val ITALIAN: Map<String, String> = mapOf(
-    // Navigation and common
     "Home" to "Home", "Accounts" to "Conti", "Stats" to "Statistiche", "Investments" to "Investimenti",
     "Add transaction" to "Aggiungi movimento", "Add" to "Aggiungi", "Add expense" to "Aggiungi una spesa",
     "Search" to "Cerca", "Plan" to "Pagamenti ricorrenti", "Settings" to "Impostazioni", "Clear" to "Cancella",
@@ -18,20 +15,18 @@ internal val ITALIAN: Map<String, String> = mapOf(
     "Today" to "Oggi", "Tomorrow" to "Domani", "Yesterday" to "Ieri", "This month" to "Questo mese",
     "Week" to "Settimana", "Month" to "Mese", "Year" to "Anno", "All" to "Tutto", "Custom" to "Periodo", "1Y" to "1A", "No data yet" to "Ancora niente da mostrare",
     "Transactions" to "Movimenti", "Transaction" to "Movimento", "Expense" to "Spesa", "Expenses" to "Spese", "Latest expenses" to "Ultime spese", "Latest income" to "Ultime entrate", "See all" to "Vedi tutte", "Nothing to show yet" to "Ancora niente da mostrare", "Record a few expenses and your months, averages and trends show up here by themselves." to "Registra qualche spesa e qui compaiono da soli mesi, medie e andamento.", "Your accounts" to "I tuoi conti", "Cash and investments" to "Liquidi e investimenti",
-    "Income" to "Entrate", "Transfer" to "Giroconto", "Spent" to "Spese", "Earned" to "Entrate",
+    "Income" to "Entrate", "Transfer" to "Giroconto", "Spent" to "Speso", "Earned" to "Entrato", "Balance" to "Saldo", "Spent in this period" to "Speso nel periodo",
     "Regular payment" to "Pagamento ricorrente", "Regular payments" to "Pagamenti ricorrenti", "Recurring" to "Ricorrente",
     "Remove filter" to "Togli il filtro", "Pick…" to "Scegli…", "Something went wrong" to "Qualcosa è andato storto",
     "Try again later." to "Riprova più tardi.", "More details" to "Più dettagli", "Show details" to "Mostra i dettagli",
     "Hide details" to "Nascondi i dettagli", "Show fewer" to "Mostra meno", "Show larger" to "Ingrandisci",
-    // Home
     "Nothing in this period" to "Niente in questo periodo", "No transactions match" to "Nessun movimento corrisponde",
     "Search notes, categories, accounts" to "Cerca note, categorie, conti",
     "No expenses in this period" to "Nessuna spesa in questo periodo",
     "No income in this period" to "Nessuna entrata in questo periodo",
-    "Tap New expense below: an amount and a category are enough." to "Tocca Nuova spesa qui sotto: bastano un importo e una categoria.",
-    "To add one, tap New expense below and choose Income." to "Per aggiungerne una, tocca Nuova spesa qui sotto e scegli Entrate.",
+    "Tap New expense to record the first one" to "Tocca Nuova spesa per registrare la prima", "Income shows up here once you add some" to "Le entrate compaiono qui appena ne aggiungi",
+    "Averages start once a month has finished." to "Le medie arrivano quando finisce il primo mese.", "You spend less than you earn" to "Spendi meno di quanto entra", "You spend more than you earn" to "Spendi più di quanto entra", "Add card or savings" to "Aggiungi carta o risparmi", "Add details" to "Aggiungi dettagli",
     "Show amounts" to "Mostra gli importi", "Show percents" to "Mostra le percentuali",
-    // New transaction
     "New transaction" to "Nuovo movimento", "Edit transaction" to "Modifica movimento", "New expense" to "Nuova spesa",
     "Scan a receipt" to "Scansiona uno scontrino", "What was it for?" to "Per cosa era?", "Pick a category" to "Scegli una categoria",
     "Enter an amount" to "Inserisci un importo", "Pick an account" to "Scegli un conto", "From account" to "Dal conto",
@@ -43,7 +38,6 @@ internal val ITALIAN: Map<String, String> = mapOf(
     "Created by a regular payment. Editing changes only this occurrence." to "Creato da un pagamento ricorrente. La modifica vale solo per questa volta.",
     "Repeat" to "Ripeti", "Repeats" to "Si ripete", "Every" to "Ogni", "Starts" to "Inizia", "Ends" to "Finisce",
     "Ended" to "Terminato", "Next: " to "Prossimo: ",
-    // Accounts
     "Transfer " to "Giroconto ", "New account" to "Nuovo conto", "Delete account" to "Elimina conto", "Deleted" to "Eliminato",
     "Deleted, still counted in the Total" to "Eliminati, contano ancora nel totale", "Tap to settle it" to "Tocca per regolarlo",
     "Starting balance" to "Saldo iniziale", "Current balance" to "Saldo attuale", "Cash" to "Contanti",
@@ -55,7 +49,6 @@ internal val ITALIAN: Map<String, String> = mapOf(
     "It disappears from the app. Its transactions stay in your history." to "Sparisce dall'app. I suoi movimenti restano nella cronologia.",
     "It holds investments, so everything in it moves to another account." to "Contiene investimenti: tutto quello che c'è dentro passa a un altro conto.",
     "Settle" to "Regola", "Icon" to "Icona", "Colour" to "Colore", "Change icon and colour" to "Cambia icona e colore",
-    // Stats
     "Income and expenses" to "Entrate e spese", "spent so far" to "spesi finora", "Saving rate" to "Quota risparmiata",
     "Months to analyse" to "Mesi da analizzare", "Averages use only the finished months in this range." to "Le medie usano solo i mesi finiti in questo intervallo.",
     "Pick a range with at least one finished month to see averages." to "Scegli un intervallo con almeno un mese finito per vedere le medie.",
@@ -65,7 +58,6 @@ internal val ITALIAN: Map<String, String> = mapOf(
     "What your spending weighs" to "Quanto pesano le tue spese", "Needs attention" to "Da controllare",
     "Set a monthly limit on a category to see here how much of it you've spent." to "Metti un limite mensile a una categoria per vedere qui quanto ne hai speso.",
     "Budget for which category?" to "Budget per quale categoria?",
-    // Investments
     "No investments yet" to "Ancora nessun investimento", "No stocks" to "Nessuna azione",
     "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total." to "Aggiungi quello che possiedi in ogni conto: cerca per ISIN, ticker o nome, poi inserisci quante quote hai e quanto hai pagato in tutto.",
     "Add stock or ETF" to "Aggiungi azione o ETF", "Add your first investment" to "Aggiungi il tuo primo investimento",
@@ -96,8 +88,7 @@ internal val ITALIAN: Map<String, String> = mapOf(
     "Tap Update fund data to fetch regions, sectors and company sizes." to "Tocca Aggiorna i dati dei fondi per ottenere aree, settori e dimensioni delle aziende.",
     "None of your investments hold stocks, so there are no regions, sectors or sizes to show." to "Nessuno dei tuoi investimenti contiene azioni, quindi non ci sono aree, settori o dimensioni da mostrare.",
     "The same fund trades on several exchanges, euro ones first. After picking, compare today's price with yours." to "Lo stesso fondo è quotato su più borse, prima quelle in euro. Dopo la scelta, confronta il prezzo di oggi con il tuo.",
-    // Settings
-    "Appearance" to "Aspetto", "Violet" to "Viola", "Professional" to "Professionale", "Forest" to "Foresta",
+    "Appearance" to "Aspetto", "Professional" to "Professionale", "Forest" to "Foresta",
     "Graphite" to "Grafite", "Wallpaper" to "Sfondo", "Midnight" to "Mezzanotte", "Currency" to "Valuta",
     "Daily reminder" to "Promemoria giornaliero", "At 23:00, asks if you recorded the day's expenses" to "Alle 23:00 chiede se hai registrato le spese del giorno",
     "Export to Excel" to "Esporta in Excel", "Import from Excel" to "Importa da Excel", "Excel" to "Excel",
@@ -123,7 +114,6 @@ internal val ITALIAN: Map<String, String> = mapOf(
     "ISO code, e.g. EUR, USD, CHF" to "Codice ISO, es. EUR, USD, CHF", "Yahoo" to "Yahoo",
 )
 
-/** Sentences with a number or a name in them: what to match, and the Italian built from what it caught. */
 internal val ITALIAN_PATTERNS: List<Pair<Regex, (List<String>) -> String>> = listOf(
     Regex("Last (\\d+) months, on average") to { g -> "Ultimi ${g[1]} mesi, in media" },
     Regex("(.+), on average") to { g -> "${g[1]}, in media" },

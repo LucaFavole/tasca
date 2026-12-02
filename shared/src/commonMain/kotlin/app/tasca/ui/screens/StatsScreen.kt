@@ -1,5 +1,6 @@
 package app.tasca.ui.screens
 
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.Canvas
@@ -58,6 +59,7 @@ import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.SectionCard
+import app.tasca.ui.components.PaceBar
 import app.tasca.ui.components.EmptyState
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.foundation.layout.Box
@@ -133,7 +135,7 @@ private fun ThisMonth(ins: Insights) {
         Text("spent so far", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (p.usualMonthCents > 0) {
             val diff = p.spentCents - p.usualByTodayCents
-            val color = if (diff > 0) LocalMoneyColors.current.expense else LocalMoneyColors.current.income
+            val color = if (diff > 0) LocalMoneyColors.current.over else LocalMoneyColors.current.income
             Spacer(Modifier.height(10.dp))
             PaceBar(p.spentCents, p.usualByTodayCents, p.usualMonthCents, color)
             Spacer(Modifier.height(6.dp))
@@ -146,20 +148,6 @@ private fun ThisMonth(ins: Insights) {
     }
 }
 
-/** Spent so far against a whole usual month; the tick marks where a usual month would be by today. */
-@Composable
-private fun PaceBar(spent: Long, usualToday: Long, usualMonth: Long, color: Color) {
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val marker = MaterialTheme.colorScheme.onSurface
-    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-        val max = maxOf(usualMonth, spent).toFloat()
-        val r = CornerRadius(size.height / 2)
-        drawRoundRect(track, cornerRadius = r)
-        drawRoundRect(color, size = Size(size.width * spent / max, size.height), cornerRadius = r)
-        val x = size.width * usualToday / max
-        drawRect(marker, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
-    }
-}
 
 @Composable
 private fun Overview(ins: Insights, range: StatsRange) {
@@ -167,7 +155,7 @@ private fun Overview(ins: Insights, range: StatsRange) {
     SectionCard(title = title) {
         if (ins.months == 0) {
             Text(
-                "Pick a range with at least one finished month to see averages.",
+                "Averages start once a month has finished.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@SectionCard
@@ -215,7 +203,7 @@ private fun Tips(tips: List<String>) {
 @Composable
 private fun Chart(range: StatsRange, totals: List<MonthTotal>) {
     val income = LocalMoneyColors.current.income
-    val expense = LocalMoneyColors.current.expense
+    val expense = MaterialTheme.colorScheme.onSurfaceVariant
     val shown = range.months
     val byMonth = shown.map { ym ->
         val k = ym.toString()
@@ -225,8 +213,10 @@ private fun Chart(range: StatsRange, totals: List<MonthTotal>) {
             totals.filter { it.month == k && it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents },
         )
     }
+    val earned = byMonth.sumOf { it.second }
+    val spent = byMonth.sumOf { it.third }
     SectionCard(
-        title = "Income and expenses",
+        title = if (earned == 0L && spent == 0L) "Income and expenses" else if (spent <= earned) "You spend less than you earn" else "You spend more than you earn",
         action = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf("Income" to income, "Expenses" to expense).forEach { (label, color) ->
@@ -277,7 +267,7 @@ private fun Weights(ins: Insights) {
         val top = ins.weights.first().monthlyCents.toFloat()
         ins.weights.take(8).forEach { w ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBubble(w.icon, Color(w.color), 32.dp)
+                IconBubble(w.icon, categoryColor(w.color), 32.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +275,7 @@ private fun Weights(ins: Insights) {
                         Text(Money.format(w.monthlyCents, true), fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(4.dp))
-                    ShareBar(w.monthlyCents / top, Color(w.color))
+                    ShareBar(w.monthlyCents / top, categoryColor(w.color))
                     val share = w.shareOfIncome
                     val daysOfIncome = w.daysOfIncome
                     if (share != null && daysOfIncome != null) Text(

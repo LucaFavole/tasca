@@ -1,5 +1,6 @@
 package app.tasca.ui.screens
 
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -74,7 +75,11 @@ import app.tasca.ui.components.SectionCard
 import app.tasca.data.TxnRow
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
-import app.tasca.ui.components.EmptyState
+import app.tasca.ui.components.GhostRow
+import app.tasca.ui.components.HeroAmount
+import app.tasca.ui.components.PaceBar
+import app.tasca.ui.components.ShareStrip
+import androidx.compose.material.icons.outlined.ArrowDownward
 import app.tasca.ui.components.Segmented
 import app.tasca.ui.tr
 import app.tasca.ui.theme.LocalMoneyColors
@@ -113,6 +118,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
     val categories by vm.categories.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val narrowed by vm.homeNarrowed.collectAsStateWithLifecycle()
+    val insights by vm.insights.collectAsStateWithLifecycle()
     // Deprecated for NavigationEventHandler, but on Android this one is androidx.activity's BackHandler, and the app's
     // activity 1.9 does not dispatch navigation events.
     @OptIn(ExperimentalComposeUiApi::class)
@@ -126,7 +132,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
 
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
-            Box(Modifier.weight(1f)) { AccountPicker(balances, selected) { vm.selectedAccount.value = it } }
+            Box(Modifier.weight(1f)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } }
             IconButton(onClick = {
                 searching = !searching
                 if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.homeQuery.value = ""
@@ -153,6 +159,25 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 )
             }
             item {
+                val spent = summary.filter { it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents }
+                val pace = insights?.pace?.takeIf { it.usualMonthCents > 0 && period.kind == PeriodKind.MONTH && today() in period.start..period.end }
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)) {
+                    Text("Spent in this period", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HeroAmount(spent)
+                    if (pace != null) {
+                        val diff = pace.spentCents - pace.usualByTodayCents
+                        Spacer(Modifier.height(10.dp))
+                        PaceBar(pace.spentCents, pace.usualByTodayCents, pace.usualMonthCents, if (diff > 0) LocalMoneyColors.current.over else LocalMoneyColors.current.income)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            (if (diff > 0) "${Money.format(diff, true)} more" else "${Money.format(-diff, true)} less") +
+                                " than usual by today · a usual month is ${Money.format(pace.usualMonthCents, true)}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { PeriodBar(period) { vm.homePeriod.value = it } }
                     val views = listOf(HomeView.CATEGORIES to Icons.Outlined.DonutLarge, HomeView.TRANSACTIONS to Icons.AutoMirrored.Outlined.ViewList)
@@ -172,27 +197,28 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
             item {
                 val spent = summary.filter { it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents }
                 val earned = summary.filter { it.kind == TxnKind.INCOME }.sumOf { it.totalCents }
-                val kinds = listOf(TxnKind.EXPENSE to spent, TxnKind.INCOME to earned)
+                SectionCard {
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf(Triple("Spent", spent, MaterialTheme.colorScheme.onSurface), Triple("Earned", earned, LocalMoneyColors.current.income), Triple("Balance", earned - spent, MaterialTheme.colorScheme.onSurface)).forEach { (label, cents, color) ->
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(Money.format(cents, true), style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                val kinds = listOf(TxnKind.EXPENSE, TxnKind.INCOME)
                 Segmented(
-                    kinds.indexOfFirst { (k, _) -> if (view == HomeView.CATEGORIES) kind == k else listKind == k },
+                    listOf("Expenses", "Income"),
+                    kinds.indexOfFirst { k -> if (view == HomeView.CATEGORIES) kind == k else listKind == k },
                     { i ->
-                        val k = kinds[i].first
+                        val k = kinds[i]
                         if (view == HomeView.CATEGORIES) vm.homeKind.value = k
                         else vm.homeListKind.value = if (listKind == k) null else k
                     },
-                    Modifier.fillMaxWidth(), 60.dp,
-                    kinds.map { (k, cents) ->
-                        { on: Boolean ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    if (k == TxnKind.EXPENSE) "Expenses" else "Income", style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(Money.format(cents), style = MaterialTheme.typography.titleMedium, color = kindColor(k))
-                            }
-                        }
-                    },
+                    Modifier.fillMaxWidth(),
                 )
             }
             if (view == HomeView.CATEGORIES) {
@@ -201,12 +227,10 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 else {
                     item {
                         SectionCard {
-                            Donut(totals.map { Slice(it.totalCents, Color(it.color)) }, Modifier.fillMaxWidth().height(170.dp)) {
-                                Text(Money.format(sum, compact = true), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.height(8.dp))
+                            ShareStrip(totals.map { Slice(it.totalCents, categoryColor(it.color)) })
+                            Spacer(Modifier.height(12.dp))
                             totals.forEach { t ->
-                                LegendRow(t.icon, Color(t.color), t.name, if (sum > 0) (t.totalCents * 100.0 / sum).roundToLong().toInt() else 0, t.totalCents) {
+                                LegendRow(t.icon, categoryColor(t.color), t.name, if (sum > 0) (t.totalCents * 100.0 / sum).roundToLong().toInt() else 0, t.totalCents) {
                                     vm.homeCategory.value = t.categoryId
                                     vm.homeListKind.value = null
                                     vm.homeView.value = HomeView.TRANSACTIONS
@@ -277,14 +301,13 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
     }
 }
 
-/** One of the latest transactions: its category, then the date (and the note, if any) under it, and the amount at the end. */
 @Composable
 private fun LatestRow(row: TxnRow, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconBubble(row.categoryIcon, Color(row.categoryColor ?: 0xFF888888.toInt()), 36.dp)
+        IconBubble(row.categoryIcon, categoryColor(row.categoryColor ?: 0xFF888888.toInt()), 36.dp)
         Column(Modifier.weight(1f)) {
             Text(row.categoryName.orEmpty(), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -300,14 +323,12 @@ private fun LatestRow(row: TxnRow, onClick: () -> Unit) {
     }
 }
 
-/** What a period shows when it holds no [kind] yet: where to tap to record the first one (the New expense button below). */
 @Composable
 private fun NothingYet(kind: TxnKind) {
     val expense = kind != TxnKind.INCOME
-    EmptyState(
-        if (expense) Icons.Outlined.ReceiptLong else Icons.Outlined.Savings,
-        if (expense) "No expenses in this period" else "No income in this period",
-        if (expense) "Tap New expense below: an amount and a category are enough." else "To add one, tap New expense below and choose Income.",
+    GhostRow(
+        if (expense) "Tap New expense to record the first one" else "Income shows up here once you add some",
+        trailing = if (expense) Icons.Outlined.ArrowDownward else null,
     )
 }
 

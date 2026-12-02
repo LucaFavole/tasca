@@ -124,7 +124,6 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         // On a holding's edit screen the snackbar sits above Save instead of covering it.
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (route?.startsWith("holding") == true) 72.dp else 0.dp)) },
         bottomBar = {
-            // An iPhone-style tab bar: a hairline on top, the chosen tab filled and in the accent colour, no pill behind it.
             if (tab != null) Column {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 0.dp) {

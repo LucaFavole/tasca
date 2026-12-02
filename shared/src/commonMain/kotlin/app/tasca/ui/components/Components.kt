@@ -1,5 +1,7 @@
 package app.tasca.ui.components
 
+import app.tasca.ui.theme.TascaColors
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.draw.drawWithContent
@@ -19,6 +21,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +41,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -62,7 +67,7 @@ fun IconBubble(icon: String?, color: Color, size: Dp = 40.dp, selected: Boolean 
             .background(if (selected) color else color.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(AppIcons[icon], null, tint = if (selected) Color.White else color, modifier = Modifier.size(size * 0.55f))
+        Icon(AppIcons[icon], null, tint = if (selected) (if (color.luminance() > 0.5f) TascaColors.ink else Color.White) else color, modifier = Modifier.size(size * 0.55f))
     }
 }
 
@@ -101,7 +106,7 @@ fun kindColor(kind: TxnKind): Color = when (kind) {
 @Composable
 fun TxnItem(row: TxnRow, perspectiveAccountId: Long? = null, onClick: () -> Unit) {
     val transfer = row.kind == TxnKind.TRANSFER
-    val color = if (transfer) LocalMoneyColors.current.transfer else Color(row.categoryColor ?: 0xFF888888.toInt())
+    val color = if (transfer) LocalMoneyColors.current.transfer else categoryColor(row.categoryColor ?: 0xFF888888.toInt())
     val sign = when {
         row.kind == TxnKind.INCOME -> "+"
         row.kind == TxnKind.EXPENSE -> "−"
@@ -210,8 +215,8 @@ fun chartColors(): List<Color> = chartColors(MaterialTheme.colorScheme.surface)
 /** [chartColors] for a theme whose surface is [surface]. */
 internal fun chartColors(surface: Color): List<Color> = if (surface.luminance() < 0.5f) DarkChart else LightChart
 
-private val LightChart = listOf(0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17, 0xFF6A4CE2, 0xFFEC4647).map { Color(it) }
-private val DarkChart = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23, 0xFF9887EF, 0xFFEB6263).map { Color(it) }
+private val LightChart = TascaColors.categories.take(8).map { it.first }
+private val DarkChart = TascaColors.categories.take(8).map { it.second }
 internal val chartColorCount = LightChart.size
 
 /** The grey of Other and No data in charts, halfway between [outline] and [onSurfaceVariant]: readable on light and dark cards alike. */
@@ -240,11 +245,6 @@ fun LegendRow(icon: String?, color: Color, name: String, pct: Int?, amount: Long
     }
 }
 
-/**
- * An iPhone-style segmented control: one grey track, the chosen segment a raised light pill with bolder text, so the
- * choice reads from shape and weight and not from colour alone. Each segment is at least [height] tall (44dp or more
- * for a tap target).
- */
 @Composable
 fun Segmented(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, items: List<@Composable (Boolean) -> Unit>) {
     Row(
@@ -266,7 +266,6 @@ fun Segmented(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modif
     }
 }
 
-/** A [Segmented] of plain words. */
 @Composable
 fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 40.dp) =
     Segmented(selected, onSelect, modifier, height, labels.map { label ->
@@ -279,10 +278,6 @@ fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
         }
     })
 
-/**
- * What a screen shows when there is nothing yet: a round icon, a title, one sentence that says what to do, and, when
- * there is a first step to take, one button for it.
- */
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
     Column(
@@ -308,7 +303,6 @@ fun EmptyState(icon: ImageVector, title: String, body: String, actionLabel: Stri
     }
 }
 
-/** A thin bar at the right edge that shows how far [state] has scrolled, so a cut-off list is seen to continue. */
 fun Modifier.scrollIndicator(state: ScrollState, color: Color): Modifier = drawWithContent {
     drawContent()
     if (state.maxValue > 0 && state.maxValue != Int.MAX_VALUE) {
@@ -316,5 +310,69 @@ fun Modifier.scrollIndicator(state: ScrollState, color: Color): Modifier = drawW
         val thumb = (view * view / (view + state.maxValue)).coerceAtLeast(24.dp.toPx())
         val y = (view - thumb) * state.value / state.maxValue
         drawRoundRect(color, Offset(size.width - 4.dp.toPx(), y), Size(3.dp.toPx(), thumb), CornerRadius(1.5.dp.toPx()))
+    }
+}
+
+@Composable
+fun HeroAmount(cents: Long, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+    val text = Money.format(cents)
+    val comma = text.lastIndexOf(',')
+    val style = MaterialTheme.typography.displayMedium
+    val shown = if (comma < 0) androidx.compose.ui.text.AnnotatedString(text) else androidx.compose.ui.text.buildAnnotatedString {
+        append(text.substring(0, comma))
+        withStyle(androidx.compose.ui.text.SpanStyle(fontSize = style.fontSize * 0.55, color = color.copy(alpha = 0.7f))) { append(text.substring(comma)) }
+    }
+    androidx.compose.material3.Text(shown, modifier, color = color, style = style, maxLines = 1)
+}
+
+@Composable
+fun GhostRow(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, trailing: ImageVector? = null) {
+    val line = MaterialTheme.colorScheme.outline
+    Row(
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .drawBehind {
+                drawRoundRect(
+                    line, cornerRadius = CornerRadius(20.dp.toPx()),
+                    style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f))),
+                )
+            }.padding(horizontal = 16.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (trailing != null) Icon(trailing, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+@Composable
+fun PaceBar(spent: Long, usualToday: Long, usualMonth: Long, color: Color) {
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val marker = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+        val max = maxOf(usualMonth, spent).toFloat()
+        val r = CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = r)
+        drawRoundRect(color, size = Size(size.width * spent / max, size.height), cornerRadius = r)
+        val x = size.width * usualToday / max
+        drawRect(marker, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
+    }
+}
+
+@Composable
+fun ShareStrip(slices: List<Slice>, modifier: Modifier = Modifier) {
+    val total = slices.sumOf { it.value }.coerceAtLeast(1)
+    Row(modifier.fillMaxWidth().height(14.dp).clip(CircleShape), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        slices.filter { it.value > 0 }.forEach { Box(Modifier.weight(it.value.toFloat() / total).fillMaxHeight().background(it.color)) }
     }
 }

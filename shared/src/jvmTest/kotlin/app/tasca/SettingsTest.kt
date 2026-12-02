@@ -44,10 +44,15 @@ class SettingsTest {
         assertEquals(2L, now.defaultAccounts.of(TxnKind.TRANSFER))
     }
 
-    @Test fun colorThemeStartsAsVioletAndKeepsTheChoice() = runTest {
+    @Test fun colorThemeStartsAsTascaAndKeepsTheChoice() = runTest {
         val settings = fresh()
-        assertEquals(ColorTheme.VIOLET, settings.current().colors)
+        assertEquals(ColorTheme.TASCA, settings.current().colors)
         settings.update { it.copy(colors = ColorTheme.MIDNIGHT) }
         assertEquals(ColorTheme.MIDNIGHT, settings.current().colors)
+    }
+
+    @Test fun oldVioletChoiceIsTheTascaTheme() {
+        assertEquals(ColorTheme.TASCA, ColorTheme.parse("VIOLET"))
+        assertEquals(ColorTheme.FOREST, ColorTheme.parse("FOREST"))
     }
 }

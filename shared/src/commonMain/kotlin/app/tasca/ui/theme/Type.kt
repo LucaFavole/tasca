@@ -5,16 +5,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/**
- * iPhone-like type: sizes from Apple's text styles (17 body, 15 secondary, 13 footnote, 11 tab labels), tracking that
- * tightens as the size grows and never opens up on small text, and tabular digits so amounts line up in a list.
- */
+// iOS text sizes; tnum keeps digits aligned in lists
 private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double) =
     TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = tracking.sp, fontFeatureSettings = "tnum")
 
 internal val TascaTypography = Typography(
     displayLarge = style(48, 52, FontWeight.Bold, -1.0),
-    displayMedium = style(40, 46, FontWeight.Bold, -0.9),
+    displayMedium = style(48, 54, FontWeight.Bold, -1.0),
     displaySmall = style(36, 42, FontWeight.Bold, -0.8),
     headlineLarge = style(34, 40, FontWeight.Bold, -0.7),
     headlineMedium = style(28, 34, FontWeight.Bold, -0.5),

@@ -1,4 +1,4 @@
 package app.tasca.ui
 
-// tasca.language lets the screen tests ask for English, which they look for, on a computer set to Italian.
+// tasca.language: the tests set it to English
 internal actual fun deviceLanguage(): String = System.getProperty("tasca.language") ?: java.util.Locale.getDefault().language

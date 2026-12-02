@@ -15,18 +15,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 
-/** The phone's first language as a two-letter code, such as "it" or "en". */
 internal expect fun deviceLanguage(): String
 
 private val italian = deviceLanguage() == "it"
 
-/**
- * The text for the phone's language. The app's words are written in English in the code; on an Italian phone each one
- * that has an entry in [ITALIAN] is shown in Italian, and any other stays as written. Never use it on data the user typed.
- */
+// Italian when the phone is in Italian and there is an entry; any other text stays as written
 fun tr(text: String): String = if (italian) ITALIAN[text] ?: translatePattern(text) else text
 
-/** [tr] for a word that names one thing, where Italian differs from the plural ("Income" is "Entrate" in a total, "Entrata" as a type). */
+// the singular where it differs: "Income" is "Entrate" in a total, "Entrata" as a type
 fun trOne(text: String): String = if (italian) ITALIAN_ONE[text] ?: tr(text) else text
 
 private fun translatePattern(text: String): String {
@@ -34,7 +30,6 @@ private fun translatePattern(text: String): String {
     return text
 }
 
-/** Material's Text, with [tr] applied: every screen imports this one, so all its words are translated in one place. */
 @Composable
 fun Text(
     text: String,
