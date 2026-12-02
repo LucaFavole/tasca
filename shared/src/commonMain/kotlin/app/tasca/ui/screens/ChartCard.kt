@@ -16,14 +16,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -75,7 +80,7 @@ private fun partColors(): (PartColor) -> Color {
 /**
  * The donut of [chart] with its legend beside it, or under it when the card is too narrow for the font size. Sectors
  * keep seven in colour; the rest is one grey arc, listed one by one after Show all. Tapping a legend line opens what
- * that part is made of.
+ * that part is made of; tapping the donut shows it large with every part named.
  */
 @Composable
 internal fun ChartCard(
@@ -92,17 +97,19 @@ internal fun ChartCard(
     val colorOf = partColors()
     var all by rememberSaveable { mutableStateOf(false) }
     var open by remember { mutableStateOf<DonutPart?>(null) }
+    var large by remember { mutableStateOf(false) }
+    val enlarge = Modifier.clip(CircleShape).clickable(onClickLabel = "Show larger") { large = true }
     SectionCard(title = chart.title) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth / LocalDensity.current.fontScale < 260.dp) {
                 Column {
-                    ChartDonut(parts, colorOf, Modifier.align(Alignment.CenterHorizontally).size(160.dp))
+                    ChartDonut(parts, colorOf, Modifier.align(Alignment.CenterHorizontally).size(160.dp).then(enlarge))
                     Spacer(Modifier.height(12.dp))
                     Legend(parts, colorOf, values, all, { all = !all }, { open = it }, Modifier.fillMaxWidth())
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChartDonut(parts, colorOf, Modifier.weight(0.34f).aspectRatio(1f))
+                    ChartDonut(parts, colorOf, Modifier.weight(0.34f).aspectRatio(1f).then(enlarge))
                     Spacer(Modifier.width(12.dp))
                     Legend(parts, colorOf, values, all, { all = !all }, { open = it }, Modifier.weight(0.66f))
                 }
@@ -112,6 +119,45 @@ internal fun ChartCard(
     open?.let { part ->
         val detail = remember(part, holdings, quotes, funds) { chart.detail(part.label, holdings, quotes, funds) }
         SliceSheet(part, detail, values, holdings, onEdit) { open = null }
+    }
+    if (large) LargeChart(chart.title, parts, colorOf, values) { large = false }
+}
+
+/** The donut of a card at nearly the screen's width, over every part by its full name, a merged rest one by one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LargeChart(title: String, parts: List<DonutPart>, colorOf: (PartColor) -> Color, values: Values, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(16.dp))
+            Donut(
+                parts.map { Arc(it.cents, colorOf(it.color)) },
+                Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.8f).aspectRatio(1f), thickness = 30.dp,
+            ) {
+                val top = parts.first()
+                Column(Modifier.padding(horizontal = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(top.percent, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        top.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            val total = parts.sumOf { it.cents }
+            val named = parts.flatMap { it.members.ifEmpty { listOf(it) } }
+            for (p in named) if (shown(p.cents * 100.0 / total, named.size)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(colorOf(p.color)))
+                    Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(values.of(p), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
     }
 }
 
@@ -170,11 +216,11 @@ private fun Legend(
     }
 }
 
-/** A legend line on one line, the names being short enough for it, so the ellipsis is a last resort; all of it is the touch target. */
+/** A legend line on one line, the names being short enough for it, so the ellipsis is a last resort; all of it is the touch target. Kept low, since the owner wants the lines close together. */
 @Composable
 private fun LegendLine(color: Color, name: String, value: String, onClickLabel: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+        Modifier.fillMaxWidth().heightIn(min = 26.dp).clip(MaterialTheme.shapes.small)
             .clickable(onClickLabel = onClickLabel, onClick = onClick).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
