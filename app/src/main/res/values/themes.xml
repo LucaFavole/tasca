@@ -3,4 +3,12 @@
     <style name="Theme.Tasca" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F7F6FC</item>
     </style>
+
+    <!-- The typing widget's window: see-through, so it floats over the home screen. -->
+    <style name="Theme.Tasca.Typing">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+    </style>
 </resources>
