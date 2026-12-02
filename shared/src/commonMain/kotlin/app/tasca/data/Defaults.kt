@@ -11,22 +11,41 @@ object Palette {
 
 /** Default categories, and the keyword table that styles categories created by an import. */
 object Defaults {
-    private data class Style(val keywords: List<String>, val icon: String, val color: Int)
+    /** [hints] are everyday words for things of this style; they only guess a category, they never style one. */
+    private data class Style(val keywords: List<String>, val icon: String, val color: Int, val hints: List<String> = emptyList()) {
+        /** Whether [word] starts with a keyword or hint; one of three letters, like "bar" or "car", must be the whole word. */
+        fun names(word: String) = (keywords + hints).any { k -> if (k.length < 4) word == k else word.startsWith(k) }
+    }
 
     private val styles = listOf(
-        Style(listOf("casa", "home", "affitto", "rent", "housing", "deposit"), "home", 7),
-        Style(listOf("svago", "fun", "leisure", "divertimento"), "celebration", 5),
-        Style(listOf("aliment", "grocer", "spesa", "food", "esselunga", "conad", "coop", "lidl", "carrefour", "eurospin", "penny", "aldi", "despar", "famila", "iper", "supermerc", "pam"), "cart", 2),
-        Style(listOf("caff", "coffee", "bar"), "coffee", 3),
-        Style(listOf("ristor", "restaurant", "mensa", "pranzo", "cena", "pizzer", "trattor", "osteria"), "restaurant", 10),
+        Style(listOf("casa", "home", "affitto", "rent", "housing", "deposit"), "home", 7, listOf("mutuo", "condomin", "ikea", "arred")),
+        Style(
+            listOf("svago", "fun", "leisure", "divertimento"), "celebration", 5,
+            listOf("cinema", "concert", "teatr", "museo", "musei", "aperitiv", "discotec"),
+        ),
+        Style(
+            listOf(
+                "aliment", "grocer", "spesa", "food", "esselunga", "conad", "coop", "lidl", "carrefour", "eurospin", "penny",
+                "aldi", "despar", "famila", "iper", "supermerc", "pam",
+            ),
+            "cart", 2, listOf("cibo", "frutta", "verdur", "macell", "panific"),
+        ),
+        Style(listOf("caff", "coffee", "bar"), "coffee", 3, listOf("colazion", "cornett", "cappucc", "brioch")),
+        Style(
+            listOf("ristor", "restaurant", "mensa", "pranzo", "cena", "pizzer", "trattor", "osteria"), "restaurant", 10,
+            listOf("pizza", "sushi", "kebab", "panin", "burger", "mcdonald"),
+        ),
         Style(listOf("wolt", "deliver", "glovo", "deliveroo"), "delivery", 13),
-        Style(listOf("trasport", "transport", "bus", "treno", "auto", "car"), "bus", 15),
-        Style(listOf("salute", "health", "medic", "farmac"), "health", 1),
-        Style(listOf("istruz", "educat", "school", "univ", "corso"), "school", 12),
-        Style(listOf("regal", "gift"), "gift", 6),
+        Style(
+            listOf("trasport", "transport", "bus", "treno", "auto", "car"), "bus", 15,
+            listOf("benzin", "carburant", "diesel", "metro", "taxi", "uber", "parchegg", "autostrad", "pedagg"),
+        ),
+        Style(listOf("salute", "health", "medic", "farmac"), "health", 1, listOf("dentist", "dottor", "ospedal", "oculist", "fisioter")),
+        Style(listOf("istruz", "educat", "school", "univ", "corso"), "school", 12, listOf("libri", "libro", "quadern")),
+        Style(listOf("regal", "gift"), "gift", 6, listOf("compleann")),
         Style(listOf("famigl", "family"), "family", 14),
-        Style(listOf("fisic", "sport", "gym", "palestra", "fitness"), "fitness", 9),
-        Style(listOf("vestir", "cloth", "abbigl", "scarpe"), "clothes", 10),
+        Style(listOf("fisic", "sport", "gym", "palestra", "fitness"), "fitness", 9, listOf("piscin", "calcett", "padel", "tennis")),
+        Style(listOf("vestir", "cloth", "abbigl", "scarpe"), "clothes", 10, listOf("vestit", "magli", "pantalon", "giacc", "jeans")),
         Style(listOf("rimbors", "refund"), "receipt", 8),
         Style(listOf("persi", "lost"), "money_off", 11),
         Style(listOf("stipend", "salary", "salario", "paga"), "work", 5),
@@ -35,11 +54,14 @@ object Defaults {
         Style(listOf("tasse", "tax", "impost"), "bank", 1),
         Style(listOf("plusval", "minusval", "capital gain"), "invest", 0),
         Style(listOf("risparm", "saving", "invest"), "savings", 0),
-        Style(listOf("bolle", "bill", "utilit", "luce", "gas"), "bolt", 3),
-        Style(listOf("abbonam", "subscri", "netflix", "spotify"), "subscriptions", 4),
-        Style(listOf("viagg", "travel", "volo", "flight", "vacanz"), "flight", 7),
-        Style(listOf("tecno", "tech", "phone", "telefon"), "phone", 15),
-        Style(listOf("animal", "pet"), "pets", 9),
+        Style(listOf("bolle", "bill", "utilit", "luce", "gas"), "bolt", 3, listOf("internet", "fibra")),
+        Style(listOf("abbonam", "subscri", "netflix", "spotify"), "subscriptions", 4, listOf("disney", "dazn", "icloud", "youtube")),
+        Style(
+            listOf("viagg", "travel", "volo", "flight", "vacanz"), "flight", 7,
+            listOf("hotel", "alberg", "airbnb", "aereo", "ryanair", "booking", "ostell"),
+        ),
+        Style(listOf("tecno", "tech", "phone", "telefon"), "phone", 15, listOf("ricaric", "iphone", "smartphone", "cellular")),
+        Style(listOf("animal", "pet"), "pets", 9, listOf("veterin", "crocchett")),
     )
 
     fun styleFor(name: String, fallbackIndex: Int): Pair<String, Int> {
@@ -48,9 +70,8 @@ object Defaults {
         return if (s != null) s.icon to Palette.at(s.color) else "category" to Palette.at(fallbackIndex)
     }
 
-    /** The icon of the first style one of [words] starts with a keyword of, e.g. "spesa" gives the cart. */
-    fun iconFor(words: List<String>): String? =
-        styles.firstOrNull { st -> st.keywords.any { k -> words.any { it.startsWith(k) } } }?.icon
+    /** The icon of the first style one of the lowercase [words] names, e.g. "spesa" or "frutta" give the cart. */
+    fun iconFor(words: List<String>): String? = styles.firstOrNull { st -> words.any(st::names) }?.icon
 
     private val expenseNames = listOf(
         "Casa", "Alimentari", "Caffè", "Svago", "Trasporti", "Salute", "Istruzione", "Regali",
