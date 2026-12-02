@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -58,6 +58,16 @@ import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.SectionCard
+import app.tasca.ui.components.EmptyState
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import app.tasca.ui.components.Segmented
+import app.tasca.ui.tr
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.YearMonth
@@ -66,6 +76,7 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.yearMonth
 import kotlin.math.roundToInt
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit) {
     val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
@@ -78,22 +89,32 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
     val ins = insights
 
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
-                    FilterChip(range.preset == n, { vm.statsRange.value = StatsRange.last(n) }, label = { Text(label) })
-                }
-                FilterChip(
-                    range.preset == null, { picking = true },
-                    label = { Text(if (range.preset == null) shortRange(range) else "Custom") },
-                    leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
-                )
-            }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
-        }
+        TopAppBar(
+            title = { Text("Stats", fontWeight = FontWeight.Bold) },
+            actions = {
+                AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it }
+                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings")) }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        )
+        val ranges = listOf(3, 6, 12)
+        Segmented(
+            listOf("3M", "6M", "1Y", if (range.preset == null) shortRange(range) else "Custom"),
+            ranges.indexOf(range.preset).takeIf { it >= 0 } ?: 3,
+            { if (it < 3) vm.statsRange.value = StatsRange.last(ranges[it]) else picking = true },
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
+            if (totals.isEmpty() && ins.pace.spentCents == 0L) {
+                item {
+                    EmptyState(
+                        Icons.Outlined.BarChart, "Nothing to show yet",
+                        "Record a few expenses and your months, averages and trends show up here by themselves.",
+                    )
+                }
+                return@LazyColumn
+            }
             item { ThisMonth(ins) }
             item { Overview(ins, range) }
             if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
@@ -204,9 +225,25 @@ private fun Chart(range: StatsRange, totals: List<MonthTotal>) {
             totals.filter { it.month == k && it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents },
         )
     }
-    SectionCard(title = "Income and expenses") {
+    SectionCard(
+        title = "Income and expenses",
+        action = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("Income" to income, "Expenses" to expense).forEach { (label, color) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+    ) {
         val max = byMonth.maxOfOrNull { maxOf(it.second, it.third) }?.coerceAtLeast(1) ?: 1
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        if (byMonth.all { it.second == 0L && it.third == 0L }) {
+            Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                Text("No data yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else Canvas(Modifier.fillMaxWidth().height(150.dp)) {
             val slot = size.width / byMonth.size
             val bar = (slot * 0.32f).coerceAtMost(16.dp.toPx())
             byMonth.forEachIndexed { i, (_, inc, out) ->

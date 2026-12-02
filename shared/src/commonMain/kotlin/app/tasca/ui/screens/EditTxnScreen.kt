@@ -41,7 +41,16 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
+import app.tasca.ui.components.Segmented
+import app.tasca.ui.components.scrollIndicator
+import app.tasca.ui.trOne
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -204,7 +213,10 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        val scroll = rememberScrollState()
+        val indicator = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        Box(Modifier.weight(1f).scrollIndicator(scroll, indicator)) {
+        Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp)) {
             DraftFields(vm, draft)
             if (txnId == null) {
                 Label("Repeat")
@@ -229,6 +241,12 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
                 )
             }
             Spacer(Modifier.height(16.dp))
+        }
+        // A soft fade at the bottom while there is more below, so the list is seen to continue behind the keypad.
+        if (scroll.canScrollForward) Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))),
+        )
         }
         Keypad(
             draft,
@@ -288,14 +306,12 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         if (draft.autoAccount) draft.accountId = vm.defaultAccount(draft.kind)
     }
 
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer").forEachIndexed { i, (k, label) ->
-            SegmentedButton(draft.kind == k, {
-                if (draft.kind != k) draft.categoryId = null
-                draft.kind = k
-            }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
-        }
-    }
+    val kinds = listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer")
+    Segmented(kinds.map { trOne(it.second) }, kinds.indexOfFirst { it.first == draft.kind }, { i ->
+        val k = kinds[i].first
+        if (draft.kind != k) draft.categoryId = null
+        draft.kind = k
+    }, Modifier.fillMaxWidth())
 
     val value = draft.amount
     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -320,18 +336,29 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     } else {
         Label("Category")
         val kind = if (draft.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            categories.filter { it.kind == kind }.forEach { c ->
+        // Two rows that scroll sideways: the next column shows half, which says there are more; the page stays short.
+        androidx.compose.foundation.lazy.grid.LazyHorizontalGrid(
+            rows = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+            modifier = Modifier.fillMaxWidth().height(152.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(end = 16.dp),
+        ) {
+            val shown = categories.filter { it.kind == kind }
+            items(shown.size) { i ->
+                val c = shown[i]
                 CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id }
             }
-            Column(
-                Modifier.width(76.dp).clickable { newCategory = true }.padding(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.padding(2.dp)) {
-                    Icon(Icons.Outlined.Add, null, Modifier.padding(10.dp))
+            item {
+                Column(
+                    Modifier.width(84.dp).clickable { newCategory = true }.padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Add, null)
+                    }
+                    Text("New", style = MaterialTheme.typography.labelSmall)
                 }
-                Text("New", style = MaterialTheme.typography.labelSmall)
             }
         }
         if (newCategory) {
@@ -406,7 +433,7 @@ fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = 
 @Composable
 fun CategoryTile(c: Category, selected: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(90.dp).clickable(onClick = onClick).padding(4.dp),
+        Modifier.width(84.dp).clickable(onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconBubble(c.icon, Color(c.color), 44.dp, selected)
@@ -465,7 +492,7 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, onSave: () -> Uni
                         val op = Calc.isOperator(k[0])
                         FilledTonalButton(
                             onClick = { press(k) },
-                            modifier = Modifier.weight(1f).height(44.dp),
+                            modifier = Modifier.weight(1f).height(42.dp),
                             shape = MaterialTheme.shapes.medium,
                             colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                                 containerColor = if (op) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,

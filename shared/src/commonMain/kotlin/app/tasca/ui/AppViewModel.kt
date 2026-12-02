@@ -98,7 +98,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     }.flatMapLatest { it }.state(emptyList())
 
     /**
-     * The account a new transaction of [kind] starts on: the one chosen in Settings, else "Main" for expenses and
+     * The account a new transaction of [kind] starts on: the one chosen in Settings, else the first account ("Main" in older installs) for expenses and
      * "Risparmi" for income when such accounts exist, else the first account.
      */
     fun defaultAccount(kind: TxnKind): Long? = defaultAccount(_defaultAccounts.value, balances.value, kind)

@@ -10,7 +10,17 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -21,7 +31,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -56,11 +66,11 @@ import app.tasca.ui.screens.StocksScreen
 import app.tasca.ui.theme.TascaTheme
 import kotlinx.coroutines.flow.first
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Outlined.Home),
-    ACCOUNTS("accounts", "Accounts", Icons.Outlined.AccountBalanceWallet),
-    STATS("stats", "Stats", Icons.Outlined.BarChart),
-    INVESTMENTS("investments", "Investments", Icons.AutoMirrored.Outlined.ShowChart),
+private enum class Tab(val route: String, val label: String, val icon: ImageVector, val iconOn: ImageVector) {
+    HOME("home", "Home", Icons.Outlined.Home, Icons.Filled.Home),
+    ACCOUNTS("accounts", "Accounts", Icons.Outlined.AccountBalanceWallet, Icons.Filled.AccountBalanceWallet),
+    STATS("stats", "Stats", Icons.Outlined.BarChart, Icons.Filled.BarChart),
+    INVESTMENTS("investments", "Investments", Icons.AutoMirrored.Outlined.ShowChart, Icons.AutoMirrored.Filled.ShowChart),
 }
 
 /** The [TascaUi] route a breakdown widget opens: Investments, switched to Breakdown; with the breakdown off, just the app. */
@@ -114,26 +124,38 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         // On a holding's edit screen the snackbar sits above Save instead of covering it.
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (route?.startsWith("holding") == true) 72.dp else 0.dp)) },
         bottomBar = {
-            if (tab != null) NavigationBar {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = t == tab,
-                        onClick = { nav.goTab(t.route) },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.label) },
-                        // Material3 1.4 tints the selected label with the secondary colour; earlier versions used onSurface.
-                        colors = NavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
-                    )
+            // An iPhone-style tab bar: a hairline on top, the chosen tab filled and in the accent colour, no pill behind it.
+            if (tab != null) Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 0.dp) {
+                    Tab.entries.forEach { t ->
+                        val on = t == tab
+                        NavigationBarItem(
+                            selected = on,
+                            onClick = { nav.goTab(t.route) },
+                            icon = { Icon(if (on) t.iconOn else t.icon, null) },
+                            label = { Text(t.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                indicatorColor = Color.Transparent,
+                            ),
+                        )
+                    }
                 }
             }
         },
         floatingActionButton = {
             if (tab == Tab.HOME) {
-                FloatingActionButton(
+                ExtendedFloatingActionButton(
                     onClick = { nav.navigate("txn") },
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                ) { Icon(Icons.Outlined.Add, "Add transaction") }
+                    icon = { Icon(Icons.Outlined.Add, null) },
+                    text = { Text("New expense", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(2.dp, 2.dp, 2.dp, 2.dp),
+                )
             }
         },
         containerColor = MaterialTheme.colorScheme.background,

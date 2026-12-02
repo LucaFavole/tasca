@@ -58,15 +58,18 @@ internal class Look(
 
 private fun c(argb: Long) = Color(argb)
 
+// Violet, retuned for iPhone: one accent (the second colour is the accent too), calm neutral surfaces.
+// WCAG ratios, checked: text on ground 16.7 light / 16.4 dark, secondary text 5.9 / 7.3, accent 6.0 / 6.9,
+// borders (outline) on cards 3.5 light / 4.3 dark.
 private val VioletDark = Look(
-    c(0xFF8B7CFF), c(0xFF14102E), c(0xFF2E2766), c(0xFFE4DFFF), c(0xFFFF8A65), c(0xFF2B1006), c(0xFF342D6E), c(0xFF4ECDC4),
-    c(0xFF0A0B14), c(0xFF0E0F1A), c(0xFF151626), c(0xFF1A1B2D), c(0xFF222338), c(0xFF2B2C43), c(0xFF242538),
-    c(0xFFE6E6F0), c(0xFFB3B4C8), c(0xFF4A4B63), c(0xFF2F3046),
+    c(0xFF9A8DFF), c(0xFF12102E), c(0xFF2E2766), c(0xFFE4DFFF), c(0xFF9A8DFF), c(0xFF12102E), c(0xFF2E2766), c(0xFF4ECDC4),
+    c(0xFF0A0B14), c(0xFF0E0F1A), c(0xFF151626), c(0xFF1A1B2B), c(0xFF222338), c(0xFF2B2C43), c(0xFF242538),
+    c(0xFFEDEDF5), c(0xFFA6A8BD), c(0xFF7D7F99), c(0xFF2F3046),
 )
 private val VioletLight = Look(
-    c(0xFF5B4BE0), Color.White, c(0xFFE4DFFF), c(0xFF1A1060), c(0xFFE8613C), Color.White, c(0xFFE4DFFF), c(0xFF14998F),
-    Color.White, c(0xFFF7F6FC), c(0xFFF1F0F8), Color.White, c(0xFFEDEBF7), c(0xFFE5E3F1), c(0xFFE6E4F2),
-    c(0xFF1B1B26), c(0xFF5A5A6E), c(0xFFB9B8CC), c(0xFFDCDAEA),
+    c(0xFF5444DB), Color.White, c(0xFFE9E6FB), c(0xFF3D2FB8), c(0xFF5444DB), Color.White, c(0xFFE9E6FB), c(0xFF14998F),
+    Color.White, c(0xFFF5F5F8), c(0xFFF0F0F5), Color.White, c(0xFFEDEDF3), c(0xFFE6E6EE), c(0xFFE9E9EF),
+    c(0xFF15151C), c(0xFF5C5D70), c(0xFF868799), c(0xFFE4E4EC),
 )
 private val ProfessionalDark = Look(
     c(0xFF7FA7D9), c(0xFF0B1A2E), c(0xFF1E3550), c(0xFFD6E4F5), c(0xFFC9A961), c(0xFF241A05), c(0xFF25364A), c(0xFF6FB3A8),
@@ -127,8 +130,8 @@ fun ColorTheme.isDark(mode: ThemeMode, systemDark: Boolean) = darkOnly || when (
     ThemeMode.DARK -> true
 }
 
-internal fun incomeColor(dark: Boolean) = if (dark) Color(0xFF3DDC97) else Color(0xFF12A36B)
-internal fun expenseColor(dark: Boolean) = if (dark) Color(0xFFFF7A7A) else Color(0xFFD93F3F)
+internal fun incomeColor(dark: Boolean) = if (dark) Color(0xFF3DDC97) else Color(0xFF0B7A4F)
+internal fun expenseColor(dark: Boolean) = if (dark) Color(0xFFFF7A7A) else Color(0xFFC62F2F)
 
 /** The colour themes this device can show. */
 @Composable
@@ -146,10 +149,11 @@ fun TascaTheme(mode: ThemeMode, colorTheme: ColorTheme = ColorTheme.VIOLET, cont
     androidx.compose.runtime.CompositionLocalProvider(LocalMoneyColors provides money) {
         MaterialTheme(
             colorScheme = colors,
+            typography = TascaTypography,
             shapes = Shapes(
                 small = RoundedCornerShape(10.dp),
-                medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(24.dp),
+                medium = RoundedCornerShape(14.dp),
+                large = RoundedCornerShape(20.dp),
             ),
             content = content,
         )

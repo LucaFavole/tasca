@@ -33,7 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -61,6 +61,10 @@ import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.components.EmptyState
+import app.tasca.ui.components.Segmented
+import app.tasca.ui.tr
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import app.tasca.ui.formatDate
 import app.tasca.ui.formatQuantity
 import app.tasca.ui.formatTwoDecimals
@@ -113,47 +117,41 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
             title = { Text("Investments", fontWeight = FontWeight.Bold) },
             actions = {
                 if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
-                else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, "Refresh prices") }
-                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+                else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, tr("Refresh prices")) }
+                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings")) }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding())) {
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Value now", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.format(all.valueCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                    Text(
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp)) {
+                    Text("Value now", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.format(all.valueCents), style = MaterialTheme.typography.displayMedium, maxLines = 1)
+                    if (holdings.isNotEmpty()) Text(
                         "${Money.signed(all.gainCents)}  ${pct(all.gainPct)}",
                         color = gainColor(all.gainCents), fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
+                    if (holdings.isNotEmpty()) Text(
                         "Invested ${Money.format(all.investedCents)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
+                    if (holdings.isNotEmpty()) Text(
                         updated?.let { "Prices from Yahoo Finance, " + formatDate(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.currentSystemDefault()), "d MMM HH:mm") } ?: "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             if (holdings.isEmpty()) item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    add()
-                }
+                EmptyState(
+                    Icons.AutoMirrored.Outlined.ShowChart, "No investments yet",
+                    "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
+                    "Add stock or ETF",
+                ) { onEdit(null) }
             } else {
                 if (Features.investmentBreakdown) item {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                        listOf(InvestmentsView.HOLDINGS to "Holdings", InvestmentsView.BREAKDOWN to "Breakdown").forEachIndexed { i, (v, label) ->
-                            SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
-                        }
-                    }
+                    val views = listOf(InvestmentsView.HOLDINGS to "Holdings", InvestmentsView.BREAKDOWN to "Breakdown")
+                    Segmented(views.map { it.second }, views.indexOfFirst { it.first == view }, { view = views[it].first }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
                 }
                 if (view == InvestmentsView.BREAKDOWN && Features.investmentBreakdown) item { InvestmentDashboard(vm, onEdit) }
                 else holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
@@ -162,7 +160,7 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 balances.firstOrNull { it.id == accountId }?.name.orEmpty(), Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             val cashCents = (balances.firstOrNull { it.id == accountId }?.balanceCents ?: 0) - p.investedCents
                             Text(

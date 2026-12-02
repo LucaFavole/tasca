@@ -67,6 +67,9 @@ object Defaults {
         return Category(name = name, kind = kind, color = color, icon = if (name == "Altro") "other" else icon)
     }
 
+    /** What the account made on first launch is called: in the phone's language, so an Italian phone gets "Principale". */
+    fun firstAccountName(): String = if (app.tasca.ui.deviceLanguage() == "it") "Principale" else "Main"
+
     fun account(name: String, index: Int) = Account(
         name = name, color = Palette.at(index), icon = if (name.lowercase().contains("risparm")) "savings" else "wallet",
     )

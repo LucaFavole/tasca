@@ -1,6 +1,9 @@
 package app.tasca.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,19 +12,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +77,6 @@ fun SectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 1.dp,
     ) {
         Column(Modifier.padding(16.dp)) {
             if (title != null) {
@@ -224,7 +235,86 @@ fun LegendRow(icon: String?, color: Color, name: String, pct: Int?, amount: Long
     ) {
         IconBubble(icon, color, 36.dp)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (pct != null) Text("$pct%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Text(Money.format(amount), fontWeight = FontWeight.SemiBold)
+        if (pct != null) Text("$pct%", Modifier.width(44.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End, maxLines = 1)
+        Text(Money.format(amount), Modifier.widthIn(min = 84.dp), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1)
+    }
+}
+
+/**
+ * An iPhone-style segmented control: one grey track, the chosen segment a raised light pill with bolder text, so the
+ * choice reads from shape and weight and not from colour alone. Each segment is at least [height] tall (44dp or more
+ * for a tap target).
+ */
+@Composable
+fun Segmented(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, items: List<@Composable (Boolean) -> Unit>) {
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        items.forEachIndexed { i, content ->
+            val on = i == selected
+            Surface(
+                modifier = Modifier.weight(1f).heightIn(min = height - 6.dp)
+                    .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(i) }),
+                shape = RoundedCornerShape(9.dp),
+                color = if (on) MaterialTheme.colorScheme.surface else Color.Transparent,
+                shadowElevation = if (on) 1.dp else 0.dp,
+            ) {
+                Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) { content(on) }
+            }
+        }
+    }
+}
+
+/** A [Segmented] of plain words. */
+@Composable
+fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, height: Dp = 40.dp) =
+    Segmented(selected, onSelect, modifier, height, labels.map { label ->
+        { on: Boolean ->
+            Text(
+                label, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    })
+
+/**
+ * What a screen shows when there is nothing yet: a round icon, a title, one sentence that says what to do, and, when
+ * there is a first step to take, one button for it.
+ */
+@Composable
+fun EmptyState(icon: ImageVector, title: String, body: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 300.dp),
+        )
+        if (actionLabel != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction, shape = CircleShape, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** A thin bar at the right edge that shows how far [state] has scrolled, so a cut-off list is seen to continue. */
+fun Modifier.scrollIndicator(state: ScrollState, color: Color): Modifier = drawWithContent {
+    drawContent()
+    if (state.maxValue > 0 && state.maxValue != Int.MAX_VALUE) {
+        val view = size.height
+        val thumb = (view * view / (view + state.maxValue)).coerceAtLeast(24.dp.toPx())
+        val y = (view - thumb) * state.value / state.maxValue
+        drawRoundRect(color, Offset(size.width - 4.dp.toPx(), y), Size(3.dp.toPx(), thumb), CornerRadius(1.5.dp.toPx()))
     }
 }

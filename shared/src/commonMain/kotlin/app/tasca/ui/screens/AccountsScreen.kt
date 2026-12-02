@@ -2,6 +2,7 @@ package app.tasca.ui.screens
 
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
+import app.tasca.ui.tr
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -86,20 +88,24 @@ fun AccountsScreen(
     Column {
         TopAppBar(
             title = { Text("Accounts", fontWeight = FontWeight.Bold) },
-            actions = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
+            actions = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings")) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (holdings.isEmpty()) "Total" else "Net worth", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.format(total + all.gainCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                val figure = total + all.gainCents
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)) {
+                    Text(if (holdings.isEmpty()) "Total" else "Net worth", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        Money.format(figure), style = MaterialTheme.typography.displayMedium, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     if (holdings.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cash ${Money.format(total - all.investedCents)}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("|", color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Cash ${Money.format(total - all.investedCents)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ·  ", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            "Investments ${Money.format(all.valueCents)}",
-                            Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),
+                            "Investments ${Money.format(all.valueCents)}", style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments),
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -110,9 +116,12 @@ fun AccountsScreen(
                     }
                 }
             }
+            item {
+                Text("Your accounts", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+            }
             items(visible, key = { it.id }) { a ->
                 Row(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editing = a }.padding(vertical = 12.dp, horizontal = 4.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).clickable { editing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBubble(a.icon, Color(a.color))
@@ -120,13 +129,15 @@ fun AccountsScreen(
                     Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val p = invested[a.id]
                     val cash = a.balanceCents - (p?.investedCents ?: 0)
-                    Text(
-                        Money.format(cash), fontWeight = FontWeight.SemiBold,
-                        color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (p != null) {
-                        Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(Money.format(p.valueCents), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            Money.format(cash), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (p != null) Text(
+                            "Investments ${Money.format(p.valueCents)}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        )
                     }
                 }
             }
@@ -139,7 +150,7 @@ fun AccountsScreen(
             }
             items(stuck, key = { "deleted${it.id}" }) { a ->
                 Row(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { closing = a }.padding(vertical = 12.dp, horizontal = 4.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).clickable { closing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBubble(a.icon, Color(a.color))
