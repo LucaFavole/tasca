@@ -4,6 +4,7 @@ import app.tasca.ui.theme.categoryColor
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -124,7 +125,7 @@ fun AccountsScreen(
             }
             items(visible, key = { it.id }) { a ->
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).clickable { editing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large).clickable { editing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBubble(a.icon, categoryColor(a.color))
@@ -154,7 +155,7 @@ fun AccountsScreen(
             }
             items(stuck, key = { "deleted${it.id}" }) { a ->
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).clickable { closing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large).clickable { closing = a }.padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBubble(a.icon, categoryColor(a.color))

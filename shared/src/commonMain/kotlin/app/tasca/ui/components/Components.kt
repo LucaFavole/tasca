@@ -2,6 +2,7 @@ package app.tasca.ui.components
 
 import app.tasca.ui.theme.TascaColors
 import app.tasca.ui.theme.categoryColor
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.draw.drawWithContent
@@ -82,6 +83,7 @@ fun SectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(16.dp)) {
             if (title != null) {

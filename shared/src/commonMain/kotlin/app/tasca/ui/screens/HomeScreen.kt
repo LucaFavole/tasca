@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -101,7 +106,7 @@ import kotlin.math.roundToLong
  * The month at a glance and every transaction in it: one header (account, period, expenses and income),
  * then either the category breakdown or the transaction list, switched in place.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long) -> Unit, onPlan: () -> Unit, onSettings: () -> Unit) {
     val balances by vm.balances.collectAsStateWithLifecycle()
@@ -140,7 +145,12 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
             IconButton(onClick = onPlan) { Icon(Icons.Outlined.EventRepeat, tr("Plan")) }
             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings")) }
         }
+        val listState = rememberLazyListState()
+        val heroIndex = if (searching) 1 else 0
+        val compact = listState.firstVisibleItemIndex > heroIndex
+        val stuck = listState.firstVisibleItemIndex > heroIndex + 1
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 88.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -178,23 +188,6 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 }
             }
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { PeriodBar(period) { vm.homePeriod.value = it } }
-                    val views = listOf(HomeView.CATEGORIES to Icons.Outlined.DonutLarge, HomeView.TRANSACTIONS to Icons.AutoMirrored.Outlined.ViewList)
-                    Segmented(
-                        views.indexOfFirst { it.first == view }, { vm.homeView.value = views[it].first }, Modifier.width(104.dp), 40.dp,
-                        views.map { (v, icon) ->
-                            { on: Boolean ->
-                                Icon(
-                                    icon, tr(if (v == HomeView.CATEGORIES) "Categories" else "Transactions"), Modifier.size(20.dp),
-                                    tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-            item {
                 val spent = summary.filter { it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents }
                 val earned = summary.filter { it.kind == TxnKind.INCOME }.sumOf { it.totalCents }
                 SectionCard {
@@ -208,18 +201,48 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                     }
                 }
             }
-            item {
-                val kinds = listOf(TxnKind.EXPENSE, TxnKind.INCOME)
-                Segmented(
-                    listOf("Expenses", "Income"),
-                    kinds.indexOfFirst { k -> if (view == HomeView.CATEGORIES) kind == k else listKind == k },
-                    { i ->
-                        val k = kinds[i]
-                        if (view == HomeView.CATEGORIES) vm.homeKind.value = k
-                        else vm.homeListKind.value = if (listKind == k) null else k
-                    },
-                    Modifier.fillMaxWidth(),
-                )
+            stickyHeader {
+                val spent = summary.filter { it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents }
+                val line = MaterialTheme.colorScheme.outlineVariant
+                val ground = MaterialTheme.colorScheme.background
+                Column(
+                    Modifier.fillMaxWidth().drawBehind {
+                        drawRect(ground, Offset(-16.dp.toPx(), 0f), Size(size.width + 32.dp.toPx(), size.height))
+                        if (stuck) drawRect(line, Offset(-16.dp.toPx(), size.height - 1.dp.toPx()), Size(size.width + 32.dp.toPx(), 1.dp.toPx()))
+                    }.padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (compact) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Spent in this period", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Money.format(spent), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { PeriodBar(period) { vm.homePeriod.value = it } }
+                        val views = listOf(HomeView.CATEGORIES to Icons.Outlined.DonutLarge, HomeView.TRANSACTIONS to Icons.AutoMirrored.Outlined.ViewList)
+                        Segmented(
+                            views.indexOfFirst { it.first == view }, { vm.homeView.value = views[it].first }, Modifier.width(104.dp), 40.dp,
+                            views.map { (v, icon) ->
+                                { on: Boolean ->
+                                    Icon(
+                                        icon, tr(if (v == HomeView.CATEGORIES) "Categories" else "Transactions"), Modifier.size(20.dp),
+                                        tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    val kinds = listOf(TxnKind.EXPENSE, TxnKind.INCOME)
+                    Segmented(
+                        listOf("Expenses", "Income"),
+                        kinds.indexOfFirst { k -> if (view == HomeView.CATEGORIES) kind == k else listKind == k },
+                        { i ->
+                            val k = kinds[i]
+                            if (view == HomeView.CATEGORIES) vm.homeKind.value = k
+                            else vm.homeListKind.value = if (listKind == k) null else k
+                        },
+                        Modifier.fillMaxWidth(),
+                    )
+                }
             }
             if (view == HomeView.CATEGORIES) {
                 val sum = totals.sumOf { it.totalCents }
