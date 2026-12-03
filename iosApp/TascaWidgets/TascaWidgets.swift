@@ -1,16 +1,6 @@
 import SwiftUI
 import WidgetKit
 
-@main
-struct TascaWidgets: WidgetBundle {
-    var body: some Widget {
-        BalanceWidget()
-        RecentWidget()
-        QuickAddWidget()
-        AddExpenseControl()
-    }
-}
-
 extension Color {
     static let tascaBackground = Color(red: 34 / 255, green: 30 / 255, blue: 58 / 255, opacity: 0.9)
     static let tascaGreen = Color(red: 61 / 255, green: 220 / 255, blue: 151 / 255)

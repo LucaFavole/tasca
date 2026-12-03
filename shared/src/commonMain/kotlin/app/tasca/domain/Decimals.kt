@@ -47,3 +47,19 @@ private fun increment(digits: String): String {
     }
     return "1" + chars.concatToString()
 }
+
+/**
+ * [text] with [separator] every [size] digits of its first run of digits, the integer part, from 1.000 up, as Android
+ * writes numbers. The iOS formatters need it: Apple follows CLDR's minimum grouping digits, 2 for Italian since iOS 18.4,
+ * and writes "1234,56 €".
+ */
+internal fun groupThousands(text: String, separator: String, size: Int): String {
+    val start = text.indexOfFirst { it.isDigit() }
+    if (start < 0 || size <= 0) return text
+    var end = start
+    while (end < text.length && text[end].isDigit()) end++
+    val digits = text.substring(start, end)
+    val head = digits.length % size
+    val groups = listOfNotNull(digits.take(head).ifEmpty { null }) + digits.drop(head).chunked(size)
+    return text.substring(0, start) + groups.joinToString(separator) + text.substring(end)
+}

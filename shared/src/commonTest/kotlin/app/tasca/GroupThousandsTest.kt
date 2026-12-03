@@ -4,7 +4,7 @@ import app.tasca.domain.groupThousands
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Apple's Italian data groups only from 10.000; Tasca groups from 1.000 on iOS too, as Android does. */
+/** The iOS formatters group with this, since Apple's Italian data groups only from 10.000; Android groups from 1.000. */
 class GroupThousandsTest {
     @Test fun groupsTheIntegerPartFromAThousand() {
         assertEquals("1.234,56 €", groupThousands("1234,56 €", ".", 3))
