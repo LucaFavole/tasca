@@ -11,10 +11,12 @@ import kotlinx.datetime.minus
 /** What a short spoken sentence such as "15 euro pranzo" or "ricevuto 200 stipendio" says about a new transaction. */
 data class Spoken(val amountCents: Long?, val kind: TxnKind, val categoryId: Long?, val note: String, val date: LocalDate)
 
-/** A category whose name, or one of the keywords that style it, starts one of [words]; "Altro" is never guessed. */
-fun guessCategory(words: List<String>, candidates: List<Category>): Category? =
-    candidates.firstOrNull { c -> c.name.lowercase() != "altro" && words.any { it.startsWith(c.name.lowercase().take(5)) } }
-        ?: Defaults.iconFor(words)?.let { icon -> candidates.firstOrNull { it.icon == icon } }
+/** A category whose name, or one of the keywords that style it, starts one of [words]; Altro is never guessed. */
+fun guessCategory(words: List<String>, candidates: List<Category>): Category? {
+    val choices = candidates - setOfNotNull(Defaults.catchAll(candidates))
+    return choices.firstOrNull { c -> words.any { it.startsWith(c.name.lowercase().take(5)) } }
+        ?: words.firstNotNullOfOrNull { w -> Defaults.iconFor(w)?.let { icon -> choices.firstOrNull { it.icon == icon } } }
+}
 
 object SpokenParser {
     private val INCOME = listOf("entrat", "ricevut", "incass", "guadagn", "stipend", "income", "received", "salary")
@@ -33,7 +35,7 @@ object SpokenParser {
 
         val cents = CENTS.find(t)
         val amount = cents?.let { it.groupValues[1].toLong() * 100 + it.groupValues[2].padEnd(2, '0').toLong() }
-            ?: NUMBER.find(t)?.value?.let(::amountOf)
+            ?: NUMBER.find(t)?.value?.let(Money::parse)
         val withoutAmount = (cents?.let { t.removeRange(it.range) } ?: NUMBER.replaceFirst(t, " "))
 
         val ofKind = categories.filter { it.kind == catKind }
@@ -46,16 +48,5 @@ object SpokenParser {
         }
         val note = withoutAmount.split(Regex("""\s+""")).filter { it.isNotBlank() && it !in FILLER }.joinToString(" ")
         return Spoken(amount, kind, category?.id, note, date)
-    }
-
-    /** "12", "12,50", "12.50" and "1.200" (thousands); null when it isn't a positive amount. */
-    private fun amountOf(raw: String): Long? {
-        val s = raw.trimEnd('.', ',')
-        val normal = when {
-            ',' in s -> s.replace(".", "").replace(',', '.')
-            Regex("""\d{1,3}(\.\d{3})+""").matches(s) -> s.replace(".", "")
-            else -> s
-        }
-        return normal.toDoubleOrNull()?.takeIf { it > 0 && it < 1e9 }?.let(Money::fromDouble)
     }
 }

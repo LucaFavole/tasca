@@ -68,6 +68,7 @@ class TascaApp : Application() {
         runCatching { LeftWidget.refresh(this) }
         runCatching { RecentWidget.refresh(this) }
         runCatching { QuickAddWidget.refresh(this) }
+        runCatching { TypingWidget.refresh(this) }
         runCatching { BreakdownWidget.refresh(this) }
     }
 }
