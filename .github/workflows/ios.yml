@@ -35,7 +35,10 @@ jobs:
           sudo xcode-select -s "$xcode"
           xcodebuild -version | tee "$OUT/xcode-version.txt"
 
+      # A failing test does not stop the run: the build and the simulator checks still run, and the last step fails.
       - name: Kotlin tests on the iOS simulator
+        id: kotlin-tests
+        continue-on-error: true
         run: ./gradlew :shared:iosSimulatorArm64Test --console=plain
 
       - name: Generate the Xcode project
@@ -92,3 +95,7 @@ jobs:
           path: |
             ci-out/
             shared/build/reports/tests/iosSimulatorArm64Test/
+
+      - name: Fail if a Kotlin test failed
+        if: steps.kotlin-tests.outcome == 'failure'
+        run: exit 1
