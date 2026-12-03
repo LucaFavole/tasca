@@ -23,10 +23,12 @@ internal actual fun formatAmount(cents: Long, currency: String, fractionDigits: 
         minimumFractionDigits = fractionDigits.toULong()
         maximumFractionDigits = fractionDigits.toULong()
         roundingMode = NSNumberFormatterRoundHalfEven
+        usesGroupingSeparator = false
     }
     val magnitude = if (cents < 0) (-cents).toULong() else cents.toULong()
     val amount = NSDecimalNumber(mantissa = magnitude, exponent = -2, isNegative = cents < 0)
-    return formatter.stringFromNumber(amount) ?: error("Cannot format $cents $currency")
+    val text = formatter.stringFromNumber(amount) ?: error("Cannot format $cents $currency")
+    return groupThousands(text, formatter.currencyGroupingSeparator!!, formatter.groupingSize.toInt())
 }
 
 // To verify on a Mac: Settings accepts "usd" as USD and refuses "XYZ", as on Android.

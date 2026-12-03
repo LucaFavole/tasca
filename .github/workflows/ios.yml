@@ -1,0 +1,140 @@
+# Builds Tasca for iPhone on GitHub's macOS runners and tries it in the iOS simulator, since there is no Mac at hand.
+# docs/ios-verify.md, "Checks on GitHub's Mac", lists what each step checks. The job "app" saves its screenshots,
+# widget.json files, rendered widgets and logs in the artifact "ios-results".
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths: [shared/**, iosApp/**, .github/workflows/ios.yml, .github/ios/**, gradle/**, "*.gradle.kts", gradle.properties]
+  pull_request:
+    paths: [shared/**, iosApp/**, .github/workflows/ios.yml, .github/ios/**, gradle/**, "*.gradle.kts", gradle.properties]
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+# A new push stops the run it replaces.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kotlin:
+    name: Kotlin tests on the iOS simulator
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      - name: Pick the newest Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -1)"
+      - run: ./gradlew :shared:iosSimulatorArm64Test --console=plain
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: kotlin-test-report
+          path: shared/build/reports/tests/iosSimulatorArm64Test/
+
+  # After the build every check runs, even when one before it failed, and any failure fails the job.
+  app:
+    name: App, widgets and UI tests in the simulator
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      OUT: ${{ github.workspace }}/ci-out
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+
+      - name: Pick the newest Xcode 26 and iPhone simulator
+        run: |
+          mkdir -p "$OUT"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version | tee "$OUT/xcode-version.txt"
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in runtimes if ".iOS-" in k), key=lambda k: [int(p) for p in k.split(".iOS-")[1].split("-")])
+          print(next(d["udid"] for k in reversed(ios) for d in runtimes[k] if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl list devices | grep "$udid" | tee "$OUT/simulator.txt"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd iosApp && xcodegen generate
+
+      # Ad-hoc signing keeps the App Group entitlement, which the simulator needs for widget.json.
+      - name: Build the app, the widgets, the control and the UI tests
+        id: build
+        run: |
+          xcodebuild build-for-testing -project iosApp/iosApp.xcodeproj -scheme iosApp -destination "id=$UDID" \
+            -derivedDataPath build/ios ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            < /dev/null 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning:|\*\* TEST BUILD"
+          echo "APP=build/ios/Build/Products/Debug-iphonesimulator/Tasca.app" >> "$GITHUB_ENV"
+
+      - name: Inspect the app bundle and the Kotlin header
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          (cd "$APP" && find . -maxdepth 3 | sort) > "$OUT/bundle.txt"
+          for plist in "$APP/Info.plist" "$APP/PlugIns/TascaWidgets.appex/Info.plist"; do
+            family=$(plutil -extract UIDeviceFamily json -o - "$plist")
+            echo "$family $plist" | tee -a "$OUT/device-family.txt"
+            [ "$family" = "[1]" ]
+          done
+          plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw -o - "$APP/Info.plist" | tee "$OUT/app-icon.txt"
+          grep -qx AppIcon "$OUT/app-icon.txt"
+          python3 .github/ios/required_reason_apis.py "$APP" | tee "$OUT/required-reason-apis.txt"
+          header=$(find shared/build/xcode-frameworks -name Shared.h | head -1)
+          grep -n -B2 -A12 'swift_name("IosApp")' "$header" | tee "$OUT/IosApp-header.txt"
+
+      - name: Install on a fresh simulator and check widget.json
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash .github/ios/simulator-checks.sh "$UDID" "$APP" "$OUT"
+
+      # The simulator restarts first, so no alert is left over.
+      - name: UI tests, the links with the app open and closed, the tabs, voice
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcrun simctl shutdown "$UDID" || true
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test-without-building -project iosApp/iosApp.xcodeproj -scheme iosApp -destination "id=$UDID" \
+            -derivedDataPath build/ios -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
+            < /dev/null 2>&1 | tee "$OUT/ui-tests.log" | grep -E "Test Case|error:|\*\* TEST"
+
+      - name: Export the UI test screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui-tests.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          python3 .github/ios/name_attachments.py "$RUNNER_TEMP/attachments" "$OUT/ui-tests"
+
+      - name: Render the widgets from the simulator's widget.json
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          sources=$(find iosApp/Common iosApp/TascaWidgets -name '*.swift' ! -name WidgetBundle.swift)
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios18.0-simulator \
+            -o "$RUNNER_TEMP/render-widgets" $sources .github/ios/RenderWidgets.swift
+          mkdir -p "$OUT/widgets"
+          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets"
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-results
+          path: ci-out/

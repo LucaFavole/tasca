@@ -1,6 +1,6 @@
 # Tasca for iPhone: checks for the Kotlin side
 
-Status: **To verify on a Mac.** The iOS code in `shared/src/iosMain` was written on Windows in October 2026. It compiles for `iosArm64` and `iosSimulatorArm64`, but Windows cannot link the framework, so none of it has run. Every unverified function carries a `// To verify on a Mac` comment. This checklist lists each of them with the result to expect.
+Status: **Runs in the simulator, not yet on an iPhone.** The iOS code in `shared/src/iosMain` was written on Windows in October 2026. Windows compiles it but cannot link it. Since December 2026 the workflow `.github/workflows/ios.yml` links it on GitHub's Mac, runs `commonTest` on the iOS simulator and tries the app there, as `docs/ios-verify.md` describes. The camera, the microphone and notifications need an iPhone. Every unverified function carries a `// To verify on a Mac` comment. This checklist lists each of them with the result to expect.
 
 The Swift side, under `iosApp/`, has its own checklist in `docs/ios-verify.md`. Do that one's prerequisites and build steps first, then this one.
 
@@ -31,17 +31,19 @@ Tick an item only after you see the expected result. Use the simulator where the
 
 ### App and data
 
-- [ ] **Launch.** The app opens on Home with the bottom bar Home, Accounts, Stats and Plan, and the orange + button. A fresh install shows the account "Main" under Accounts and the default categories on the keypad.
+- [ ] **Launch.** The app opens on Home with the bottom bar Home, Accounts, Stats and Investments, and the orange + button. Plan opens from Home. A fresh install shows the account "Main" under Accounts and the default categories on the keypad.
 - [ ] **Data location.** In the simulator, run `xcrun simctl get_app_container booted app.tasca data`. The folder `Documents` holds `tasca.db` and `settings.preferences_pb`.
 - [ ] **Theme and currency.** Settings > Appearance switches between system, light and dark at once. Close the app and open it again: the choice stays. Setting the currency to `usd` shows `USD`, and `XYZ` shows "Unknown currency XYZ".
 - [ ] **Dates and numbers.** With the iPhone in Italian, a transaction from five days ago shows a day header such as "lun 5 ott". Stats shows months as "ott 2026". Investments shows quantities as "1.234,5679" and percentages as "+1,25%". These must read the same as on Android for the same data.
 - [ ] **Keyboard.** On the keypad, tap the note field. The keyboard appears and the number keys hide, as on Android. Close the keyboard and the keys come back.
 - [ ] **Back.** Every screen below the tabs has a back arrow that returns to the screen before it. Try the edge swipe too, and note whether it works. On Home, open the search, then pick Transactions and Income. If the edge swipe works, each swipe undoes one of them, as Back does on Android: first the search closes, then Income, then the list goes back to categories.
 - [ ] **Swipe to delete.** On Home, show Transactions and swipe a row to the left. It goes, and the snackbar shows "Deleted" with Undo for longer than a plain message. Undo puts it back. A swipe to the right does nothing.
-- [ ] **Settings from every tab.** Home, Accounts, Stats and Plan each show a gear that opens Settings. Back returns to the tab.
+- [ ] **Settings from every tab.** Home, Accounts, Stats and Investments each show a gear that opens Settings. Back returns to the tab.
 - [ ] **Default accounts.** With accounts named Main and Risparmi, a new expense starts on Main and a new income on Risparmi. Pick another account by hand, then switch between Expense and Income: the account stays. Settings > Default accounts shows Main for Expenses and Risparmi for Income. Pick another account for Expenses, close the app and open it again: Settings still shows it, and a new expense starts on it.
 
 ### Links
+
+The workflow's UI tests already follow these four links in the simulator, with the app open and after a force-quit. On the iPhone, try them once from Safari.
 
 - [ ] **`tasca://add`.** With the app in the background, run `xcrun simctl openurl booted tasca://add`. The keypad for a new expense opens. Force-quit the app and run it again: the keypad still opens, after Home appears for a moment.
 - [ ] **`tasca://voice`.** Same test. Voice entry starts, see "Voice" below.
@@ -91,13 +93,11 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 
 - [ ] **Cookie and crumb.** Open Investments with an ETF held, for example `SWDA.MI`, and tap refresh. The prices update as before. Then the Breakdown view shows its sectors and asset mix, and its TER of 0.20%. If the prices update but the fund data never comes, put a breakpoint in `httpGet` in `Platform.ios.kt`: the call to `https://fc.yahoo.com` must return a cookie starting with `A3=`, and the next call must send it in its Cookie header. An empty cookie list means `NSHTTPCookie.cookiesWithResponseHeaderFields` did not read the 404 response's headers.
 
-## Likely first fixes
+## Likely fixes on an iPhone
 
-Ordered from most to least likely to need a change.
+The framework links, and the header names what Swift calls; the workflow checks both. Ordered from most to least likely to need a change.
 
-1. **Linking the framework.** Windows compiles the iOS klibs but cannot link, so a link error is the first thing to expect. The navigation library is JetBrains' `navigation-compose` 2.9.2, the last stable release, while Compose Multiplatform 1.12.1 pairs with 2.10.0, still a release candidate in October 2026. If the link fails on a missing symbol from `navigation`, `savedstate` or `ui-backhandler`, move `shared/build.gradle.kts` to the 2.10 release.
-2. **Names in the Objective-C header.** Swift calls `IosApp.shared.mainViewController()`, `IosApp.shared.open(url:)` and `IosApp.shared.reloadWidgets`. Check them in `Shared.framework/Headers/Shared.h`. The header also lists the rest of the shared module's public API, which Swift does not use.
-3. **Interop names.** The calls to `VNDocumentCameraViewController.supported`, `SFSpeechRecognizer.isAvailable()`, `SFSpeechRecognitionResult.isFinal()` and `AVAudioApplication.requestRecordPermissionWithCompletionHandler` compile against the Kotlin/Native platform libraries, but their behavior is untested.
-4. **Image orientation.** `ReceiptCamera.read` assumes the scanned page comes upright, which the document camera normally does. If the rows come out sideways, pass the image orientation to `VNImageRequestHandler`.
-5. **Minimum iOS version.** The framework keeps Kotlin's default minimum iOS version, below the app's 18.0. `AVAudioApplication` needs iOS 17, so the app must stay at 17 or later.
-6. **Audio session.** After voice entry the audio session is deactivated. If music from another app does not resume, check the options passed to `setActive` in `Voice`.
+1. **Interop names.** The calls to `VNDocumentCameraViewController.supported`, `SFSpeechRecognizer.isAvailable()`, `SFSpeechRecognitionResult.isFinal()` and `AVAudioApplication.requestRecordPermissionWithCompletionHandler` compile against the Kotlin/Native platform libraries, but their behavior is untested.
+2. **Image orientation.** `ReceiptCamera.read` assumes the scanned page comes upright, which the document camera normally does. If the rows come out sideways, pass the image orientation to `VNImageRequestHandler`.
+3. **Minimum iOS version.** The framework keeps Kotlin's default minimum iOS version, below the app's 18.0. `AVAudioApplication` needs iOS 17, so the app must stay at 17 or later.
+4. **Audio session.** After voice entry the audio session is deactivated. If music from another app does not resume, check the options passed to `setActive` in `Voice`.
