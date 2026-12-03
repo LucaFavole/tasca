@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -33,10 +34,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
 import app.tasca.domain.Money
@@ -78,6 +81,22 @@ fun SectionCard(
             content()
         }
     }
+}
+
+/**
+ * [cents] in [style], bold and on one line. A long amount or the phone's large text makes it smaller instead of
+ * breaking it over two lines, where a balance is easy to misread. Only where even the smallest size is too wide, such as
+ * a narrow split screen, is its end cut off.
+ */
+@Composable
+fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    Text(
+        Money.format(cents), modifier, color = color, fontWeight = FontWeight.Bold,
+        maxLines = 1, softWrap = false,
+        // The line shrinks with the text, so a smaller amount doesn't sit in a gap.
+        style = style.copy(lineHeight = 1.25.em),
+        autoSize = TextAutoSize.StepBased(maxFontSize = style.fontSize),
+    )
 }
 
 @Composable
