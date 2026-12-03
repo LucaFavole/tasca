@@ -45,5 +45,5 @@ private fun number(value: Double, minDecimals: Int, maxDecimals: Int, grouping: 
         roundingMode = rounding
     }
     val text = formatter.stringFromNumber(NSNumber(double = value)) ?: return value.toString()
-    return if (grouping) groupThousands(text, formatter.groupingSeparator ?: ".", formatter.groupingSize.toInt()) else text
+    return if (grouping) groupThousands(text, formatter.groupingSeparator!!, formatter.groupingSize.toInt()) else text
 }

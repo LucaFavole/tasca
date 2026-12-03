@@ -1,15 +1,10 @@
 import SwiftUI
-import WidgetKit
-#if canImport(UIKit)
 import UIKit
-#else
-import AppKit
-#endif
+import WidgetKit
 
 /// Draws the widgets' SwiftUI views to PNGs from a widget.json, because the simulator offers no command to add a widget
-/// to the Home Screen. It also proves that the widgets' Decodable types read the file the app wrote. The workflow runs
-/// it inside the iOS simulator, where SwiftUI draws Link; on macOS ImageRenderer leaves Link as a placeholder.
-/// Usage: render-widgets <widget.json> <folder>
+/// to the Home Screen. It fails if the widgets' Decodable types cannot read the file the app wrote. It runs inside the
+/// iOS simulator: on macOS, ImageRenderer draws SwiftUI's Link as a placeholder. Usage: render-widgets <widget.json> <folder>
 @main
 struct RenderWidgets {
     static let small = CGSize(width: 170, height: 170)
@@ -33,12 +28,7 @@ struct RenderWidgets {
                 .environment(\.colorScheme, .dark)
             let renderer = ImageRenderer(content: framed)
             renderer.scale = 2
-            #if canImport(UIKit)
-            let png = renderer.uiImage?.pngData()
-            #else
-            let png = renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
-            #endif
-            guard let png else { throw RenderError(name: name) }
+            guard let png = renderer.uiImage?.pngData() else { throw RenderError(name: name) }
             try png.write(to: folder.appendingPathComponent("\(name).png"))
             print("rendered \(name)")
         }

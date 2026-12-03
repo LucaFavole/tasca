@@ -49,24 +49,24 @@ If step 5 fails with an error that App Groups need a paid team, the widgets cann
 
 ## Checks on GitHub's Mac
 
-The repository is public, so GitHub's macOS runners cost nothing. `.github/workflows/ios.yml` runs on every push to `ios-verification`, or by hand from the Actions tab. The artifact `ios-results` of a run holds everything it saved.
+The repository is public, so GitHub's macOS runners cost nothing. `.github/workflows/ios.yml` runs on every pull request and every push to `main` that changes `shared/`, `iosApp/` or the build, and by hand from the Actions tab. It has two jobs, which run side by side. After the build, every check runs even when an earlier one failed, and any failure fails the run. The artifact `ios-results` holds what the job "app" saved.
 
-| Step | What it proves |
+| Job and step | What it checks |
 |---|---|
-| Kotlin tests on the iOS simulator | `commonTest` passes on Kotlin/Native: regexes, dates, `Money.format` and `widget.json` as on the JVM. |
+| Kotlin tests on the iOS simulator | `commonTest` passes on Kotlin/Native: regexes, dates, `Money.format` and `widget.json`, as on the JVM. |
 | Build | The app, the widgets, the control, the Siri intents and the UI tests compile with Xcode 26, signed ad hoc as the simulator allows. |
-| Inspect the bundle | Both bundles are iPhone only, the icon is in the app, the Kotlin header names what Swift calls, and `PrivacyInfo.xcprivacy` declares exactly the required-reason APIs the binaries import (`required-reason-apis.txt`). |
-| Simulator checks | A fresh install opens on Home and asks for notifications; `Documents` holds the database; after one made-up 8,50 € expense, `widget.json` in the App Group lists it with Android's texts. |
-| UI tests | `tasca://add`, `open`, `txn/<id>` and `voice`, with the app open and after it was closed, then each tab and Settings. Screenshots in `ui-tests/`. |
+| Inspect the bundle | Both bundles are iPhone only, the app lists its icon, the Kotlin header names what Swift calls, and each bundle's `PrivacyInfo.xcprivacy` declares exactly the required-reason APIs its binaries import (`required-reason-apis.txt`). |
+| Install on a fresh simulator | Home opens and iOS asks for notifications (screenshot). `Documents` holds the database. After one made-up 8,50 € expense, transaction 1, `widget.json` in the App Group lists it with Android's texts (`check_widget_json.py`). |
+| UI tests | `tasca://add`, `open`, `txn/1` and `voice`, with the app open and after it was closed, land on the right screen; each tab and Settings open. Screenshots in `ui-tests/`. In Xcode, Cmd+U runs the same tests, and the ones that open `txn/1` need that transaction. |
 | Render the widgets | The widgets' own views, drawn inside the simulator from that `widget.json`, in `widgets/`. The simulator has no command to put a widget on the Home Screen. |
 
 ## Feature checks
 
-Each item is **To verify on a Mac**. Tick it only after you see the expected result on the iPhone. Use the simulator first where it says so.
+Each item is **To verify on an iPhone**. Tick it only after you see the expected result there. The workflow already covers the launch, the links and the widgets' look in the simulator.
 
 - [ ] **App launch.** The app opens full screen on the Compose Home screen, with no white bars at the top or bottom. Scrolling is smooth. On the simulator first, then the iPhone.
 - [ ] **Data import from the Android Excel export.** Put the latest Android export in Files. Import it in the app. The account balances, the last 12 month totals and the holdings match the Android app. Importing the same file again adds nothing.
-- [ ] **`tasca://open`.** In Safari on the iPhone, type `tasca://open` in the address bar and confirm. Tasca opens on Home. In the simulator, `xcrun simctl openurl booted tasca://open` does the same.
+- [ ] **`tasca://open`.** In Safari on the iPhone, type `tasca://open` in the address bar and confirm. Tasca comes to the front on the screen it was showing, or on Home after a cold launch. In the simulator, `xcrun simctl openurl booted tasca://open` does the same.
 - [ ] **`tasca://add`.** Same test. Tasca opens on the keypad for a new expense. Try it with the app closed and with it in the background.
 - [ ] **`tasca://voice`.** Same test. Tasca opens and starts voice entry. The first time, iOS asks for microphone and speech permission with the texts from `Info.plist`.
 - [ ] **Balance widget.** Add "Account balance" from the widget gallery in the small and the medium size. Before the app has run, it shows "Open Tasca once". After opening the app, it shows the name and the balance of the account a new expense starts on, the same as an Android widget with no pick. The amount is green when zero or more, red when negative. The background is dark purple with rounded corners. A tap opens Home.
@@ -80,18 +80,12 @@ Each item is **To verify on a Mac**. Tick it only after you see the expected res
 - [ ] **23:00 reminder.** Turn the reminder on in Settings and allow notifications. For a quick test, ask the Kotlin side for a debug trigger two minutes ahead, see `docs/ios-verify-kotlin.md`. The notification "Have you recorded all of today's expenses?" arrives. Tapping it opens Home. Its "Add expense" action opens the keypad.
 - [ ] **Widget refresh after adding an expense.** With the balance widget on the Home Screen, add an expense in the app and go back to the Home Screen. The amount changes within a few seconds.
 
-## Likely first fixes
+## Likely fixes on an iPhone
 
-Ordered from most to least likely to need a change.
+The first builds on GitHub's Mac settled the rest: the `reloadWidgets` closure returns nothing, the framework links, links that arrive before the Compose UI are followed, the icon is in, and Swift builds without warnings. Ordered from most to least likely to need a change.
 
-1. **Done: the Kotlin closure type for `reloadWidgets`.** The first real Xcode build, in December 2026, showed that Swift sees `(() -> Void)?`, as the contract says, so the closure in `TascaApp.swift` returns nothing. The same build needed `gradlew` to be executable in git, and `TARGETED_DEVICE_FAMILY` set on each target, because XcodeGen's iOS defaults set "1,2" there.
-2. **Framework linking.** `project.yml` sets `FRAMEWORK_SEARCH_PATHS` to `$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)` and `OTHER_LDFLAGS` to `-framework Shared`, as JetBrains' template does. If the build says "No such module 'Shared'", check that the Run Script phase ran before Compile Sources and that the folder exists after it. If Gradle fails inside Xcode with a sandbox error, confirm `ENABLE_USER_SCRIPT_SANDBOXING` is No and run `./gradlew --stop`.
-3. **`IosApp.open` before the Compose UI exists.** On a cold launch from the control or Siri, `perform()` can call `IosApp.shared.open(url:)` before `mainViewController()` has run. The Kotlin side must keep the link and apply it once the UI is up. If a cold launch lands on Home instead of the keypad, this is why.
-4. **Italian App Shortcut phrases.** They are in `iosApp/iosApp/it.lproj/AppShortcuts.strings`, keyed by the English phrases with `${applicationName}`. If Xcode reports a phrase mismatch, or Italian Siri does not respond, convert the file to a String Catalog: in Xcode, right-click it and choose "Migrate to String Catalog". Check that `it` appears under Project > Info > Localizations.
-5. **Two links in the small quick-add widget.** Apple's documentation says `systemSmall` supports several `Link` views next to one `widgetURL`. If both buttons open the keypad, the links were ignored. Then make the widget medium-only or move the microphone to the control.
-6. **The control opening the app.** Apple requires the `OpenIntent` to be built into both the app and the extension. `Common/` is in both target source lists. If the control does nothing, check that `TascaLink.swift` shows both targets under Target Membership in Xcode.
-7. **`openAppWhenRun` is deprecated on the iOS 26 SDK.** Expect a warning, not an error. If the target is raised to 26, replace it with `supportedModes`.
-8. **App Groups on a free account.** Not confirmed by Apple's documentation, see the plan's risks. If signing refuses it, the balance widget shows "Open Tasca once" forever until the Developer Program.
-9. **Done: the app icon.** `iosApp/iosApp/Assets.xcassets/AppIcon.appiconset` holds the pocket with the gold coin, by albemiglio, from PR #1. `icon-1024.png` is the source for every other size, Android's included.
-10. **The balance widget's picker.** `BalanceFigureQuery` reads `widget.json` each time the picker opens. If "Show" lists only Total and Net worth, the extension cannot read the App Group, or the app has not written the file yet. If the widget keeps an old pick after the app deletes that account, check that `BalanceSnapshot.shown` gets the stored id and falls back to `defaultId`.
-11. **Swift concurrency warnings.** The project uses Swift 5 language mode to keep the static properties and the `TascaRouter` closure free of Swift 6 isolation errors. Warnings about `Sendable` or main-actor isolation are expected and harmless for now.
+1. **Italian App Shortcut phrases.** They are in `iosApp/iosApp/it.lproj/AppShortcuts.strings`, keyed by the English phrases with `${applicationName}`. If Xcode reports a phrase mismatch, or Italian Siri does not respond, convert the file to a String Catalog: in Xcode, right-click it and choose "Migrate to String Catalog". Check that `it` appears under Project > Info > Localizations.
+2. **Two links in the small quick-add widget.** Apple's documentation says `systemSmall` supports several `Link` views next to one `widgetURL`. If both buttons open the keypad, the links were ignored. Then make the widget medium-only or move the microphone to the control.
+3. **The control opening the app.** Apple requires the `OpenIntent` to be built into both the app and the extension. `Common/` is in both target source lists. If the control does nothing, check that `TascaLink.swift` shows both targets under Target Membership in Xcode.
+4. **App Groups on a free account.** Not confirmed by Apple's documentation, see the plan's risks. If signing refuses it, the balance widget shows "Open Tasca once" forever until the Developer Program.
+5. **The balance widget's picker.** `BalanceFigureQuery` reads `widget.json` each time the picker opens. If "Show" lists only Total and Net worth, the extension cannot read the App Group, or the app has not written the file yet. If the widget keeps an old pick after the app deletes that account, check that `BalanceSnapshot.shown` gets the stored id and falls back to `defaultId`.
