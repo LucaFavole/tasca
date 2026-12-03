@@ -223,22 +223,4 @@ object ReceiptParser {
         }
         return true
     }
-
-    /** Edit-distance similarity; short words must match exactly, since one wrong letter changes them completely. */
-    private fun similar(a: String, b: String, min: Double = 0.75): Boolean {
-        if (a == b) return true
-        if (b.length < 5 || a.length < 4) return false
-        return 1.0 - levenshtein(a, b).toDouble() / maxOf(a.length, b.length) >= min
-    }
-
-    private fun levenshtein(a: String, b: String): Int {
-        var prev = IntArray(b.length + 1) { it }
-        for (i in 1..a.length) {
-            val cur = IntArray(b.length + 1)
-            cur[0] = i
-            for (j in 1..b.length) cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
-            prev = cur
-        }
-        return prev[b.length]
-    }
 }

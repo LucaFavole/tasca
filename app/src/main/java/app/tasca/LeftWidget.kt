@@ -80,12 +80,13 @@ class LeftWidget : AppWidgetProvider() {
 }
 
 internal fun BroadcastReceiver.inBackground(block: suspend () -> Unit) {
-    val pending = goAsync()
+    // Null when the receiver is called outside a broadcast, as Robolectric does when it places a widget.
+    val pending: BroadcastReceiver.PendingResult? = goAsync()
     CoroutineScope(Dispatchers.IO).launch {
         try {
             runCatching { block() }
         } finally {
-            pending.finish()
+            pending?.finish()
         }
     }
 }
