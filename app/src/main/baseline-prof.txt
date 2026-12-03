@@ -1,0 +1,6 @@
+# Baseline profile for Tasca's own code, in this module and in shared.
+# Compose and the other libraries ship profiles for their own code, but nothing told the phone to compile the app's
+# screens ahead of time, so after every install they ran interpreted until the phone recompiled the app overnight.
+# The app is small, so all of it is listed instead of profiling which methods start up.
+HSPLapp/tasca/**->**(**)**
+Lapp/tasca/**;
