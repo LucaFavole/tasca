@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -25,10 +23,8 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +51,7 @@ import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
 import app.tasca.ui.PartColor
 import app.tasca.ui.components.Donut
+import app.tasca.ui.components.ScrollingSheet
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.components.chartColors
 import app.tasca.ui.components.noDataGrey
@@ -136,35 +133,33 @@ internal fun ChartCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LargeChart(title: String, parts: List<DonutPart>, colorOf: (PartColor) -> Color, values: Values, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(16.dp))
-            Donut(
-                parts.map { Arc(it.cents, colorOf(it.color)) },
-                Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.8f).aspectRatio(1f), thickness = 30.dp,
-            ) {
-                val top = parts.first()
-                Column(Modifier.padding(horizontal = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(top.percent, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(
-                        top.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+    ScrollingSheet(onDismiss) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(16.dp))
+        Donut(
+            parts.map { Arc(it.cents, colorOf(it.color)) },
+            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.8f).aspectRatio(1f), thickness = 30.dp,
+        ) {
+            val top = parts.first()
+            Column(Modifier.padding(horizontal = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(top.percent, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    top.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.height(16.dp))
-            val total = parts.sumOf { it.cents }
-            val named = parts.flatMap { it.members.ifEmpty { listOf(it) } }
-            for (p in named) if (shown(p.cents * 100.0 / total, named.size)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(Modifier.size(12.dp).clip(CircleShape).background(colorOf(p.color)))
-                    Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(values.of(p), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
+        }
+        Spacer(Modifier.height(16.dp))
+        val total = parts.sumOf { it.cents }
+        val named = parts.flatMap { it.members.ifEmpty { listOf(it) } }
+        for (p in named) if (shown(p.cents * 100.0 / total, named.size)) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(12.dp).clip(CircleShape).background(colorOf(p.color)))
+                Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(values.of(p), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
