@@ -104,7 +104,7 @@ jobs:
             < /dev/null 2>&1 | tee "$OUT/ui-tests.log" | grep -E "Test Case|error:|\*\* TEST"
 
       - name: Export the UI test screenshots
-        if: always()
+        continue-on-error: true
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui-tests.xcresult" --output-path "$RUNNER_TEMP/attachments"
           python3 .github/ios/name_attachments.py "$RUNNER_TEMP/attachments" "$OUT/ui-tests"
