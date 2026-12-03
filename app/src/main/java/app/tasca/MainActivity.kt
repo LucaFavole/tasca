@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Id of a transaction to open, sent by the recent activity widget. */
         const val EXTRA_TXN = "txn"
-        /** Sent by the breakdown widgets: open Stats on Investments. */
+        /** Sent by the breakdown widgets: open Investments › Breakdown. */
         const val EXTRA_INVESTMENTS = "investments"
 
         /** With [EXTRA_INVESTMENTS], the name of the BreakdownChart to open large. */

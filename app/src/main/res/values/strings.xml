@@ -3,7 +3,7 @@
     <string name="widget_typing_description">Type an expense like \"3,20 caffè cornetto\" and send: it is saved at once</string>
     <string name="widget_left_description">The balance of an account you choose</string>
     <string name="widget_recent_description">Your latest transactions; tap one to open it</string>
-    <string name="widget_regions_description">Your stocks by region, as in Stats › Investments</string>
-    <string name="widget_sectors_description">Your stocks by sector, as in Stats › Investments</string>
-    <string name="widget_sizes_description">Your stocks by company size, as in Stats › Investments</string>
+    <string name="widget_regions_description">Your stocks by region, as in Investments › Breakdown</string>
+    <string name="widget_sectors_description">Your stocks by sector, as in Investments › Breakdown</string>
+    <string name="widget_sizes_description">Your stocks by company size, as in Investments › Breakdown</string>
 </resources>

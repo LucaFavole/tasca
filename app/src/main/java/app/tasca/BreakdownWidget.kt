@@ -22,8 +22,8 @@ import app.tasca.ui.components.donutArcs
 import app.tasca.ui.theme.WidgetColors
 
 /**
- * Home-screen widget with one donut of Stats › Investments, the same parts in the same colours, with percents but no
- * amounts. It draws what is stored and never fetches; tapping it opens Stats on Investments. With
+ * Home-screen widget with one donut of Investments › Breakdown, the same parts in the same colours, with percents but
+ * no amounts. It draws what is stored and never fetches; tapping it opens Investments › Breakdown. With
  * [Features.investmentBreakdown] off it says it is not available, and a tap just opens the app.
  */
 abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetProvider() {
@@ -59,7 +59,7 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
             }
         }
 
-        /** Opens Stats on Investments with [chart]'s donut large, every part named. */
+        /** Opens Investments › Breakdown with [chart]'s donut large, every part named. */
         internal fun opening(context: Context, chart: BreakdownChart): PendingIntent = PendingIntent.getActivity(
             context, 200 + chart.ordinal,
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_INVESTMENTS, true)

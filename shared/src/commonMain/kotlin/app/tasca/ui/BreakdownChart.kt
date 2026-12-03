@@ -42,7 +42,7 @@ private val SHORT = mapOf(
     "Other sectors" to "Others",
 )
 
-/** The three donuts of Stats › Investments, which the home-screen widgets show too. */
+/** The three donuts of Investments › Breakdown, which the home-screen widgets show too. */
 enum class BreakdownChart(val title: String) {
     REGIONS("Regions"),
     SECTORS("Sectors"),
