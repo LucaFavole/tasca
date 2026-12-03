@@ -1,5 +1,6 @@
 package app.tasca.ui
 
+import app.tasca.domain.groupThousands
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -40,8 +41,9 @@ private fun number(value: Double, minDecimals: Int, maxDecimals: Int, grouping: 
         this.locale = locale
         minimumFractionDigits = minDecimals.toULong()
         maximumFractionDigits = maxDecimals.toULong()
-        usesGroupingSeparator = grouping
+        usesGroupingSeparator = false
         roundingMode = rounding
     }
-    return formatter.stringFromNumber(NSNumber(double = value)) ?: value.toString()
+    val text = formatter.stringFromNumber(NSNumber(double = value)) ?: return value.toString()
+    return if (grouping) groupThousands(text, formatter.groupingSeparator ?: ".", formatter.groupingSize.toInt()) else text
 }

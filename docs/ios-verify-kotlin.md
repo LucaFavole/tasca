@@ -31,14 +31,14 @@ Tick an item only after you see the expected result. Use the simulator where the
 
 ### App and data
 
-- [ ] **Launch.** The app opens on Home with the bottom bar Home, Accounts, Stats and Plan, and the orange + button. A fresh install shows the account "Main" under Accounts and the default categories on the keypad.
+- [ ] **Launch.** The app opens on Home with the bottom bar Home, Accounts, Stats and Investments, and the orange + button. Plan opens from Home. A fresh install shows the account "Main" under Accounts and the default categories on the keypad.
 - [ ] **Data location.** In the simulator, run `xcrun simctl get_app_container booted app.tasca data`. The folder `Documents` holds `tasca.db` and `settings.preferences_pb`.
 - [ ] **Theme and currency.** Settings > Appearance switches between system, light and dark at once. Close the app and open it again: the choice stays. Setting the currency to `usd` shows `USD`, and `XYZ` shows "Unknown currency XYZ".
 - [ ] **Dates and numbers.** With the iPhone in Italian, a transaction from five days ago shows a day header such as "lun 5 ott". Stats shows months as "ott 2026". Investments shows quantities as "1.234,5679" and percentages as "+1,25%". These must read the same as on Android for the same data.
 - [ ] **Keyboard.** On the keypad, tap the note field. The keyboard appears and the number keys hide, as on Android. Close the keyboard and the keys come back.
 - [ ] **Back.** Every screen below the tabs has a back arrow that returns to the screen before it. Try the edge swipe too, and note whether it works. On Home, open the search, then pick Transactions and Income. If the edge swipe works, each swipe undoes one of them, as Back does on Android: first the search closes, then Income, then the list goes back to categories.
 - [ ] **Swipe to delete.** On Home, show Transactions and swipe a row to the left. It goes, and the snackbar shows "Deleted" with Undo for longer than a plain message. Undo puts it back. A swipe to the right does nothing.
-- [ ] **Settings from every tab.** Home, Accounts, Stats and Plan each show a gear that opens Settings. Back returns to the tab.
+- [ ] **Settings from every tab.** Home, Accounts, Stats and Investments each show a gear that opens Settings. Back returns to the tab.
 - [ ] **Default accounts.** With accounts named Main and Risparmi, a new expense starts on Main and a new income on Risparmi. Pick another account by hand, then switch between Expense and Income: the account stays. Settings > Default accounts shows Main for Expenses and Risparmi for Income. Pick another account for Expenses, close the app and open it again: Settings still shows it, and a new expense starts on it.
 
 ### Links
