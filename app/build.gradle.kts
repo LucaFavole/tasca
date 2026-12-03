@@ -53,4 +53,6 @@ dependencies {
     testImplementation("androidx.test:core:1.7.0")
     testImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
+    // The empty activity createComposeRule() hosts a composable in, for tests that render one piece of UI alone.
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.12.1")
 }
