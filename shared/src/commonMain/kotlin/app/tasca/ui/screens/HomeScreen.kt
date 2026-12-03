@@ -68,6 +68,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.HomeView
 import app.tasca.ui.formatDate
 import app.tasca.ui.components.Donut
+import app.tasca.ui.components.Amount
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.LegendRow
 import app.tasca.ui.components.Slice
@@ -167,7 +168,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                         }, SegmentedButtonDefaults.itemShape(i, 2), icon = {}) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(if (k == TxnKind.EXPENSE) "Expenses" else "Income", style = MaterialTheme.typography.labelMedium)
-                                Text(Money.format(cents), fontWeight = FontWeight.Bold, color = kindColor(k))
+                                Amount(cents, MaterialTheme.typography.titleLarge, color = kindColor(k))
                             }
                         }
                     }
@@ -249,13 +250,14 @@ fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: 
     val current = balances.firstOrNull { it.id == selected }
     val cents = current?.balanceCents ?: balances.sumOf { it.balanceCents }
     Box {
-        TextButton(onClick = { open = true }) {
+        // Not a pill: its round ends would clip the corners of the tall name and total.
+        TextButton(onClick = { open = true }, shape = MaterialTheme.shapes.medium) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(current?.name ?: "Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (showBalance) Text(Money.format(cents), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         DropdownMenu(open, { open = false }) {

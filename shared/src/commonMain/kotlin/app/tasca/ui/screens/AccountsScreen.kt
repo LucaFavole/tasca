@@ -56,6 +56,7 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.components.Amount
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlin.math.abs
@@ -93,7 +94,7 @@ fun AccountsScreen(
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (holdings.isEmpty()) "Total" else "Net worth", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.format(total + all.gainCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Amount(total + all.gainCents, MaterialTheme.typography.displaySmall)
                     if (holdings.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Cash ${Money.format(total - all.investedCents)}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("|", color = MaterialTheme.colorScheme.outlineVariant)
