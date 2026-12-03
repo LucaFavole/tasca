@@ -182,7 +182,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                     }
                 }
                 totals.forEach { t ->
-                    item(key = t.categoryId) {
+                    item(key = t.categoryId, contentType = "category") {
                         LegendRow(t.icon, Color(t.color), t.name, if (sum > 0) (t.totalCents * 100.0 / sum).roundToLong().toInt() else 0, t.totalCents) {
                             vm.homeCategory.value = t.categoryId
                             vm.homeListKind.value = null
@@ -203,7 +203,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 val shown = if (listKind == null) rows else rows.filter { it.kind == listKind }
                 if (shown.isEmpty()) item { EmptyHint("No transactions match") }
                 shown.groupBy { it.date }.forEach { (date, dayRows) ->
-                    item(key = "d$date") {
+                    item(key = "d$date", contentType = "day") {
                         val net = dayRows.sumOf {
                             when (it.kind) { TxnKind.INCOME -> it.amountCents; TxnKind.EXPENSE -> -it.amountCents; else -> 0 }
                         }
@@ -212,7 +212,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                             if (net != 0L) Text(Money.signed(net), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    items(dayRows, key = { it.id }) { row ->
+                    items(dayRows, key = { it.id }, contentType = { "txn" }) { row ->
                         // Never settle as dismissed: the delete removes the row anyway, and the state is saved under the row's
                         // key, so a row brought back by Undo would otherwise return still swiped away and stop swiping.
                         val swipe = rememberSwipeToDismissBoxState(confirmValueChange = {
@@ -222,11 +222,14 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                         SwipeToDismissBox(
                             swipe, enableDismissFromStartToEnd = false,
                             backgroundContent = {
-                                Box(
-                                    Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.errorContainer)
-                                        .padding(horizontal = 20.dp),
-                                    contentAlignment = Alignment.CenterEnd,
-                                ) { Icon(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.onErrorContainer) }
+                                // Only while the row moves: at rest the row hides it, and building it for every row slows scrolling.
+                                if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                                    Box(
+                                        Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.errorContainer)
+                                            .padding(horizontal = 20.dp),
+                                        contentAlignment = Alignment.CenterEnd,
+                                    ) { Icon(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.onErrorContainer) }
+                                }
                             },
                         ) {
                             Box(Modifier.background(MaterialTheme.colorScheme.background)) { TxnItem(row, selected) { onEditTxn(row.id) } }
