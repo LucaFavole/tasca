@@ -1,5 +1,8 @@
 package app.tasca.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -139,7 +142,12 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (tab == null) padding.calculateBottomPadding() else 0.dp)) {
-            NavHost(nav, startDestination = Tab.HOME.route) {
+            NavHost(
+                nav, startDestination = Tab.HOME.route,
+                // Navigation's own cross-fade takes 700 ms, which feels like lag on every tab and screen.
+                enterTransition = { fadeIn(tween(SCREEN_FADE_MS)) },
+                exitTransition = { fadeOut(tween(SCREEN_FADE_MS)) },
+            ) {
                 composable(Tab.HOME.route) {
                     HomeScreen(vm, padding, onEditTxn = { nav.navigate("txn?id=$it") }, onPlan = { nav.navigate("plan") }, onSettings = { nav.navigate("settings") })
                 }
@@ -192,6 +200,8 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         }
     }
 }
+
+private const val SCREEN_FADE_MS = 250
 
 /** The "id" argument, or null for -1, which routes use for something new. */
 private fun NavBackStackEntry.id(): Long? = arguments!!.read { getLong("id") }.takeIf { it >= 0 }

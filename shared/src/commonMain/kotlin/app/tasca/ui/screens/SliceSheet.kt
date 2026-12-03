@@ -2,16 +2,12 @@ package app.tasca.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -28,6 +24,7 @@ import app.tasca.domain.Countries
 import app.tasca.domain.SliceDetail
 import app.tasca.ui.DonutPart
 import app.tasca.ui.PartColor
+import app.tasca.ui.components.ScrollingSheet
 import kotlinx.coroutines.launch
 
 /**
@@ -47,24 +44,22 @@ internal fun SliceSheet(
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val noData = part.color == PartColor.NoData
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text(part.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Caption("${values.of(part)} of your stocks")
-            if (detail.countries.isNotEmpty()) {
-                Heading("Countries")
-                val rows = detail.countries.size
-                detail.countries.filter { shown(it.pct, rows) }.forEach { SheetLine(Countries.name(it.key!!), values.of(it.pct, it.cents)) }
-            }
-            Heading("Held through")
-            if (noData) Caption("Tap one to open it.")
-            for (c in detail.holdings) {
-                val id = holdings.firstOrNull { it.symbol == c.symbol }?.id
-                val open: (() -> Unit)? = if (noData && id != null) {
-                    { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); onEdit(id) } }
-                } else null
-                SheetLine(c.name, values.of(c.pct, c.cents), open)
-            }
+    ScrollingSheet(onDismiss, state) {
+        Text(part.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Caption("${values.of(part)} of your stocks")
+        if (detail.countries.isNotEmpty()) {
+            Heading("Countries")
+            val rows = detail.countries.size
+            detail.countries.filter { shown(it.pct, rows) }.forEach { SheetLine(Countries.name(it.key!!), values.of(it.pct, it.cents)) }
+        }
+        Heading("Held through")
+        if (noData) Caption("Tap one to open it.")
+        for (c in detail.holdings) {
+            val id = holdings.firstOrNull { it.symbol == c.symbol }?.id
+            val open: (() -> Unit)? = if (noData && id != null) {
+                { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); onEdit(id) } }
+            } else null
+            SheetLine(c.name, values.of(c.pct, c.cents), open)
         }
     }
 }
