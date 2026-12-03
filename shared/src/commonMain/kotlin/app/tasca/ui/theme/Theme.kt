@@ -16,7 +16,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** The colours picked in Settings › Appearance, each in a light and a dark version unless [darkOnly]. */
 enum class ColorTheme(val label: String, val darkOnly: Boolean = false) {
-    VIOLET("Violet"), PROFESSIONAL("Professional"), FOREST("Forest"), GRAPHITE("Graphite"),
+    VIOLET("Violet"), TASCA("Tasca"), PROFESSIONAL("Professional"), FOREST("Forest"), GRAPHITE("Graphite"),
     WALLPAPER("Wallpaper"), MIDNIGHT("Midnight", darkOnly = true),
 }
 
@@ -68,6 +68,18 @@ private val VioletLight = Look(
     Color.White, c(0xFFF7F6FC), c(0xFFF1F0F8), Color.White, c(0xFFEDEBF7), c(0xFFE5E3F1), c(0xFFE6E4F2),
     c(0xFF1B1B26), c(0xFF5A5A6E), c(0xFFB9B8CC), c(0xFFDCDAEA),
 )
+// Tasca's brass, on paper in light and on denim in dark, by albemiglio. The light brass is a shade darker than his, so that
+// it reads as text on dialogs too.
+private val TascaDark = Look(
+    c(0xFFE3AE4B), c(0xFF1B1A17), c(0xFF3A2C12), c(0xFFF7DFA8), c(0xFFE3AE4B), c(0xFF1B1A17), c(0xFF3A2C12), c(0xFF86AEE0),
+    c(0xFF0C1016), c(0xFF11151C), c(0xFF161B24), c(0xFF1C222D), c(0xFF232A36), c(0xFF2B3340), c(0xFF262D39),
+    c(0xFFECE9E1), c(0xFFA8A59B), c(0xFF7F8794), c(0xFF2D3542),
+)
+private val TascaLight = Look(
+    c(0xFF905300), Color.White, c(0xFFF3E3C6), c(0xFF5A3300), c(0xFF905300), Color.White, c(0xFFF3E3C6), c(0xFF2F5D8F),
+    Color.White, c(0xFFF6F3EC), c(0xFFF0ECE3), Color.White, c(0xFFECE7DC), c(0xFFE4DED1), c(0xFFE9E4D9),
+    c(0xFF1B1A17), c(0xFF645E53), c(0xFF8A8377), c(0xFFE3DDD0),
+)
 private val ProfessionalDark = Look(
     c(0xFF7FA7D9), c(0xFF0B1A2E), c(0xFF1E3550), c(0xFFD6E4F5), c(0xFFC9A961), c(0xFF241A05), c(0xFF25364A), c(0xFF6FB3A8),
     c(0xFF0A0E14), c(0xFF0F141B), c(0xFF151B24), c(0xFF1A212B), c(0xFF212934), c(0xFF29323E), c(0xFF232B36),
@@ -107,6 +119,7 @@ private val Midnight = Look(
 /** This theme's colours; [wallpaper] is used by the Wallpaper theme, which falls back to Violet without it. */
 internal fun ColorTheme.look(dark: Boolean, wallpaper: Look?): Look = when (this) {
     ColorTheme.VIOLET -> if (dark) VioletDark else VioletLight
+    ColorTheme.TASCA -> if (dark) TascaDark else TascaLight
     ColorTheme.PROFESSIONAL -> if (dark) ProfessionalDark else ProfessionalLight
     ColorTheme.FOREST -> if (dark) ForestDark else ForestLight
     ColorTheme.GRAPHITE -> if (dark) GraphiteDark else GraphiteLight
