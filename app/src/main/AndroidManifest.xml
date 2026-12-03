@@ -36,7 +36,7 @@
                 android:resource="@xml/widget_quick_add" />
         </receiver>
         <receiver
-            android:name=".TypeWidget"
+            android:name=".TypingWidget"
             android:exported="false"
             android:label="Tasca type an expense">
             <intent-filter>
@@ -45,10 +45,10 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_type" />
+                android:resource="@xml/widget_typing" />
         </receiver>
         <activity
-            android:name=".TypeActivity"
+            android:name=".TypingActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity=""

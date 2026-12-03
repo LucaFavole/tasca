@@ -18,9 +18,9 @@ private fun levenshtein(a: String, b: String): Int {
     return prev[b.length]
 }
 
-/** [s] in lowercase without accents, so "Caffè" and "caffe" compare equal. */
-internal fun fold(s: String): String = buildString {
-    for (c in s.lowercase()) {
+/** This text in lowercase without accents, so "Caffè" and "caffe" compare equal. */
+internal fun String.searchKey(): String = buildString {
+    for (c in this@searchKey.lowercase()) {
         append(
             when (c) {
                 'à', 'á', 'â', 'ä' -> 'a'

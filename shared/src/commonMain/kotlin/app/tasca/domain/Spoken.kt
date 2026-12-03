@@ -11,10 +11,12 @@ import kotlinx.datetime.minus
 /** What a short spoken sentence such as "15 euro pranzo" or "ricevuto 200 stipendio" says about a new transaction. */
 data class Spoken(val amountCents: Long?, val kind: TxnKind, val categoryId: Long?, val note: String, val date: LocalDate)
 
-/** A category whose name, or one of the keywords that style it, starts one of [words]; "Altro" is never guessed. */
-fun guessCategory(words: List<String>, candidates: List<Category>): Category? =
-    candidates.firstOrNull { c -> c.name.lowercase() != "altro" && words.any { it.startsWith(c.name.lowercase().take(5)) } }
-        ?: Defaults.iconFor(words)?.let { icon -> candidates.firstOrNull { it.icon == icon } }
+/** A category whose name, or one of the keywords that style it, starts one of [words]; Altro is never guessed. */
+fun guessCategory(words: List<String>, candidates: List<Category>): Category? {
+    val choices = candidates - setOfNotNull(Defaults.catchAll(candidates))
+    return choices.firstOrNull { c -> words.any { it.startsWith(c.name.lowercase().take(5)) } }
+        ?: words.firstNotNullOfOrNull { w -> Defaults.iconFor(w)?.let { icon -> choices.firstOrNull { it.icon == icon } } }
+}
 
 object SpokenParser {
     private val INCOME = listOf("entrat", "ricevut", "incass", "guadagn", "stipend", "income", "received", "salary")
