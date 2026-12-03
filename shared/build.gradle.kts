@@ -83,6 +83,8 @@ kotlin {
 
 // PNGs of the screens rendered in jvmTest, only when asked for: ./gradlew :shared:jvmTest -Pscreenshots=<folder>
 tasks.withType<Test>().configureEach {
+    // the screen tests look for English text
+    systemProperty("tasca.language", "en")
     providers.gradleProperty("screenshots").orNull?.let { systemProperty("tasca.screenshots", it) }
 }
 

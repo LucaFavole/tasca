@@ -16,13 +16,19 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** The colours picked in Settings › Appearance, each in a light and a dark version unless [darkOnly]. */
 enum class ColorTheme(val label: String, val darkOnly: Boolean = false) {
-    VIOLET("Violet"), PROFESSIONAL("Professional"), FOREST("Forest"), GRAPHITE("Graphite"),
-    WALLPAPER("Wallpaper"), MIDNIGHT("Midnight", darkOnly = true),
+    TASCA("Tasca"), PROFESSIONAL("Professional"), FOREST("Forest"), GRAPHITE("Graphite"),
+    WALLPAPER("Wallpaper"), MIDNIGHT("Midnight", darkOnly = true);
+
+    companion object {
+        // "VIOLET" was the default theme's name before Tasca got its own colours
+        
+        fun parse(name: String): ColorTheme? = if (name == "VIOLET") TASCA else entries.firstOrNull { it.name == name }
+    }
 }
 
-data class MoneyColors(val income: Color, val expense: Color, val transfer: Color)
+data class MoneyColors(val income: Color, val expense: Color, val transfer: Color, val over: Color)
 
-val LocalMoneyColors = staticCompositionLocalOf { MoneyColors(Color.Green, Color.Red, Color.Blue) }
+val LocalMoneyColors = staticCompositionLocalOf { MoneyColors(Color.Green, Color.Black, Color.Blue, Color.Red) }
 
 /** The wallpaper's colours where the system offers them, else null. */
 @Composable
@@ -45,29 +51,33 @@ internal class Look(
         tertiary = third, background = ground, onBackground = text, surface = ground, onSurface = text,
         surfaceVariant = variant, onSurfaceVariant = subtext, surfaceContainerLowest = lowest, surfaceContainerLow = low,
         surfaceContainer = mid, surfaceContainerHigh = high, surfaceContainerHighest = highest,
-        outline = line, outlineVariant = faintLine, error = Color(0xFFFF6B6B),
+        outline = line, outlineVariant = faintLine, error = TascaColors.over(true),
     ) else lightColorScheme(
         primary = accent, onPrimary = onAccent, primaryContainer = accentBox, onPrimaryContainer = onAccentBox,
         secondary = second, onSecondary = onSecond, secondaryContainer = secondBox, onSecondaryContainer = onAccentBox,
         tertiary = third, background = ground, onBackground = text, surface = ground, onSurface = text,
         surfaceVariant = variant, onSurfaceVariant = subtext, surfaceContainerLowest = lowest, surfaceContainerLow = low,
         surfaceContainer = mid, surfaceContainerHigh = high, surfaceContainerHighest = highest,
-        outline = line, outlineVariant = faintLine, error = Color(0xFFD93F3F),
+        outline = line, outlineVariant = faintLine, error = TascaColors.over(false),
     )
 }
 
 private fun c(argb: Long) = Color(argb)
 
-private val VioletDark = Look(
-    c(0xFF8B7CFF), c(0xFF14102E), c(0xFF2E2766), c(0xFFE4DFFF), c(0xFFFF8A65), c(0xFF2B1006), c(0xFF342D6E), c(0xFF4ECDC4),
-    c(0xFF0A0B14), c(0xFF0E0F1A), c(0xFF151626), c(0xFF1A1B2D), c(0xFF222338), c(0xFF2B2C43), c(0xFF242538),
-    c(0xFFE6E6F0), c(0xFFB3B4C8), c(0xFF4A4B63), c(0xFF2F3046),
-)
-private val VioletLight = Look(
-    c(0xFF5B4BE0), Color.White, c(0xFFE4DFFF), c(0xFF1A1060), c(0xFFE8613C), Color.White, c(0xFFE4DFFF), c(0xFF14998F),
-    Color.White, c(0xFFF7F6FC), c(0xFFF1F0F8), Color.White, c(0xFFEDEBF7), c(0xFFE5E3F1), c(0xFFE6E4F2),
-    c(0xFF1B1B26), c(0xFF5A5A6E), c(0xFFB9B8CC), c(0xFFDCDAEA),
-)
+private val TascaDark = TascaColors.run {
+    Look(
+        brass, ink, brassNight, brassNightText, brass, ink, brassNight, transfer(true),
+        Color(0xFF0C1016), denim, Color(0xFF161B24), denimCard, Color(0xFF232A36), Color(0xFF2B3340), Color(0xFF262D39),
+        chalk, chalkSoft, denimLine, Color(0xFF2D3542),
+    )
+}
+private val TascaLight = TascaColors.run {
+    Look(
+        brassDeep, Color.White, brassBox, brassBoxText, brassDeep, Color.White, brassBox, transfer(false),
+        card, paper, Color(0xFFF0ECE3), card, Color(0xFFECE7DC), Color(0xFFE4DED1), Color(0xFFE9E4D9),
+        ink, inkSoft, line, Color(0xFFE3DDD0),
+    )
+}
 private val ProfessionalDark = Look(
     c(0xFF7FA7D9), c(0xFF0B1A2E), c(0xFF1E3550), c(0xFFD6E4F5), c(0xFFC9A961), c(0xFF241A05), c(0xFF25364A), c(0xFF6FB3A8),
     c(0xFF0A0E14), c(0xFF0F141B), c(0xFF151B24), c(0xFF1A212B), c(0xFF212934), c(0xFF29323E), c(0xFF232B36),
@@ -106,11 +116,11 @@ private val Midnight = Look(
 
 /** This theme's colours; [wallpaper] is used by the Wallpaper theme, which falls back to Violet without it. */
 internal fun ColorTheme.look(dark: Boolean, wallpaper: Look?): Look = when (this) {
-    ColorTheme.VIOLET -> if (dark) VioletDark else VioletLight
+    ColorTheme.TASCA -> if (dark) TascaDark else TascaLight
     ColorTheme.PROFESSIONAL -> if (dark) ProfessionalDark else ProfessionalLight
     ColorTheme.FOREST -> if (dark) ForestDark else ForestLight
     ColorTheme.GRAPHITE -> if (dark) GraphiteDark else GraphiteLight
-    ColorTheme.WALLPAPER -> wallpaper ?: ColorTheme.VIOLET.look(dark, null)
+    ColorTheme.WALLPAPER -> wallpaper ?: ColorTheme.TASCA.look(dark, null)
     ColorTheme.MIDNIGHT -> Midnight
 }
 
@@ -127,8 +137,7 @@ fun ColorTheme.isDark(mode: ThemeMode, systemDark: Boolean) = darkOnly || when (
     ThemeMode.DARK -> true
 }
 
-internal fun incomeColor(dark: Boolean) = if (dark) Color(0xFF3DDC97) else Color(0xFF12A36B)
-internal fun expenseColor(dark: Boolean) = if (dark) Color(0xFFFF7A7A) else Color(0xFFD93F3F)
+internal fun incomeColor(dark: Boolean) = TascaColors.income(dark)
 
 /** The colour themes this device can show. */
 @Composable
@@ -138,18 +147,19 @@ fun availableColorThemes(): List<ColorTheme> {
 }
 
 @Composable
-fun TascaTheme(mode: ThemeMode, colorTheme: ColorTheme = ColorTheme.VIOLET, content: @Composable () -> Unit) {
+fun TascaTheme(mode: ThemeMode, colorTheme: ColorTheme = ColorTheme.TASCA, content: @Composable () -> Unit) {
     val dark = colorTheme.isDark(mode, isSystemInDarkTheme())
     val colors = colorTheme.scheme(dark)
-    val money = MoneyColors(incomeColor(dark), expenseColor(dark), colors.primary)
+    val money = MoneyColors(incomeColor(dark), colors.onSurface, TascaColors.transfer(dark), TascaColors.over(dark))
     SystemBarIcons(dark)
-    androidx.compose.runtime.CompositionLocalProvider(LocalMoneyColors provides money) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalMoneyColors provides money, LocalDarkTheme provides dark) {
         MaterialTheme(
             colorScheme = colors,
+            typography = TascaTypography,
             shapes = Shapes(
                 small = RoundedCornerShape(10.dp),
-                medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(24.dp),
+                medium = RoundedCornerShape(14.dp),
+                large = RoundedCornerShape(20.dp),
             ),
             content = content,
         )

@@ -1,5 +1,6 @@
 package app.tasca.ui.screens
 
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,7 +42,16 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
+import app.tasca.ui.components.Segmented
+import app.tasca.ui.components.scrollIndicator
+import app.tasca.ui.trOne
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -174,6 +184,7 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
     // Set once the draft is filled, so a draft restored after rotation or process death isn't overwritten.
     var filled by rememberSaveable { mutableStateOf(false) }
     var repeat by rememberSaveable { mutableStateOf<Frequency?>(null) }
+    var more by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val selected by vm.selectedAccount.collectAsStateWithLifecycle()
@@ -204,9 +215,13 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            DraftFields(vm, draft)
-            if (txnId == null) {
+        val scroll = rememberScrollState()
+        val indicator = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        Box(Modifier.weight(1f).scrollIndicator(scroll, indicator)) {
+        Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp)) {
+            val details = more || draft.note.isNotBlank() || draft.date != today() || repeat != null
+            DraftFields(vm, draft, details = details, onMore = { more = true })
+            if (txnId == null && details) {
                 Label("Repeat")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(repeat == null, { repeat = null }, label = { Text("Never") })
@@ -229,6 +244,11 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
                 )
             }
             Spacer(Modifier.height(16.dp))
+        }
+        if (scroll.canScrollForward) Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))),
+        )
         }
         Keypad(
             draft,
@@ -276,7 +296,7 @@ fun Label(text: String) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
+fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true, details: Boolean = true, onMore: () -> Unit = {}) {
     val balances by vm.balances.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
@@ -288,14 +308,12 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         if (draft.autoAccount) draft.accountId = vm.defaultAccount(draft.kind)
     }
 
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer").forEachIndexed { i, (k, label) ->
-            SegmentedButton(draft.kind == k, {
-                if (draft.kind != k) draft.categoryId = null
-                draft.kind = k
-            }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
-        }
-    }
+    val kinds = listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer")
+    Segmented(kinds.map { trOne(it.second) }, kinds.indexOfFirst { it.first == draft.kind }, { i ->
+        val k = kinds[i].first
+        if (draft.kind != k) draft.categoryId = null
+        draft.kind = k
+    }, Modifier.fillMaxWidth())
 
     val value = draft.amount
     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -308,11 +326,13 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         }
     }
 
-    Label(if (draft.kind == TxnKind.TRANSFER) "From account" else "Account")
-    ChipRow(accounts.map { it.id to it.name }, draft.accountId) {
-        draft.accountId = it
-        draft.autoAccount = false
-        if (draft.toAccountId == it) draft.toAccountId = null
+    if (accounts.size > 1 || draft.kind == TxnKind.TRANSFER) {
+        Label(if (draft.kind == TxnKind.TRANSFER) "From account" else "Account")
+        ChipRow(accounts.map { it.id to it.name }, draft.accountId) {
+            draft.accountId = it
+            draft.autoAccount = false
+            if (draft.toAccountId == it) draft.toAccountId = null
+        }
     }
     if (draft.kind == TxnKind.TRANSFER) {
         Label("To account")
@@ -320,18 +340,28 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     } else {
         Label("Category")
         val kind = if (draft.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            categories.filter { it.kind == kind }.forEach { c ->
+        androidx.compose.foundation.lazy.grid.LazyHorizontalGrid(
+            rows = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+            modifier = Modifier.fillMaxWidth().height(152.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(end = 16.dp),
+        ) {
+            val shown = categories.filter { it.kind == kind }
+            items(shown.size) { i ->
+                val c = shown[i]
                 CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id }
             }
-            Column(
-                Modifier.width(76.dp).clickable { newCategory = true }.padding(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.padding(2.dp)) {
-                    Icon(Icons.Outlined.Add, null, Modifier.padding(10.dp))
+            item {
+                Column(
+                    Modifier.width(84.dp).clickable { newCategory = true }.padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Add, null)
+                    }
+                    Text("New", style = MaterialTheme.typography.labelSmall)
                 }
-                Text("New", style = MaterialTheme.typography.labelSmall)
             }
         }
         if (newCategory) {
@@ -342,7 +372,8 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         }
     }
 
-    if (showDate) {
+    if (!details) TextButton(onClick = onMore) { Text("Add details") }
+    if (showDate && details) {
         Label("Date")
         val today = today()
         val yesterday = today.minus(1, DateTimeUnit.DAY)
@@ -358,12 +389,14 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         }
     }
 
-    Label(if (showDate) "Note" else "Name")
-    OutlinedTextField(
-        draft.note, { draft.note = it }, Modifier.fillMaxWidth(),
-        placeholder = { Text(if (showDate) "What was it for?" else "e.g. Rent, Spotify, Salary") },
-        singleLine = true, shape = MaterialTheme.shapes.medium,
-    )
+    if (details) {
+        Label(if (showDate) "Note" else "Name")
+        OutlinedTextField(
+            draft.note, { draft.note = it }, Modifier.fillMaxWidth(),
+            placeholder = { Text(if (showDate) "What was it for?" else "e.g. Rent, Spotify, Salary") },
+            singleLine = true, shape = MaterialTheme.shapes.medium,
+        )
+    }
 
     if (picking) {
         val state = rememberDatePickerState(draft.date.pickerMillis())
@@ -406,10 +439,10 @@ fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = 
 @Composable
 fun CategoryTile(c: Category, selected: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(90.dp).clickable(onClick = onClick).padding(4.dp),
+        Modifier.width(84.dp).clickable(onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconBubble(c.icon, Color(c.color), 44.dp, selected)
+        IconBubble(c.icon, categoryColor(c.color), 44.dp, selected)
         Text(
             c.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center,
@@ -465,7 +498,7 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, onSave: () -> Uni
                         val op = Calc.isOperator(k[0])
                         FilledTonalButton(
                             onClick = { press(k) },
-                            modifier = Modifier.weight(1f).height(44.dp),
+                            modifier = Modifier.weight(1f).height(42.dp),
                             shape = MaterialTheme.shapes.medium,
                             colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                                 containerColor = if (op) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,

@@ -98,7 +98,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     }.flatMapLatest { it }.state(emptyList())
 
     /**
-     * The account a new transaction of [kind] starts on: the one chosen in Settings, else "Main" for expenses and
+     * The account a new transaction of [kind] starts on: the one chosen in Settings, else the first account ("Main" in older installs) for expenses and
      * "Risparmi" for income when such accounts exist, else the first account.
      */
     fun defaultAccount(kind: TxnKind): Long? = defaultAccount(_defaultAccounts.value, balances.value, kind)
@@ -390,7 +390,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     private suspend fun applySettings(settings: Map<String, String>) = withContext(Dispatchers.Main) {
         settings["currency"]?.let(::setCurrency)
         settings["theme"]?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } }?.let(::setTheme)
-        settings["colors"]?.let { t -> ColorTheme.entries.firstOrNull { it.name == t } }?.let(::setColors)
+        settings["colors"]?.let { t -> ColorTheme.parse(t) }?.let(::setColors)
         settings["taxRate"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }?.let { taxRatePct = it }
         settings["reminder"]?.toBooleanStrictOrNull()?.let(::setReminder)
     }

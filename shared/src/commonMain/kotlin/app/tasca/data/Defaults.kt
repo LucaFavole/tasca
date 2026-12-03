@@ -14,30 +14,30 @@ object Defaults {
     private data class Style(val keywords: List<String>, val icon: String, val color: Int)
 
     private val styles = listOf(
-        Style(listOf("casa", "home", "affitto", "rent", "housing", "deposit"), "home", 7),
-        Style(listOf("svago", "fun", "leisure", "divertimento"), "celebration", 5),
+        Style(listOf("casa", "home", "affitto", "rent", "housing", "deposit"), "home", 0),
+        Style(listOf("svago", "fun", "leisure", "divertimento"), "celebration", 3),
         Style(listOf("aliment", "grocer", "spesa", "food", "esselunga", "conad", "coop", "lidl", "carrefour", "eurospin", "penny", "aldi", "despar", "famila", "iper", "supermerc", "pam"), "cart", 2),
-        Style(listOf("caff", "coffee", "bar"), "coffee", 3),
+        Style(listOf("caff", "coffee", "bar"), "coffee", 1),
         Style(listOf("ristor", "restaurant", "mensa", "pranzo", "cena", "pizzer", "trattor", "osteria"), "restaurant", 10),
         Style(listOf("wolt", "deliver", "glovo", "deliveroo"), "delivery", 13),
-        Style(listOf("trasport", "transport", "bus", "treno", "auto", "car"), "bus", 15),
-        Style(listOf("salute", "health", "medic", "farmac"), "health", 1),
-        Style(listOf("istruz", "educat", "school", "univ", "corso"), "school", 12),
-        Style(listOf("regal", "gift"), "gift", 6),
-        Style(listOf("famigl", "family"), "family", 14),
+        Style(listOf("trasport", "transport", "bus", "treno", "auto", "car"), "bus", 6),
+        Style(listOf("salute", "health", "medic", "farmac"), "health", 8),
+        Style(listOf("istruz", "educat", "school", "univ", "corso"), "school", 7),
+        Style(listOf("regal", "gift"), "gift", 10),
+        Style(listOf("famigl", "family"), "family", 11),
         Style(listOf("fisic", "sport", "gym", "palestra", "fitness"), "fitness", 9),
-        Style(listOf("vestir", "cloth", "abbigl", "scarpe"), "clothes", 10),
+        Style(listOf("vestir", "cloth", "abbigl", "scarpe"), "clothes", 12),
         Style(listOf("rimbors", "refund"), "receipt", 8),
         Style(listOf("persi", "lost"), "money_off", 11),
-        Style(listOf("stipend", "salary", "salario", "paga"), "work", 5),
+        Style(listOf("stipend", "salary", "salario", "paga"), "work", 2),
         Style(listOf("interess", "interest", "dividend"), "bank", 2),
         Style(listOf("commission", "fee"), "receipt", 11),
         Style(listOf("tasse", "tax", "impost"), "bank", 1),
         Style(listOf("plusval", "minusval", "capital gain"), "invest", 0),
         Style(listOf("risparm", "saving", "invest"), "savings", 0),
-        Style(listOf("bolle", "bill", "utilit", "luce", "gas"), "bolt", 3),
+        Style(listOf("bolle", "bill", "utilit", "luce", "gas"), "bolt", 5),
         Style(listOf("abbonam", "subscri", "netflix", "spotify"), "subscriptions", 4),
-        Style(listOf("viagg", "travel", "volo", "flight", "vacanz"), "flight", 7),
+        Style(listOf("viagg", "travel", "volo", "flight", "vacanz"), "flight", 13),
         Style(listOf("tecno", "tech", "phone", "telefon"), "phone", 15),
         Style(listOf("animal", "pet"), "pets", 9),
     )
@@ -66,6 +66,9 @@ object Defaults {
         val (icon, color) = styleFor(name, index)
         return Category(name = name, kind = kind, color = color, icon = if (name == "Altro") "other" else icon)
     }
+
+    
+    fun firstAccountName(): String = if (app.tasca.ui.deviceLanguage() == "it") "Principale" else "Main"
 
     fun account(name: String, index: Int) = Account(
         name = name, color = Palette.at(index), icon = if (name.lowercase().contains("risparm")) "savings" else "wallet",

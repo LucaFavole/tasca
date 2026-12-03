@@ -1,5 +1,6 @@
 package app.tasca.ui.screens
 
+import app.tasca.ui.theme.categoryColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,7 +41,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
+import app.tasca.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -303,7 +304,7 @@ fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (In
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Palette.colors.forEach { c ->
                 Box(
-                    Modifier.size(28.dp).clip(CircleShape).background(Color(c))
+                    Modifier.size(28.dp).clip(CircleShape).background(categoryColor(c))
                         .then(if (c == color) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                         .clickable { onColor(c) },
                 )
@@ -312,7 +313,7 @@ fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (In
         Text("Icon", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AppIcons.all.keys.forEach { k ->
-                Box(Modifier.clip(CircleShape).clickable { onIcon(k) }) { IconBubble(k, Color(color), 36.dp, selected = k == icon) }
+                Box(Modifier.clip(CircleShape).clickable { onIcon(k) }) { IconBubble(k, categoryColor(color), 36.dp, selected = k == icon) }
             }
         }
     }

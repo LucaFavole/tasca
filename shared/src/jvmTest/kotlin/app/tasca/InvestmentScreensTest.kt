@@ -122,7 +122,7 @@ class InvestmentScreensTest {
     )
 
     private fun ComposeUiTest.show(
-        theme: ColorTheme = ColorTheme.VIOLET,
+        theme: ColorTheme = ColorTheme.TASCA,
         mode: ThemeMode = ThemeMode.LIGHT,
         scroll: Boolean = true,
         fontScale: Float = 1f,

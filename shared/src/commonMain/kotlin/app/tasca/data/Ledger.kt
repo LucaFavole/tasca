@@ -125,7 +125,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     suspend fun ensureSeeded() = transaction {
         if (dao.accounts().isEmpty() && dao.categories().isEmpty()) {
-            saveAccount(Defaults.account("Main", 0))
+            saveAccount(Defaults.account(Defaults.firstAccountName(), 0))
             Defaults.categories().forEach { dao.upsertCategory(it) }
         }
     }
