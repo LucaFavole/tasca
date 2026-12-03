@@ -1,6 +1,6 @@
 # Tasca for iPhone: first day on a Mac
 
-Status: **To verify on a Mac.** Everything under `iosApp/` was written on Windows in October 2026, without Xcode. None of it has been compiled or run. Expect a few compile errors on the first build. The section "Likely first fixes" lists where.
+Status: **Built and run in the simulator, not yet on an iPhone.** Everything under `iosApp/` was written on Windows in October 2026, without Xcode. Since December 2026 the workflow `.github/workflows/ios.yml` builds it on GitHub's Mac and tries it in the iOS simulator; "Checks on GitHub's Mac" below lists what that covers. What needs a real iPhone (the camera, the microphone, notifications at 23:00, widgets on the Home Screen, Siri, the control) is still to verify.
 
 This checklist covers the Swift side: the Xcode project, the app shell, the widgets, the control and the Siri shortcuts. The Kotlin side (`shared/src/iosMain`, the Compose UI, the database, the receipt scanner, voice and the reminder code) has its own checklist in `docs/ios-verify-kotlin.md`. Run both.
 
@@ -12,6 +12,8 @@ This checklist covers the Swift side: the Xcode project, the app shell, the widg
 | `iosApp/iosApp/` | App target. `TascaApp.swift`, `Info.plist`, entitlements, `Intents/TascaIntents.swift`, `it.lproj/AppShortcuts.strings`. |
 | `iosApp/TascaWidgets/` | Widget extension. The balance widget, the recent activity widget, the quick-add widget and the Add expense control. |
 | `iosApp/Common/TascaLink.swift` | Built into both targets. The `tasca://` links and the `OpenTascaIntent` that the control runs. |
+| `iosApp/iosApp/Assets.xcassets`, `PrivacyInfo.xcprivacy` | The app icon by albemiglio, and the privacy manifest, both from PR #1. |
+| `iosApp/TascaUITests/` | UI tests that follow the links and open the tabs in the simulator. The workflow runs them. |
 
 Decisions:
 
@@ -44,6 +46,19 @@ Decisions:
 8. With a free account the app stops opening after 7 days. Run it again from Xcode to renew it.
 
 If step 5 fails with an error that App Groups need a paid team, the widgets cannot read the snapshot on a free account. Note it, remove the App Groups capability from both targets to get the app running, and keep the widget checks for the Developer Program.
+
+## Checks on GitHub's Mac
+
+The repository is public, so GitHub's macOS runners cost nothing. `.github/workflows/ios.yml` runs on every push to `ios-verification`, or by hand from the Actions tab. The artifact `ios-results` of a run holds everything it saved.
+
+| Step | What it proves |
+|---|---|
+| Kotlin tests on the iOS simulator | `commonTest` passes on Kotlin/Native: regexes, dates, `Money.format` and `widget.json` as on the JVM. |
+| Build | The app, the widgets, the control, the Siri intents and the UI tests compile with Xcode 26, signed ad hoc as the simulator allows. |
+| Inspect the bundle | Both bundles are iPhone only, the icon is in the app, the Kotlin header names what Swift calls, and `PrivacyInfo.xcprivacy` declares exactly the required-reason APIs the binaries import (`required-reason-apis.txt`). |
+| Simulator checks | A fresh install opens on Home and asks for notifications; `Documents` holds the database; after one made-up 8,50 € expense, `widget.json` in the App Group lists it with Android's texts. |
+| UI tests | `tasca://add`, `open`, `txn/<id>` and `voice`, with the app open and after it was closed, then each tab and Settings. Screenshots in `ui-tests/`. |
+| Render the widgets | The widgets' own views, drawn inside the simulator from that `widget.json`, in `widgets/`. The simulator has no command to put a widget on the Home Screen. |
 
 ## Feature checks
 

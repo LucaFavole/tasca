@@ -63,41 +63,63 @@ jobs:
           echo "UDID=$udid" >> "$GITHUB_ENV"
 
       # Ad-hoc signing keeps the App Group entitlement, which the simulator needs for widget.json.
-      - name: Build the app, the widgets and the control
+      - name: Build the app, the widgets, the control and the UI tests
         run: |
           set -o pipefail
-          xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp -configuration Debug -sdk iphonesimulator ARCHS=arm64 \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
-            build < /dev/null 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
-          grep -q "BUILD SUCCEEDED" "$OUT/xcodebuild.log"
+          xcodebuild build-for-testing -project iosApp/iosApp.xcodeproj -scheme iosApp -destination "id=$UDID" \
+            -derivedDataPath build/ios ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            < /dev/null 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning:|\*\* TEST BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "TEST BUILD SUCCEEDED" "$OUT/xcodebuild.log"
+          echo "APP=build/ios/Build/Products/Debug-iphonesimulator/Tasca.app" >> "$GITHUB_ENV"
 
       - name: Inspect the app bundle and the Kotlin header
         run: |
-          app=iosApp/build/Debug-iphonesimulator/Tasca.app
-          (cd "$app" && find . -maxdepth 3 | sort) > "$OUT/bundle.txt"
+          (cd "$APP" && find . -maxdepth 3 | sort) > "$OUT/bundle.txt"
           # iPhone only: both bundles must list device family 1 alone.
-          for plist in "$app/Info.plist" "$app/PlugIns/TascaWidgets.appex/Info.plist"; do
+          for plist in "$APP/Info.plist" "$APP/PlugIns/TascaWidgets.appex/Info.plist"; do
             plutil -extract UIDeviceFamily json -o - "$plist"; echo " $plist"
           done | tee "$OUT/device-family.txt"
-          { plutil -extract CFBundleIcons json -o - "$app/Info.plist" || echo "CFBundleIcons missing: no app icon"; } | tee "$OUT/app-icon.txt"
-          python3 .github/ios/required_reason_apis.py "$app" | tee "$OUT/required-reason-apis.txt"
+          { plutil -extract CFBundleIcons json -o - "$APP/Info.plist" || echo "CFBundleIcons missing: no app icon"; } | tee "$OUT/app-icon.txt"
+          python3 .github/ios/required_reason_apis.py "$APP" | tee "$OUT/required-reason-apis.txt"
           header=$(find shared/build/xcode-frameworks -name Shared.h | head -1)
           grep -n -B2 -A12 'swift_name("IosApp")' "$header" > "$OUT/IosApp-header.txt"
           cat "$OUT/IosApp-header.txt"
-          codesign -d --entitlements - "$app" > "$OUT/entitlements-app.txt" 2>&1 || true
-          codesign -d --entitlements - "$app/PlugIns/TascaWidgets.appex" > "$OUT/entitlements-widgets.txt" 2>&1 || true
+          codesign -d --entitlements - "$APP" > "$OUT/entitlements-app.txt" 2>&1 || true
+          codesign -d --entitlements - "$APP/PlugIns/TascaWidgets.appex" > "$OUT/entitlements-widgets.txt" 2>&1 || true
 
-      - name: Run on the simulator
-        run: bash .github/ios/simulator-checks.sh "$UDID" iosApp/build/Debug-iphonesimulator/Tasca.app "$OUT"
+      - name: Run on the simulator and check widget.json
+        run: bash .github/ios/simulator-checks.sh "$UDID" "$APP" "$OUT"
 
+      # The simulator restarts first, so no alert is left over. Screenshots go to ci-out/ui-tests/.
+      - name: UI tests, the links with the app open and closed, the tabs, voice
+        id: ui-tests
+        continue-on-error: true
+        run: |
+          xcrun simctl shutdown "$UDID" || true
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          set -o pipefail
+          TEST_RUNNER_TASCA_TXN_ID="$TXN_ID" xcodebuild test-without-building -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -destination "id=$UDID" -derivedDataPath build/ios -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
+            < /dev/null 2>&1 | tee "$OUT/ui-tests.log" | grep -E "Test Case|error:|\*\* TEST"
+
+      - name: Export the UI test screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui-tests.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          python3 .github/ios/name_attachments.py "$RUNNER_TEMP/attachments" "$OUT/ui-tests"
+
+      # Inside the iOS simulator, where SwiftUI draws Link; on macOS ImageRenderer leaves it as a placeholder.
       - name: Render the widgets from the simulator's widget.json
+        continue-on-error: true
         run: |
           sed '/^@main/,/^}/d' iosApp/TascaWidgets/TascaWidgets.swift > "$RUNNER_TEMP/WidgetShared.swift"
-          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14 -o "$RUNNER_TEMP/render-widgets" \
-            iosApp/Common/TascaLink.swift iosApp/TascaWidgets/BalanceWidget.swift iosApp/TascaWidgets/RecentWidget.swift \
-            iosApp/TascaWidgets/QuickAddWidget.swift "$RUNNER_TEMP/WidgetShared.swift" .github/ios/RenderWidgets.swift
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios18.0-simulator \
+            -o "$RUNNER_TEMP/render-widgets" iosApp/Common/TascaLink.swift iosApp/TascaWidgets/BalanceWidget.swift \
+            iosApp/TascaWidgets/RecentWidget.swift iosApp/TascaWidgets/QuickAddWidget.swift "$RUNNER_TEMP/WidgetShared.swift" \
+            .github/ios/RenderWidgets.swift
           mkdir -p "$OUT/widgets"
-          "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets"
+          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets"
 
       - uses: actions/upload-artifact@v5
         if: always()
@@ -107,6 +129,6 @@ jobs:
             ci-out/
             shared/build/reports/tests/iosSimulatorArm64Test/
 
-      - name: Fail if a Kotlin test failed
-        if: steps.kotlin-tests.outcome == 'failure'
+      - name: Fail if a Kotlin or UI test failed
+        if: steps.kotlin-tests.outcome == 'failure' || steps.ui-tests.outcome == 'failure'
         run: exit 1

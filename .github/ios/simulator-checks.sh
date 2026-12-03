@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs Tasca on a simulator, follows its tasca:// links warm and cold, and saves a screenshot after each step,
-# the files in Documents and widget.json before and after one made-up expense. Usage: simulator-checks.sh <udid> <Tasca.app> <out>
+# Installs Tasca on a simulator and saves screenshots, the files in Documents and widget.json before and after one
+# made-up expense, then checks widget.json. The UI tests follow the links. Usage: simulator-checks.sh <udid> <Tasca.app> <out>
 set -euo pipefail
 udid=$1 app=$2 out=$3
 mkdir -p "$out"
@@ -11,7 +11,6 @@ xcrun simctl install "$udid" "$app"
 
 shot() { sleep "$2"; xcrun simctl io "$udid" screenshot "$out/$1.png" > /dev/null; echo "screenshot $1"; }
 quit() { xcrun simctl terminate "$udid" app.tasca 2> /dev/null || true; sleep 2; }
-link() { xcrun simctl openurl "$udid" "$1"; }
 
 # A fresh install: Home, and iOS asks for notifications because the reminder starts on.
 xcrun simctl launch "$udid" app.tasca
@@ -22,14 +21,10 @@ group=$(xcrun simctl get_app_container "$udid" app.tasca group.app.tasca || true
 echo "App Group container: ${group:-missing}" | tee "$out/app-group.txt"
 cp "$group/widget.json" "$out/widget-fresh.json" || echo "no widget.json after the first launch" | tee -a "$out/app-group.txt"
 
-# The prompt is asked once, so the second launch shows Home alone.
+# A second launch. An unanswered notification alert from the first one can still be on screen.
 quit
 xcrun simctl launch "$udid" app.tasca
 shot 02-second-launch-home 12
-link tasca://add
-shot 03-warm-add-keypad 5
-link tasca://open
-shot 04-warm-open-stays 5
 
 # One made-up expense, written while the app is closed, then the app's widget.json must list it.
 quit
@@ -40,24 +35,11 @@ sqlite3 "$data/Documents/tasca.db" "
           (SELECT id FROM category WHERE kind = 'EXPENSE' ORDER BY id LIMIT 1),
           'Pizza', CAST(strftime('%s', 'now') AS INTEGER) * 1000);"
 xcrun simctl launch "$udid" app.tasca
-shot 05-home-with-expense 12
+shot 03-home-with-expense 12
 cp "$group/widget.json" "$out/widget-seeded.json" || echo "no widget.json after the expense" | tee -a "$out/app-group.txt"
 id=$(sqlite3 "$data/Documents/tasca.db" "SELECT MAX(id) FROM txn;")
-link "tasca://txn/$id"
-shot 06-warm-txn-edit 5
-
-# Cold launches: the link must survive until the Compose UI exists.
+echo "TXN_ID=$id" >> "${GITHUB_ENV:-/dev/null}"
 quit
-link tasca://add
-shot 07-cold-add-keypad 15
-quit
-link "tasca://txn/$id"
-shot 08-cold-txn-edit 15
-
-# Voice: iOS asks for speech recognition with the Info.plist text.
-quit
-link tasca://voice
-shot 09-cold-voice-permission 15
 
 python3 - "$out" "$id" << 'EOF'
 import json, sys, pathlib

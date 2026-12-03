@@ -60,3 +60,25 @@ targets:
         CODE_SIGN_ENTITLEMENTS: TascaWidgets/TascaWidgets.entitlements
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "1"
+  # Follows the tasca:// links and opens the tabs in the simulator. The macOS workflow runs it; see docs/ios-verify.md.
+  TascaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TascaUITests
+    dependencies:
+      - target: iosApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.tasca.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: iosApp
+schemes:
+  iosApp:
+    build:
+      targets:
+        iosApp: all
+    test:
+      targets:
+        - TascaUITests
