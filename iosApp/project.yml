@@ -39,6 +39,7 @@ targets:
       base:
         PRODUCT_NAME: Tasca
         PRODUCT_BUNDLE_IDENTIFIER: app.tasca
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: iosApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: NO
