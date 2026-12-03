@@ -1,5 +1,6 @@
 package app.tasca
 
+import app.tasca.domain.dayAndMonth
 import app.tasca.domain.isoCurrency
 import app.tasca.ui.formatDate
 import app.tasca.ui.formatQuantity
@@ -27,6 +28,17 @@ class FormatTest {
         assertEquals("ott", formatDate(time, "MMM"))
         assertEquals("ott 2026", formatDate(time, "MMM yyyy"))
         assertEquals("5 ott 09:07", formatDate(time, "d MMM HH:mm"))
+    }
+
+    @Test fun followThePhoneLanguageWhenItChanges() {
+        val time = LocalDateTime(2026, 10, 5, 9, 7)
+        assertEquals("lun 5 ott", formatDate(time, "EEE d MMM"))
+        assertEquals("5 ott", dayAndMonth(time.date))
+        assertEquals("1.234,5", formatQuantity(1234.5))
+        Locale.setDefault(Locale.US)
+        assertEquals("Mon 5 Oct", formatDate(time, "EEE d MMM"))
+        assertEquals("5 Oct", dayAndMonth(time.date))
+        assertEquals("1,234.5", formatQuantity(1234.5))
     }
 
     @Test fun quantitiesGroupAndKeepUpToFourDecimals() {
