@@ -15,7 +15,6 @@ settings:
     MARKETING_VERSION: "1.1"
     CURRENT_PROJECT_VERSION: "2"
     GENERATE_INFOPLIST_FILE: NO
-    TARGETED_DEVICE_FAMILY: "1"
 targets:
   iosApp:
     type: application
@@ -39,6 +38,8 @@ targets:
       base:
         PRODUCT_NAME: Tasca
         PRODUCT_BUNDLE_IDENTIFIER: app.tasca
+        # iPhone only. Set on each target, because XcodeGen's iOS defaults set "1,2" there, over the project's value.
+        TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: iosApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -57,3 +58,4 @@ targets:
         INFOPLIST_FILE: TascaWidgets/Info.plist
         CODE_SIGN_ENTITLEMENTS: TascaWidgets/TascaWidgets.entitlements
         SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1"
