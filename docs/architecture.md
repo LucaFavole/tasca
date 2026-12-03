@@ -1,0 +1,171 @@
+# Architecture
+
+This page describes how Tasca is put together: the modules, how data gets from the database to the screen, the widgets, the links that open a screen, the database versions, the feature flags, and how amounts, dates and numbers are formatted. It describes the code on `main`; when they disagree, the code is right and this page needs fixing.
+
+## Modules
+
+Tasca is one Gradle build with two modules, `:shared` and `:app`, plus an Xcode project in `iosApp/`.
+
+| Module or folder | What it holds |
+| --- | --- |
+| `shared/src/commonMain` | Everything both phones run. `data`: the Room database, its DAO and `Ledger`. `domain`: logic that needs no platform, such as money, periods, recurrences, the keypad calculator, receipts, typed and spoken entries, and the investment breakdown. `io`: Excel import and export, and the Yahoo, extraETF and onvista clients. `ui`: `AppViewModel`, navigation, the screens, the theme and the widget data. `Features.kt`: the feature flags. |
+| `shared/src/jvmAndAndroidMain` | Code that Android and the desktop JVM share: the Java number and date formatters, the HTTP call, and the XML and zip code that the Excel files need. |
+| `shared/src/androidMain` | Android's database driver, the `Ledger.get(context)` singleton, the settings file, the wallpaper colours and the widget colours. |
+| `shared/src/iosMain` | iOS's database driver and formatters, the HTTP, XML and zip code (`io/Platform.ios.kt`), and `app.tasca.ios`: the entry point Swift calls (`IosApp`), the receipt scanner, voice entry, the reminder and `widget.json`. |
+| `shared/src/jvmMain` | The desktop JVM's `actual`s. The `jvm` target exists only so tests run without a phone. |
+| `app/` | The Android app: `MainActivity` and the `TascaApp` application class, the home-screen widgets, quick add, the typing window, and the daily job and reminder (`Daily.kt`). |
+| `iosApp/` | The Swift side: the app shell (`iosApp/iosApp`), the widget extension (`iosApp/TascaWidgets`), the files both targets build (`iosApp/Common`), and `project.yml`, from which XcodeGen generates the Xcode project. |
+| `shared/schemas/` | Room's exported schema, one JSON file per database version. |
+
+`:shared` builds as an Android library for `:app`, as a static `Shared.framework` for `iosArm64` and `iosSimulatorArm64`, and for the desktop JVM for the tests.
+
+## From the database to the screen
+
+Arrows show which way data moves.
+
+```mermaid
+flowchart TD
+    subgraph shared["shared"]
+        DB[("AppDb (Room), tasca.db")] --> DAO["LedgerDao: Flow queries"]
+        DAO --> Ledger["Ledger: multi-row changes, market data"]
+        Market["Yahoo, extraETF, onvista"] -->|"Http"| Ledger
+        DAO -->|"Flows"| VM["AppViewModel: StateFlows"]
+        Ledger --> VM
+        Settings["Settings: DataStore"] --> VM
+        VM --> UI["TascaUi: NavHost and screens"]
+        DAO --> Snapshot["widgetSnapshot()"]
+        DAO -->|"ledgerChanges()"| Watch["TascaApp and IosApp watch for changes"]
+    end
+    Watch -->|"redraw"| AW["Android widgets"]
+    DAO --> AW
+    Watch -->|"write"| Snapshot
+    Snapshot -->|"widget.json in the App Group"| IW["iOS widgets"]
+    Open["Android intent extras, tasca:// links"] -->|"openRoute"| UI
+```
+
+- **`AppDb`** (`data/Ledger.kt`) is the Room database, with eight tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote` and `fund`. Amounts are `Long` cents.
+- **`LedgerDao`** (`data/Dao.kt`) holds the queries. Reads return `Flow`s, so a screen updates whenever its tables change. `ledgerChanges()` emits on every change to accounts, transactions, regular payments, holdings, prices or fund data; the widgets listen to it.
+- **`Ledger`** owns the database. It exposes the DAO as `ledger.dao`, which the view model, the widgets and the typing window use for simple reads and single-row writes, and it adds the operations that need more: a change that touches several rows runs in one write transaction, and it records due regular payments, imports and exports Excel files, and fetches market data. Every market request goes through its `Http` function, so tests hand it a fake. `Ledger.open(builder)` opens the database the same way everywhere. Android uses the phone's own SQLite, which wrote the existing databases, and iOS and the tests use the bundled SQLite.
+- **`Settings`** (`ui/Settings.kt`) is a DataStore file with the theme, the colour theme, the currency, the tax rate on gains, the reminder, the default accounts, and what each balance widget shows. On Android its keys are those of the SharedPreferences file that earlier versions wrote.
+- **`AppViewModel`** turns the DAO's flows into `StateFlow`s for the screens. It also holds what the screens share, such as Home's period and filters, and starts the work that does not belong to one screen: refreshing prices and fund data, Excel import and export, and recording due regular payments when it starts.
+- **`TascaUi`** (`ui/TascaUi.kt`) is the Compose UI: a `NavHost` with four tabs (Home, Accounts, Stats, Investments) and the routes `plan`, `txn`, `holding`, `recurring`, `settings` and `categories`. Each screen is in `ui/screens`.
+- **`Platform`** (`ui/Platform.kt`) is what the shared screens need from the phone: the receipt scanner, the file pickers for import and export, and the notification permission. `AndroidPlatform` (in `app/`) and `IosPlatform` (in `iosMain`) implement it.
+
+### Start-up on each phone
+
+- **Android.** `TascaApp.onCreate` loads the stored currency, books the daily job, and starts listening to `ledgerChanges()`: half a second after the last change, it redraws the balance, recent activity and breakdown widgets. A change of theme or colour theme redraws every widget. `MainActivity` creates `AppViewModel` with `Ledger.get(application)` and `Settings.get(application)`, and shows `TascaUi` with `AndroidPlatform`.
+- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`. Each time the app comes to the foreground, it records due regular payments, writes `widget.json` and books the reminder again.
+
+### The daily job
+
+On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00. It records the regular payments due that day, then shows the reminder unless it is turned off. Each run books the next one for the following 23:00. On iPhone, the reminder is a local notification booked for 23:00 (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
+
+### Market data
+
+`Ledger` owns three clients in `io/`, and each one makes its requests through `Http`:
+- `YahooClient` gives prices and exchange rates into the app currency, a fund's asset mix, sectors and TER, a stock's country, sector and size, and the search for a new holding.
+- `ExtraEtfClient` gives a fund's countries, sectors, company sizes, currencies and largest positions, by ISIN.
+- `OnvistaClient` finds the ISIN of a fund that has none.
+
+`refreshQuotes` runs the first time Investments opens after the app starts, when the user taps Refresh, and after a holding is saved. `refreshFunds` runs only when the user taps Update fund data. Each source replaces only its own part of a `fund` row, and only with data: a failed or empty answer keeps what is stored. The one exception is a fund whose ISIN Tasca matched itself: when onvista answers but no longer matches it, the fund loses that ISIN and extraETF's data, and asks the user for an ISIN.
+
+## Widgets
+
+### Android
+
+The widgets are `AppWidgetProvider`s in `app/`, drawn with `RemoteViews` in the app's colour theme (`WidgetPaint.kt`). They read `Ledger` directly and never fetch from the network.
+
+| Widget | Class | What it shows |
+| --- | --- | --- |
+| Quick add | `QuickAddWidget` (`QuickAdd.kt`) | + opens the keypad, the microphone starts voice entry. |
+| Type an expense | `TypingWidget` | Opens `TypingActivity`, which saves a typed line as an expense on the default account. |
+| Account balance | `LeftWidget`, set up by `BalanceWidgetConfig` | One account's balance, the Total or the Net worth. |
+| Recent activity | `RecentWidget` | The latest transactions. Tapping one opens it. |
+| Regions, Sectors, Sizes | `RegionsWidget`, `SectorsWidget`, `SizesWidget` (`BreakdownWidget.kt`) | One donut of the investment breakdown, with percents only. Tapping it opens Investments on Breakdown, with that donut large. |
+
+What the balance and recent activity widgets show is worked out in `shared`, in `data/WidgetFigure.kt` and `ui/RecentRow.kt`, so the iOS widgets show the same figures and texts.
+
+Never rename a provider class: widgets already placed on a home screen point at it by name.
+
+### iPhone and `widget.json`
+
+A widget extension cannot open the app's database. Instead, `widgetSnapshot()` (`ui/WidgetSnapshot.kt`) builds a JSON file, and `WidgetSnapshot.write` (`ios/WidgetSnapshot.kt`) saves it as `widget.json` in the App Group `group.app.tasca` and asks WidgetKit to reload. The widgets in `iosApp/TascaWidgets` decode it (`WidgetFile` in `TascaWidgets.swift`).
+
+```json
+{
+  "defaultId": 1,
+  "accounts": [{ "id": 1, "name": "Main", "amount": "1.234,56 €", "amountCents": 123456 }],
+  "total": { "amount": "1.234,56 €", "amountCents": 123456 },
+  "netWorth": { "amount": "1.234,56 €", "amountCents": 123456 },
+  "recent": [{ "id": 7, "name": "Groceries", "detail": "Main · Today", "amount": "−12,50 €", "kind": "EXPENSE" }],
+  "updated": "2026-12-03T10:00:00Z"
+}
+```
+
+| Key | Meaning | Read by |
+| --- | --- | --- |
+| `defaultId` | The default expense account, which a balance widget with no pick shows. | `BalanceWidget.swift` |
+| `accounts` | Every account that is not deleted, with its balance as text and in cents. | `BalanceWidget.swift` |
+| `total`, `netWorth` | The Total and the Net worth. Both are always written, and the Swift decoder requires them. | `BalanceWidget.swift` |
+| `recent` | The latest six transactions, newest first, with the texts of Android's recent activity widget. `kind` is `EXPENSE`, `INCOME` or `TRANSFER`. | `RecentWidget.swift` |
+| `updated` | When the file was written. The widgets do not read it. | none |
+
+Amounts are text as `Money.format` writes them, with a non-breaking space before €. The keys are a contract between Kotlin and Swift: change both sides in the same pull request. `WidgetSnapshotTest` pins the output, and the iOS workflow checks the file the app writes in the simulator.
+
+The quick add widget and the Add expense control need no data: they only open the app with a link.
+
+## Opening a screen from outside the app
+
+Both phones open a screen the same way: they set `openRoute`, a route for `TascaUi`, which navigates to it and clears it. Only the way the request arrives differs.
+
+**Android** sends extras to `MainActivity`:
+
+| Extra | Sent by | Opens |
+| --- | --- | --- |
+| `quickAdd` = `OPEN` | The reminder notification, the balance widget, the recent activity widget's title | The app as it was. |
+| `quickAdd` = `KEYPAD` | Quick add's +, the reminder's Add expense action | The keypad for a new expense. |
+| `quickAdd` = `VOICE` | Quick add's microphone | Voice recognition in Italian, then the keypad filled in. Without a recognizer, the empty keypad. |
+| `txn` = id | A row of the recent activity widget | That transaction. |
+| `investments`, with `chart` | A breakdown widget | Investments on Breakdown, with that donut large. |
+
+**iPhone** uses `tasca://` links. `TascaLink.swift` defines `open`, `add` and `voice` for the widgets, the control and the Siri shortcuts, `RecentWidget.swift` builds `txn/<id>`, and `IosApp.follow` handles them all. On Android, any `quickAdd` extra also clears the reminder notification.
+
+| Link | Sent by | Opens |
+| --- | --- | --- |
+| `tasca://open` | The balance widget, the recent activity widget's title, the reminder notification | The app as it was. |
+| `tasca://add` | The Add expense control, the quick add widget's + and background, the "Add expense" shortcut, the reminder's Add expense action | The keypad for a new expense. |
+| `tasca://voice` | The quick add widget's microphone, the "Add expense by voice" shortcut | Voice entry, then the keypad filled in. |
+| `tasca://txn/<id>` | A row of the recent activity widget | That transaction. |
+
+## Database versions
+
+`AppDb` is at version 5. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
+
+| Version | Change | Migration |
+| --- | --- | --- |
+| 1 | `account`, `category`, `txn`, `recurring`, `budget`. | |
+| 2 | `account` loses `includeInTotal`, since every account counts in the Total, and `archived` becomes `deleted`. | `AutoMigration(1, 2)` with `TotalIsEverything` |
+| 3 | New tables `holding` and `quote`. | `AutoMigration(2, 3)` |
+| 4 | `account` gets `code`, filled with `A` and the account id. | `AutoMigration(3, 4)` with `AccountCodes` |
+| 5 | New table `fund`, for the investment breakdown, with separate columns for Yahoo's data, extraETF's data and what the user typed. App version 1.1. | `AutoMigration(4, 5)` |
+
+`UpgradeTest` (`shared/src/jvmTest`) builds version 3 and version 4 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
+
+To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrationSpec` for a renamed or deleted column), build once so Room exports the new schema, commit that file, and extend `UpgradeTest`. Never edit an exported schema or a migration that has shipped.
+
+## Feature flags
+
+`Features` (`shared/src/commonMain/kotlin/app/tasca/Features.kt`) switches whole features in the code. Changing one means editing its line and building the app again. A flag is a `var` only so tests can switch it; the app never assigns it.
+
+There is one flag today, `investmentBreakdown`, which is on. Turned off:
+- the Breakdown on Investments, a holding's fund details and Update fund data are hidden, and no fund data is fetched;
+- the breakdown widgets say "Not available", and a tap opens the app without going to Breakdown;
+- stored fund data is not deleted, so turning the flag back on shows it again. An Excel import still brings in the TER and ISIN a backup holds.
+
+## Formatting and locale
+
+- **Amounts.** Money is stored and passed around as `Long` cents. `Money.format` and `Money.signed` (`domain/Money.kt`) write it in the Italian format, `1.234,56 €` with a non-breaking space before the symbol, on every phone and in every language. The currency is `Money.currency`, one shared value: every entry point sets it from Settings before anything is formatted (`useStoredCurrency` on Android, `IosApp` on iPhone, and `AppViewModel` when the user changes it). `Money.signed` uses a true minus sign (−). `Money.parse` reads both `1.234,56` and `1,234.56`.
+- **Dates and quantities** follow the phone's language: `formatDate`, `formatQuantity` and `formatTwoDecimals` in `ui/Format.kt`. They are `expect` functions, with Java's formatters on Android and the JVM, and Foundation's on iPhone.
+- **Percents** always use a decimal comma (`percent` and `share` in `ui/Format.kt`).
+- **Speed.** On Android and the JVM, building a Java formatter costs more than using it, so `PerThread` keeps one per thread and key, such as a date pattern. The widgets format on background threads, so formatters are not shared between threads.
+- **Language.** The UI text is English and lives in the Compose code. Voice entry listens in Italian. Typed and spoken entries match Italian and English keywords, and the default categories have Italian names (`data/Defaults.kt`).
