@@ -4,6 +4,7 @@ import app.tasca.data.Recurring
 import app.tasca.data.TxnKind
 import app.tasca.domain.Calc
 import app.tasca.domain.Frequency
+import app.tasca.domain.Money
 import app.tasca.domain.alreadyPosted
 import app.tasca.io.LedgerSheets
 import kotlinx.datetime.LocalDate
@@ -75,5 +76,21 @@ class DomainTest {
         assertEquals(123456L, LedgerSheets.parseAmount("1,234.56"))
         assertEquals(1250L, LedgerSheets.parseAmount("€ 12,5"))
         assertEquals(-700L, LedgerSheets.parseAmount("-7"))
+    }
+
+    @Test fun typedAmountsTakeACommaOrAPointForCents() {
+        assertEquals(1_250L, Money.parse("12,50"))
+        assertEquals(1_250L, Money.parse("12.50"))
+        assertEquals(1_250L, Money.parse("12,5"))
+        assertEquals(50L, Money.parse("0,5"))
+        assertEquals(50L, Money.parse(",50"))
+        assertEquals(1_200L, Money.parse("12,"))
+        assertEquals(120_000L, Money.parse("1.200"))
+        assertEquals(123_456L, Money.parse("1.234,56"))
+        assertEquals(123_456L, Money.parse("1,234.56"))
+        assertNull(Money.parse("0"))
+        assertNull(Money.parse("1.2.3"))
+        assertNull(Money.parse("1,2x"))
+        assertNull(Money.parse("1234567890"))
     }
 }

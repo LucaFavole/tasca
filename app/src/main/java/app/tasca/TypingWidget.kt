@@ -52,28 +52,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import app.tasca.data.Category
 import app.tasca.data.Ledger
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.get
 import app.tasca.domain.Money
-import app.tasca.domain.TypedExpense
+import app.tasca.domain.TypedLine
 import app.tasca.domain.TypedParser
 import app.tasca.domain.today
 import app.tasca.ui.Settings
 import app.tasca.ui.defaultAccount
 import app.tasca.ui.get
 import app.tasca.ui.theme.TascaTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
-/** Home-screen widget shaped like a text field: tapping it opens [TypeActivity] to type an expense. */
-class TypeWidget : AppWidgetProvider() {
+/** Home-screen widget shaped like a text field: tapping it opens [TypingActivity] to type an expense. */
+class TypingWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = inBackground {
         update(context, manager, ids)
     }
@@ -81,26 +83,26 @@ class TypeWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return super.onReceive(context, intent)
         val manager = AppWidgetManager.getInstance(context)
-        onUpdate(context, manager, manager.getAppWidgetIds(ComponentName(context, TypeWidget::class.java)))
+        onUpdate(context, manager, manager.getAppWidgetIds(ComponentName(context, TypingWidget::class.java)))
     }
 
     companion object {
         suspend fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, TypeWidget::class.java))
+            val ids = manager.getAppWidgetIds(ComponentName(context, TypingWidget::class.java))
             if (ids.isNotEmpty()) update(context, manager, ids)
         }
 
         private suspend fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val paint = WidgetPaint.of(context)
-            val views = RemoteViews(context.packageName, R.layout.widget_type).apply {
+            val views = RemoteViews(context.packageName, R.layout.widget_typing).apply {
                 with(paint) {
                     tint(R.id.bg) { it.background }
                     text(R.id.hint) { it.subtext }
                     tint(R.id.send_bg) { it.add }
                     tint(R.id.send_icon) { it.onAdd }
                 }
-                setOnClickPendingIntent(R.id.root, TypeActivity.pending(context))
+                setOnClickPendingIntent(R.id.root, TypingActivity.pending(context))
             }
             manager.updateAppWidget(ids, views)
         }
@@ -109,65 +111,96 @@ class TypeWidget : AppWidgetProvider() {
 
 /**
  * The typing widget's window: a text field over the home screen with the keyboard up. Send saves the line as an
- * expense on the default account, today, and closes; nothing is asked, and the line under the field shows what Send
- * will save. Without an amount Send does nothing.
+ * expense on the default account and closes; nothing is asked. The line under the field shows what Send will save,
+ * or why it can't yet, and Send waits until it can.
  */
-class TypeActivity : ComponentActivity() {
-    private var sending = false
+class TypingActivity : ComponentActivity() {
+    private var sent = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ledger = Ledger.get(this)
-        val prefs = runBlocking { Settings.get(this@TypeActivity).current() }
+        val prefs = runBlocking { Settings.get(this@TypingActivity).current() }
         enableEdgeToEdge()
         setContent {
-            val categories by produceState(emptyList<Category>()) {
+            val choices by produceState<Choices?>(null) {
                 ledger.ensureSeeded()
-                value = ledger.dao.categories()
+                val account = defaultAccount(prefs.defaultAccounts, ledger.dao.balances().first(), TxnKind.EXPENSE)
+                value = Choices(ledger.dao.categories(), account)
             }
             TascaTheme(prefs.theme, prefs.colors) {
-                TypeSheet(categories, onSend = { send(ledger, it, categories) }, onDismiss = ::finish)
+                TypingSheet(choices, onSend = { status -> send(ledger, status) }, onDismiss = ::finish)
             }
         }
     }
 
-    /** [categories] are the ones [typed] was read against; while they load, Send waits. */
-    private fun send(ledger: Ledger, typed: TypedExpense, categories: List<Category>) {
-        val amount = typed.amountCents ?: return
-        if (sending || categories.isEmpty()) return
-        sending = true
-        lifecycleScope.launch {
-            val prefs = Settings.get(this@TypeActivity).current()
-            val account = defaultAccount(prefs.defaultAccounts, ledger.dao.balances().first(), TxnKind.EXPENSE)
-            val category = categories.firstOrNull { it.id == typed.categoryId }
-            if (account == null || category == null) {
-                val problem = if (account == null) "add an account in Tasca first" else "no category matched and there is no Altro"
-                Toast.makeText(this@TypeActivity, "Nothing saved: $problem", Toast.LENGTH_LONG).show()
-                sending = false
-                return@launch
-            }
-            ledger.dao.upsertTxn(
-                Txn(kind = TxnKind.EXPENSE, amountCents = amount, date = typed.date, accountId = account, categoryId = category.id, note = typed.note),
-            )
-            Toast.makeText(applicationContext, "Saved ${Money.format(amount)} in ${category.name}", Toast.LENGTH_SHORT).show()
-            finish()
+    /** Closes at once while the insert runs on, so neither Back nor a rotation can cancel or repeat it. */
+    private fun send(ledger: Ledger, status: Status) {
+        val txn = status.txn ?: return
+        if (sent) return
+        sent = true
+        val app = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val said = runCatching { ledger.dao.upsertTxn(txn) }
+                .fold({ "Saved ${status.message}" }, { "Nothing saved: ${it.message}" })
+            withContext(Dispatchers.Main) { Toast.makeText(app, said, Toast.LENGTH_SHORT).show() }
         }
+        finish()
     }
 
     companion object {
         fun pending(context: Context): PendingIntent = PendingIntent.getActivity(
             context, 0,
-            Intent(context, TypeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            Intent(context, TypingActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 }
 
+/** What a typed line is read against: the categories, and the account an expense goes on when there is one. */
+private class Choices(val categories: List<Category>, val accountId: Long?)
+
+/** The line under the field; [txn] is what Send saves, null while it can't. */
+private class Status(val message: String, val error: Boolean, val txn: Txn? = null)
+
+private fun status(text: String, choices: Choices?, today: LocalDate): Status {
+    if (text.isBlank()) return Status("Amount, category and reason, in any order", error = false)
+    if (choices == null) return Status("Loading…", error = false)
+    val accountId = choices.accountId ?: return Status("Add an account in Tasca first", error = true)
+    return when (val line = TypedParser.parse(text, choices.categories, today)) {
+        TypedLine.NoAmount -> Status("Add an amount", error = true)
+        TypedLine.UnclearAmount -> Status("Which number is the amount? Put € next to it", error = true)
+        is TypedLine.Expense -> {
+            val category = line.category ?: return Status("No category fits and there is no Altro", error = true)
+            val txn = Txn(
+                kind = TxnKind.EXPENSE, amountCents = line.amountCents, date = line.date, accountId = accountId,
+                categoryId = category.id, note = line.note,
+            )
+            Status(summary(line, category, today), error = false, txn)
+        }
+    }
+}
+
+/** What Send will save, e.g. "3,20 € · Caffè · cornetto · yesterday". */
+private fun summary(line: TypedLine.Expense, category: Category, today: LocalDate): String = listOfNotNull(
+    Money.format(line.amountCents),
+    category.name,
+    line.note.ifBlank { null },
+    when (val days = line.date.daysUntil(today)) {
+        0 -> null
+        1 -> "yesterday"
+        else -> "$days days ago"
+    },
+).joinToString(" · ")
+
 @Composable
-private fun TypeSheet(categories: List<Category>, onSend: (TypedExpense) -> Unit, onDismiss: () -> Unit) {
+private fun TypingSheet(choices: Choices?, onSend: (Status) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val today = remember { today() }
-    val typed = remember(text, categories) { TypedParser.parse(text, categories, today) }
+    val shown = remember(text, choices) { status(text, choices, today) }
+    // Read the text again on Send: the keyboard may commit a correction and Send in the same frame.
+    val send = { onSend(status(text, choices, today)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Box(Modifier.fillMaxSize()) {
@@ -176,7 +209,9 @@ private fun TypeSheet(categories: List<Category>, onSend: (TypedExpense) -> Unit
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Close", onClick = onDismiss),
         )
         Surface(
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).fillMaxWidth(),
+            Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                .fillMaxWidth(),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) {
             Column(Modifier.padding(16.dp)) {
@@ -188,39 +223,20 @@ private fun TypeSheet(categories: List<Category>, onSend: (TypedExpense) -> Unit
                         placeholder = { Text("3,20 caffè cornetto") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { onSend(typed) }),
+                        keyboardActions = KeyboardActions(onSend = { send() }),
                     )
                     Spacer(Modifier.width(8.dp))
-                    FilledIconButton(onClick = { onSend(typed) }, enabled = typed.amountCents != null && categories.isNotEmpty()) {
+                    FilledIconButton(onClick = send, enabled = shown.txn != null) {
                         Icon(painterResource(R.drawable.ic_send), contentDescription = "Save")
                     }
                 }
                 Text(
-                    preview(text, typed, categories, today),
+                    shown.message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (text.isNotBlank() && typed.amountCents == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (shown.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                 )
             }
         }
-    }
-}
-
-/** What Send will save, e.g. "3,20 € · Caffè · cornetto", or what is missing. */
-private fun preview(text: String, typed: TypedExpense, categories: List<Category>, today: LocalDate): String {
-    val amount = typed.amountCents
-    return when {
-        text.isBlank() -> "Amount, category and reason, in any order"
-        amount == null -> "Add an amount"
-        else -> listOfNotNull(
-            Money.format(amount),
-            categories.firstOrNull { it.id == typed.categoryId }?.name,
-            typed.note.ifBlank { null },
-            when (val days = typed.date.daysUntil(today)) {
-                0 -> null
-                1 -> "yesterday"
-                else -> "$days days ago"
-            },
-        ).joinToString(" · ")
     }
 }

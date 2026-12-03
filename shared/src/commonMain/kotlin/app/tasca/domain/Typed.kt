@@ -7,123 +7,174 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 
-/**
- * A new expense read from a typed line such as "3,20 caffè cornetto". [amountCents] is null when the line has no
- * amount; [categoryId] is null only when no category matched and there is no Altro to fall back on.
- */
-data class TypedExpense(val amountCents: Long?, val categoryId: Long?, val note: String, val date: LocalDate)
+/** What a typed line such as "3,20 caffè cornetto" says: an expense to save, or why there is none yet. */
+sealed interface TypedLine {
+    /** An expense; [category] is null only when no category fits and there is no Altro to fall back on. */
+    data class Expense(val amountCents: Long, val category: Category?, val note: String, val date: LocalDate) : TypedLine
+
+    data object NoAmount : TypedLine
+
+    /** Several plain numbers, as in "2 birre 10": one may be a quantity, so none is taken as the amount. */
+    data object UnclearAmount : TypedLine
+}
 
 /**
  * Reads an expense typed as an amount, a category and an optional reason, in any order and with or without spaces:
- * "12,50 alimentari spesa", "alim12.5", "cena 30€". Nothing is asked, so every part has a fallback:
- * - the amount is the number next to a currency sign or "euro", else the first with cents, else the first one;
- * - the category is the one a word names, abbreviates or misspells ("caffe", "alim", "trasporto"), else the one a
- *   word hints at ("cornetto" is a coffee), else Altro; no category is ever created;
+ * "12,50 alimentari spesa", "alim12.5", "cena 30€". Nothing is asked, so the category always has a fallback:
+ * - the amount is the number next to a currency sign, else the one with cents, else the only number;
+ * - the category is the first one a word names, abbreviates or misspells ("caffe", "alim", "trasporto"), else the
+ *   first one a word hints at ("cornetto" is a coffee), else Altro; no category is ever created. A word after a
+ *   preposition belongs to the reason ("cena a casa"), and a name of several words needs all of them;
  * - "ieri" and "l'altro ieri" move the date back, and whatever else was typed is the note.
  */
 object TypedParser {
     private val CURRENCY = setOf("€", "\$", "£", "eur", "euro", "euros")
-    /** Short words that would otherwise abbreviate or misspell a category, like "tra" for Trasporti. */
-    private val STOP = setOf(
-        "per", "con", "tra", "fra", "del", "dei", "dal", "dai", "nel", "nei", "sul", "sui", "col", "coi", "alla", "alle",
-        "allo", "agli", "della", "delle", "dello", "degli", "dalla", "dalle", "nella", "nelle", "sulla", "sulle", "una",
-        "uno", "che", "non", "piu", "the", "and", "for", "with",
+    private val PREPOSITIONS = setOf(
+        "a", "ad", "al", "all", "allo", "alla", "ai", "agli", "alle", "di", "d", "del", "dell", "dello", "della", "dei",
+        "degli", "delle", "da", "dal", "dall", "dallo", "dalla", "dai", "dagli", "dalle", "in", "nel", "nell", "nello",
+        "nella", "nei", "negli", "nelle", "su", "sul", "sull", "sullo", "sulla", "sui", "sugli", "sulle", "con", "per",
+        "tra", "fra",
     )
+    private val ARTICLES = setOf("il", "lo", "la", "i", "gli", "le", "un", "uno", "una")
 
-    private class Token(val text: String, val range: IntRange) {
-        val number = text[0] in '0'..'9'
-        /** Folded and without an elided article: "L'Aperitivo" is "aperitivo". */
-        val key = fold(text.substringAfterLast('\'').substringAfterLast('’'))
+    /** One word, number or currency sign; [key] is how a word compares, "McDonald's" as "mcdonald", "l'altro" as "altro". */
+    private class Token(val text: String, val range: IntRange, previous: Token?) {
+        private val parts = text.split('\'', '’')
+        val key = parts.maxBy { it.length }.searchKey()
+        val cents = if (text[0].isLetter()) null else Money.parse(text)
+        val writesCents = cents != null && Money.writesCents(text)
+        /** After "a", "per" and the like, also with an article between ("per la casa"), or elided as in "dell'auto". */
+        val afterPreposition: Boolean = previous != null &&
+            (previous.key in PREPOSITIONS || (previous.key in ARTICLES && previous.afterPreposition)) ||
+            (parts.size > 1 && parts.first().searchKey() in PREPOSITIONS)
     }
 
-    fun parse(text: String, categories: List<Category>, today: LocalDate): TypedExpense {
+    private class Amount(val cents: Long, val at: List<Int>)
+
+    private enum class Match { MISSPELT, ABBREVIATED, EXACT }
+
+    fun parse(text: String, categories: List<Category>, today: LocalDate): TypedLine {
         val tokens = tokens(text)
-        val used = tokens.indices.filterTo(mutableSetOf()) { tokens[it].key in CURRENCY }
-
-        val numbers = tokens.indices.filter { tokens[it].number && Money.parse(tokens[it].text) != null }
-        val amountAt = numbers.firstOrNull { it - 1 in used || it + 1 in used }
-            ?: numbers.firstOrNull { hasCents(tokens[it].text) }
-            ?: numbers.firstOrNull()
-        amountAt?.let { used += it }
-
-        var date = today
-        val dayAt = tokens.indices.firstOrNull { tokens[it].key == "ieri" || tokens[it].key == "altroieri" }
-        if (dayAt != null) {
-            val dayBefore = tokens[dayAt].key == "altroieri" || tokens.getOrNull(dayAt - 1)?.key == "altro"
-            if (dayBefore && tokens[dayAt].key == "ieri") used += dayAt - 1
-            used += dayAt
-            date = today.minus(if (dayBefore) 2 else 1, DateTimeUnit.DAY)
-        }
-
-        val expense = categories.filter { it.kind == CategoryKind.EXPENSE }
-        val fallback = expense.firstOrNull { fold(it.name) in setOf("altro", "other") } ?: expense.firstOrNull { it.icon == "other" }
-        val choices = expense.filter { it != fallback }
-        val words = tokens.indices.filter { it !in used && !tokens[it].number && tokens[it].key.length >= 2 && tokens[it].key !in STOP }
-        // The category comes before the reason, so the first word that names one decides.
-        val named = words.firstNotNullOfOrNull { i ->
-            choices.mapNotNull { c -> strength(tokens[i].key, c)?.let { Named(c, i, it) } }.maxByOrNull { it.strength }
-        }
-        val hinted = words.firstNotNullOfOrNull { i ->
-            Defaults.iconFor(listOf(tokens[i].key))?.let { icon -> choices.firstOrNull { it.icon == icon } }
-        }
-        val category = when {
-            named != null -> named.category.also { used += nameAround(tokens, named, used) }
-            hinted != null -> hinted
-            else -> fallback?.also { f -> used += words.filter { strength(tokens[it].key, f) == 3 } }
-        }
-
-        val amount = amountAt?.let { Money.parse(tokens[it].text) }
-        return TypedExpense(amount, category?.id, note(text, used.map { tokens[it].range }), date)
+        val currency = tokens.indices.filter { tokens[it].key in CURRENCY }
+        val amount = amount(tokens, currency)
+            ?: return if (tokens.count { it.cents != null } > 1) TypedLine.UnclearAmount else TypedLine.NoAmount
+        val (days, dayAt) = daysBack(tokens)
+        val taken = (currency + amount.at + dayAt).toSet()
+        val words = tokens.indices.filter { it !in taken && tokens[it].cents == null && tokens[it].key.length >= 2 }
+        val category = category(tokens, words, categories.filter { it.kind == CategoryKind.EXPENSE })
+        val nameAt = category?.let { nameOf(tokens, words, it) }.orEmpty()
+        val note = note(text, (taken + nameAt).map { tokens[it].range })
+        return TypedLine.Expense(amount.cents, category, note, today.minus(days, DateTimeUnit.DAY))
     }
 
-    private class Named(val category: Category, val at: Int, val strength: Int)
-
-    /** Numbers keep "," and "." between digits; letters keep an apostrophe between letters; € $ £ stand alone. */
+    /** Numbers keep "," and "." between digits, or before them as in ",50"; words keep an apostrophe between letters. */
     private fun tokens(s: String): List<Token> {
         fun digit(i: Int) = i in s.indices && s[i] in '0'..'9'
         fun letter(i: Int) = i in s.indices && s[i].isLetter()
+        fun point(i: Int) = i in s.indices && s[i] in ".,"
         val out = mutableListOf<Token>()
         var i = 0
         while (i < s.length) {
             val start = i
             when {
-                digit(i) -> while (digit(i) || (i < s.length && s[i] in ".," && digit(i - 1) && digit(i + 1))) i++
+                digit(i) || (point(i) && digit(i + 1)) -> {
+                    i++
+                    while (digit(i) || (point(i) && digit(i - 1) && digit(i + 1))) i++
+                }
                 letter(i) -> while (letter(i) || (i < s.length && s[i] in "'’" && letter(i + 1))) i++
                 s[i] in "€\$£" -> i++
                 else -> { i++; continue }
             }
-            out += Token(s.substring(start, i), start until i)
+            out += Token(s.substring(start, i), start until i, out.lastOrNull())
         }
         return out
     }
 
-    private fun hasCents(number: String) = number.indexOfLast { it == '.' || it == ',' }.let { it >= 0 && number.length - it - 1 in 1..2 }
+    /** The number next to a currency sign, else the first with cents, else the only number; null when unclear. */
+    private fun amount(tokens: List<Token>, currency: List<Int>): Amount? {
+        val numbers = tokens.indices.mapNotNull { i -> tokens[i].cents?.let { Amount(it, listOf(i)) } }
+        val marked = numbers.firstOrNull { a -> a.at[0] - 1 in currency || a.at[0] + 1 in currency }
+        if (marked != null) return eurosAndCents(tokens, marked) ?: marked
+        return numbers.firstOrNull { tokens[it.at[0]].writesCents } ?: numbers.singleOrNull()
+    }
 
-    /** The words of a category's name that a typed word can match: all of a one-word name, else those of 3 letters or more. */
+    /** "3€50" is 3,50 €. */
+    private fun eurosAndCents(tokens: List<Token>, euros: Amount): Amount? {
+        val i = euros.at[0]
+        val sign = tokens.getOrNull(i + 1) ?: return null
+        val cents = tokens.getOrNull(i + 2) ?: return null
+        val glued = sign.range.first == tokens[i].range.last + 1 && cents.range.first == sign.range.last + 1
+        val twoDigits = cents.text.length == 2 && cents.text.all { it in '0'..'9' }
+        if (sign.key !in CURRENCY || !glued || !twoDigits || tokens[i].writesCents) return null
+        return Amount(euros.cents + cents.text.toLong(), listOf(i, i + 1, i + 2))
+    }
+
+    /** How many days "ieri" or "l'altro ieri" move the date back, and the words that said so. */
+    private fun daysBack(tokens: List<Token>): Pair<Int, List<Int>> {
+        val at = tokens.indexOfFirst { it.key == "ieri" || it.key == "altroieri" }
+        return when {
+            at < 0 -> 0 to emptyList()
+            tokens[at].key == "altroieri" -> 2 to listOf(at)
+            tokens.getOrNull(at - 1)?.key == "altro" -> 2 to listOf(at - 1, at)
+            else -> 1 to listOf(at)
+        }
+    }
+
+    /**
+     * The category the [words] name, else the one they hint at, else the catch-all. A name of several words names
+     * it when all of them are typed, or when it is typed whole, prepositions and all ("roba da vestire").
+     */
+    private fun category(tokens: List<Token>, words: List<Int>, expense: List<Category>): Category? {
+        val catchAll = Defaults.catchAll(expense)
+        val choices = expense - setOfNotNull(catchAll)
+        val naming = words.filter { !tokens[it].afterPreposition }
+        fun names(c: Category, i: Int): Match? {
+            val labels = labels(c)
+            val best = labels.mapNotNull { match(tokens[i].key, it) }.maxOrNull() ?: return null
+            return best.takeIf { labels.all { l -> naming.any { match(tokens[it].key, l) != null } } }
+        }
+        val byWord = naming.firstNotNullOfOrNull { i ->
+            choices.mapNotNull { c -> names(c, i)?.let { c to it } }
+                .maxWithOrNull(compareBy<Pair<Category, Match>>({ labels(it.first).size }, { it.second }))
+                ?.let { i to it.first }
+        }
+        val byPhrase = choices.mapNotNull { c -> phrase(tokens, c)?.let { it.first to c } }.minByOrNull { it.first }
+        return listOfNotNull(byWord, byPhrase).minByOrNull { it.first }?.second
+            ?: words.firstNotNullOfOrNull { i ->
+                Defaults.iconFor(tokens[i].key)?.let { icon -> choices.firstOrNull { it.icon == icon } }
+            }
+            ?: catchAll
+    }
+
+    /** Where a name of several words is typed whole, one word after the other. */
+    private fun phrase(tokens: List<Token>, c: Category): IntRange? {
+        val name = nameWords(c)
+        if (name.size < 2) return null
+        val start = (0..tokens.size - name.size).firstOrNull { s ->
+            name.indices.all { k -> match(tokens[s + k].key, name[k]) != null }
+        }
+        return start?.let { it until it + name.size }
+    }
+
+    /** The words that name [c]: "cena a casa" keeps its "casa", "roba da vestire" all goes. */
+    private fun nameOf(tokens: List<Token>, words: List<Int>, c: Category): List<Int> {
+        val hits = words.filter { i -> !tokens[i].afterPreposition && labels(c).any { match(tokens[i].key, it) != null } }
+        return (hits + phrase(tokens, c)?.toList().orEmpty()).distinct()
+    }
+
+    private fun nameWords(c: Category) = c.name.searchKey().split(' ', '-', '/').filter { it.isNotEmpty() }
+
+    /** The words of a name a typed word is matched against: all of a one-word name, else those of 3 letters or more. */
     private fun labels(c: Category): List<String> {
-        val words = fold(c.name).split(' ', '-', '/').filter { it.isNotEmpty() }
+        val words = nameWords(c)
         return if (words.size == 1) words else words.filter { it.length >= 3 }
     }
 
-    /** 3 when [word] is a word of the category's name, 2 when it abbreviates one, 1 when it misspells one. */
-    private fun strength(word: String, c: Category): Int? = labels(c).maxOfOrNull { label ->
-        when {
-            word == label -> 3
-            word.length >= 4 && label.startsWith(word) -> 2
-            similar(word, label) -> 1
-            else -> 0
-        }
-    }?.takeIf { it > 0 }
-
-    /** The matched word and the words of the same name typed next to it, so "roba da vestire" all goes. */
-    private fun nameAround(tokens: List<Token>, named: Named, used: Set<Int>): IntRange {
-        val parts = fold(named.category.name).split(' ', '-', '/').toSet()
-        fun part(i: Int) = i in tokens.indices && i !in used && (tokens[i].key in parts || strength(tokens[i].key, named.category) != null)
-        var from = named.at
-        var to = named.at
-        while (part(from - 1)) from--
-        while (part(to + 1)) to++
-        return from..to
+    private fun match(word: String, label: String): Match? = when {
+        word == label -> Match.EXACT
+        word.length >= 4 && label.startsWith(word) -> Match.ABBREVIATED
+        similar(word, label) -> Match.MISSPELT
+        else -> null
     }
 
     /** [text] without the [cut] ranges, keeping the user's own words, case and punctuation. */
