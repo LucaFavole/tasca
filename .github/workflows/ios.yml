@@ -12,6 +12,11 @@ defaults:
   run:
     shell: bash
 
+# A new push stops the run it replaces.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
     runs-on: macos-26
@@ -74,6 +79,7 @@ jobs:
           for plist in "$app/Info.plist" "$app/PlugIns/TascaWidgets.appex/Info.plist"; do
             plutil -extract UIDeviceFamily json -o - "$plist"; echo " $plist"
           done | tee "$OUT/device-family.txt"
+          { plutil -extract CFBundleIcons json -o - "$app/Info.plist" || echo "CFBundleIcons missing: no app icon"; } | tee "$OUT/app-icon.txt"
           header=$(find shared/build/xcode-frameworks -name Shared.h | head -1)
           grep -n -B2 -A12 'swift_name("IosApp")' "$header" > "$OUT/IosApp-header.txt"
           cat "$OUT/IosApp-header.txt"

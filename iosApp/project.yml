@@ -40,6 +40,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.tasca
         # iPhone only. Set on each target, because XcodeGen's iOS defaults set "1,2" there, over the project's value.
         TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: iosApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: NO
