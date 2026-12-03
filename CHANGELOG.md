@@ -1,0 +1,81 @@
+# Changelog
+
+What changed in Tasca, newest first. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+1.0 and 1.1 were never published as releases. 1.1 is the git tag `v1.1`, and 1.0 is only the version name the code carried before it. Their dates are the days that code was written.
+
+## Unreleased
+
+### Added
+- A home-screen widget to type an expense. A line like `3,20 caffè cornetto` becomes an amount, a category and a note, with Altro when no category fits, and it is saved at once on the default expense account. A line with two plain numbers and no € saves nothing. ([#2](https://github.com/LucaFavole/tasca/pull/2))
+- The Tasca colour theme by albemiglio: brass on paper in light mode, brass on denim in dark mode. Violet stays the default. ([#5](https://github.com/LucaFavole/tasca/pull/5))
+
+### Changed
+- Investments has its own tab in place of Plan, and the investment charts are only there. Plan opens from Home, and Stats shows only spending. Accounts shows each account's cash beside its investments, and once you own investments its headline figure is the Net worth, with the cash and the investments under it.
+- Home shows the total as large as Accounts does, and the month's expenses and income larger too. Each figure stays on one line and shrinks for a long amount or large text. ([#5](https://github.com/LucaFavole/tasca/pull/5))
+- Faster screens ([#3](https://github.com/LucaFavole/tasca/pull/3)):
+  - screens and tabs fade in 250 ms instead of 700 ms, including the keypad opened from a widget;
+  - Home's lists do less work per row;
+  - number and date formatters are built once per thread instead of for every amount;
+  - a baseline profile lets the phone compile Tasca's own screens ahead of time.
+- Voice entry reads amounts the way the typing widget does, and three-letter keywords such as "car" or "bar" match only whole words. ([#2](https://github.com/LucaFavole/tasca/pull/2))
+- The Android icon is albemiglio's pocket and coin, with a themed layer for Android 13 and later ([#4](https://github.com/LucaFavole/tasca/pull/4)). The reminder's status-bar icon is the same pocket and coin, as one flat white shape ([#6](https://github.com/LucaFavole/tasca/pull/6)).
+- The widget picker describes the regions, sectors and company size widgets as "as in Investments › Breakdown". ([#11](https://github.com/LucaFavole/tasca/pull/11))
+
+### Fixed
+- A chart sheet dragged down from inside its list closes, instead of shaking. ([#3](https://github.com/LucaFavole/tasca/pull/3))
+- The short day-and-month dates follow the phone's language when it changes, as the other dates already did. ([#3](https://github.com/LucaFavole/tasca/pull/3))
+- iPhone: amounts kept their thousands separator, `1.234,56 €`, on iOS 18.4 and later. ([#7](https://github.com/LucaFavole/tasca/pull/7))
+
+### iPhone app (not released yet)
+- albemiglio's app icon, a privacy manifest, and the export-compliance key that says the app uses no non-exempt encryption. ([#7](https://github.com/LucaFavole/tasca/pull/7))
+
+### Docs, CI and code
+- A GitHub Actions workflow builds the iPhone app on macOS runners for every pull request and push to `main` that touches the shared code or the iPhone app. It runs the Kotlin tests in the iOS simulator, builds the app, widgets, control and Siri intents, checks the privacy manifest and `widget.json`, runs UI tests for each tab and each `tasca://` link, and draws the widgets. Xcode can now run Gradle, and the app builds with Xcode 26, with two build fixes from albemiglio. ([#7](https://github.com/LucaFavole/tasca/pull/7))
+- The investment breakdown can be switched off with one line in `Features.kt`. When it is off, no fund data is fetched, and the investment widgets say "Not available".
+- Plans moved out of the repository into a git-ignored `plans/` folder ([#8](https://github.com/LucaFavole/tasca/pull/8)). A README ([#10](https://github.com/LucaFavole/tasca/pull/10)) and `docs/architecture.md` ([#12](https://github.com/LucaFavole/tasca/pull/12)) were added.
+
+## 1.1 - 2026-12-02
+
+### Added
+- **Investment breakdown:** what your investments are made of, in donut charts on Stats and on Investments.
+  - Regions, countries, sectors, company sizes, currencies, largest companies, asset mix and fund costs (TER).
+  - Tap a region, sector or company size to see its countries and the holdings behind it, worked out to the cent. Tap a donut to see it large, with every part named.
+  - Fund data comes from Yahoo Finance and from extraETF by ISIN. It is fetched only when you tap Update fund data, and a failed or partial answer never wipes what is stored.
+  - Tasca finds a fund's ISIN through onvista and checks it against extraETF's fund name. You can type an ISIN, reject a wrong match, or clear one.
+  - A fund's edit screen takes its ISIN and TER.
+  - Needs attention lists the funds that have no ISIN or no TER.
+- Home-screen widgets with a donut for regions, sectors and company sizes. Tapping one opens that donut large.
+- **Widgets and quick entry:**
+  - a quick add widget, with + for the keypad and a microphone for voice entry;
+  - a balance widget that shows an account picked when it is placed, the Total or the Net worth;
+  - a recent activity widget, where tapping a transaction opens it.
+- A daily job at 23:00 records the regular payments due that day and reminds you to log the day's expenses.
+- Scan a receipt to fill in a new expense. Tasca scores every amount on the receipt instead of trusting the first total.
+- Colour themes in Settings: Violet, Professional, Forest, Graphite, Wallpaper and Midnight. The widgets follow the theme.
+- The Excel export also backs up regular payments, categories, budgets, settings and each fund's details.
+- Deleting an account asks where its balance goes.
+- The iPhone version, not released yet: the same Kotlin code and Compose screens, a Swift shell, the balance, recent activity and quick add widgets, an Add expense control and Siri shortcuts.
+
+### Changed
+- Activity merged into Home, with a switch between categories and transactions. Swipe a transaction to delete it, and Back steps out of Home's filters.
+- New expenses and income start on a default account, set in Settings.
+- Settings can be reached from every tab.
+- Category names are shown in full.
+- The code moved into a Kotlin Multiplatform module, with Room for Kotlin Multiplatform and settings in DataStore. Android keeps its own SQLite, so existing data opens as before.
+
+### Fixed
+- A new transaction's draft survives rotation and the app being closed in the background.
+- Deleting a category says what it removes, and the budget hint is right.
+- Johannesburg and Tel Aviv stocks are priced in rand and shekels, as London's already were in pounds.
+- A holding's cost is kept when only its account or share count is corrected.
+
+## 1.0 - 2026-10-11
+
+The first version, for Android.
+
+### Added
+- Accounts, with transfers between them. Every account has a stable code (A1, A2, …), written to exports so that two accounts with the same name never mix on import.
+- Expenses and income by category, with Home, Activity, Stats for spending insights, and Plan for regular payments and monthly budgets. A paused regular payment skips the payments it missed while paused.
+- Excel import and export, compatible with the money app Tasca replaced. Importing a backup changes opening balances, deleted accounts and investments only for accounts that are still empty, so an older file never overwrites newer numbers.
+- Investments, with prices from Yahoo Finance.
