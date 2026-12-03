@@ -77,7 +77,7 @@ Add `-Pscreenshots=<folder>` to a test task to save PNGs of the screens and widg
 
 Building the iPhone app needs a Mac with Xcode. Without one, the iOS workflow (`.github/workflows/ios.yml`) builds it on GitHub's macOS runners. It runs the Kotlin tests in the iOS simulator, builds the app and its widgets, and runs their checks in the simulator. It runs on every pull request that changes the shared code or the iPhone app.
 
-On a Mac, generate the Xcode project from `iosApp/project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen), then follow `docs/ios-verify.md`.
+On a Mac, generate the Xcode project from `iosApp/project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen), then follow `docs/ios-testing.md`.
 
 ## Project layout
 
@@ -87,7 +87,7 @@ On a Mac, generate the Xcode project from `iosApp/project.yml` with [XcodeGen](h
 | `shared/schemas/` | Room's exported database schema, one JSON file per version. |
 | `app/` | The Android app: the activity, the home-screen widgets, quick add and the daily reminder. |
 | `iosApp/` | The iPhone app: the Swift shell, the widgets, the Add expense control and the Siri shortcuts. `project.yml` generates the Xcode project. |
-| `docs/` | Guides for checking the iPhone app: `ios-verify.md` for the Swift side, `ios-verify-kotlin.md` for the Kotlin side. |
+| `docs/` | `architecture.md` on how the code fits together, `ios-testing.md` on testing the iPhone app, and `release.md` on releasing a version. |
 
 ## Credits
 

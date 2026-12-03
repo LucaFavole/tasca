@@ -1,4 +1,4 @@
-# Generate iosApp.xcodeproj with `xcodegen` from this folder. See docs/ios-verify.md.
+# Generate iosApp.xcodeproj with `xcodegen` from this folder. See docs/ios-testing.md.
 name: iosApp
 options:
   bundleIdPrefix: app.tasca
@@ -60,7 +60,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: TascaWidgets/TascaWidgets.entitlements
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "1"
-  # Follows the tasca:// links and opens the tabs in the simulator. The macOS workflow runs it; see docs/ios-verify.md.
+  # Follows the tasca:// links and opens the tabs in the simulator. The macOS workflow runs it; see docs/ios-testing.md.
   TascaUITests:
     type: bundle.ui-testing
     platform: iOS

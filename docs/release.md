@@ -116,7 +116,7 @@ Moving from the debug key to any other key changes the app's signature, and the 
 
 No workflow uploads to TestFlight. The iOS workflow builds for the simulator only. TestFlight needs:
 - a membership in the Apple Developer Program;
-- a Mac with what the "Prerequisites" in `docs/ios-verify.md` list: the right Xcode, JDK 17 or later, and XcodeGen;
+- a Mac with what the "Prerequisites" in `docs/ios-testing.md` list: the right Xcode, JDK 17 or later, and XcodeGen;
 - the Android SDK on that Mac too, because Gradle configures the Android parts of the build. Point to it with `ANDROID_HOME` or with `sdk.dir` in `local.properties`.
 
 ### Once
@@ -153,4 +153,4 @@ No workflow uploads to TestFlight. The iOS workflow builds for the simulator onl
    git restore iosApp/project.yml
    ```
 
-Before sending the build to anyone, also try the checks that the simulator cannot do on a real iPhone: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri and the control. The "Feature checks" in `docs/ios-verify.md` list them.
+Before sending the build to anyone, also try the checks that the simulator cannot do on a real iPhone: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri and the control. The "Feature checks" in `docs/ios-testing.md` list them.

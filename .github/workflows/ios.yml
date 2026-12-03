@@ -1,5 +1,5 @@
 # Builds Tasca for iPhone on GitHub's macOS runners and tries it in the iOS simulator, since there is no Mac at hand.
-# docs/ios-verify.md, "Checks on GitHub's Mac", lists what each step checks. The job "app" saves its screenshots,
+# docs/ios-testing.md, "Checks on GitHub's Mac", lists what each step checks. The job "app" saves its screenshots,
 # widget.json files, rendered widgets and logs in the artifact "ios-results".
 name: iOS
 

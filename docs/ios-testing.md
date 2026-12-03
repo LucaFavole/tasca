@@ -1,0 +1,188 @@
+# Testing Tasca on iPhone
+
+Status: **built and run in the iOS simulator, not yet on an iPhone.** The iPhone code was written on Windows in October 2026, without Xcode; Windows compiles the Kotlin side but cannot link it. Since December 2026, `.github/workflows/ios.yml` builds it on GitHub's macOS runners and tries it in the simulator. What needs a real iPhone is still to verify: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri, the control, and App Groups on a free Apple account.
+
+This guide covers both sides of the iPhone app:
+- the Swift side, under `iosApp/`: the Xcode project, the app shell, the widgets, the control and the Siri shortcuts;
+- the Kotlin side, in `shared/src/iosMain`, plus the shared code it runs: the Compose screens, the database, the receipt scanner, voice entry, the reminder and `widget.json`.
+
+To put a build on TestFlight, see `docs/release.md`.
+
+## What runs on iPhone
+
+### Swift, in `iosApp/`
+
+| Path | Contents |
+| --- | --- |
+| `iosApp/project.yml` | The XcodeGen spec. It generates `iosApp.xcodeproj`, which git ignores. |
+| `iosApp/iosApp/` | The app target: `TascaApp.swift`, `Info.plist`, the entitlements, `Intents/TascaIntents.swift` and `it.lproj/AppShortcuts.strings`. |
+| `iosApp/TascaWidgets/` | The widget extension: the balance widget, the recent activity widget, the quick add widget and the Add expense control. |
+| `iosApp/Common/TascaLink.swift` | Built into both targets: the `tasca://` links and the `OpenTascaIntent` that the control runs. |
+| `iosApp/iosApp/Assets.xcassets`, `PrivacyInfo.xcprivacy` | The app icon by albemiglio and the privacy manifest, both from PR #1. |
+| `iosApp/TascaUITests/` | UI tests that follow the links and open the tabs in the simulator. The workflow runs them. |
+
+### Kotlin, in `shared/src/iosMain/kotlin/app/tasca`
+
+Every function there that has not been tried on an iPhone carries a `// To verify on a Mac` comment. The feature checks below cover each of them.
+
+| File | What it does |
+| --- | --- |
+| `ios/IosApp.kt` | The entry points Swift calls: `mainViewController()`, `open(url)` and `reloadWidgets`. It opens `tasca.db` and `settings.preferences_pb` in the app's Documents folder, keeps links that arrive before the UI exists, records due payments when the app returns to the foreground, and keeps the reminder and the widget snapshot up to date. |
+| `ios/IosPlatform.kt` | The iOS side of the `Platform` interface the screens use: the receipt camera with Vision, the Files pickers for import and export, and the notification permission. |
+| `ios/Voice.kt` | Voice entry with `SFSpeechRecognizer` in Italian, and a "Listening…" dialog. |
+| `ios/Reminder.kt` | The repeating 23:00 notification, its "Add expense" action and the notification delegate. |
+| `ios/WidgetSnapshot.kt` | Writes `widget.json` to the App Group `group.app.tasca`, then calls `reloadWidgets`. The shared `widgetSnapshot` in `shared/src/commonMain/kotlin/app/tasca/ui/WidgetSnapshot.kt` builds the file, and `WidgetSnapshotTest` pins its format. |
+| `ui/Format.ios.kt`, `domain/Locale.ios.kt` | Dates, quantities, decimals and currency codes, through `NSDateFormatter`, `NSNumberFormatter` and `NSLocale`. |
+| `ui/Ime.ios.kt` | Tells the keypad whether the keyboard is up. |
+| `io/Platform.ios.kt` | `httpGet`, the GET behind every market request. It sends the Cookie header it is given and returns the cookies a response sets, without the shared cookie storage. |
+
+### Design decisions
+
+- **XcodeGen, not a hand-written `project.pbxproj`.** A pbxproj is a long file of cross-referenced IDs that nobody can check without Xcode, and one wrong ID stops Xcode from opening it. The YAML spec is short and readable, and XcodeGen writes a valid project from it. The cost is one extra tool. Change the project in `project.yml`, not in Xcode, because each run of `xcodegen` overwrites the generated project.
+- **Deployment target iOS 18.0.** The Add expense control needs iOS 18, and the widgets' `containerBackground` needs 17. Nothing in the code needs iOS 26. iOS 26 adds `SpeechAnalyzer` and `RecognizeDocumentsRequest`; if the Kotlin side or a later Swift screen uses them, raise `deploymentTarget` in `project.yml`. Because the minimum is 18, the control needs no `@available` guard. If you ever lower the target to 17, the compiler flags `AddExpenseControl`, and you wrap it in `if #available(iOS 18.0, *)` in the widget bundle.
+- **No `BGAppRefreshTask`.** Recording regular payments is idempotent, and the Kotlin side does it at launch and on every return to the foreground. iOS would not run a background task at 23:00 anyway, only some time after it, and the widgets do not depend on it. A background task would add a permitted identifier, the Background fetch mode and one more call from Swift into Kotlin, for no visible change. So `Info.plist` has no `BGTaskSchedulerPermittedIdentifiers` and no `UIBackgroundModes`.
+- **Widget timelines hold one entry and never refresh on their own.** The app calls `reloadAllTimelines()` after every change to accounts, transactions, regular payments, holdings, prices or fund data. `ledgerChanges` watches the fund table for Android's breakdown widgets, and `widget.json` holds no fund data, so Update fund data rewrites it with only `updated` changed; check that this does no harm. A balance changes only through one of those tables, so nothing is missed while the app is closed, except a regular payment that falls due: it is recorded, and the widget updated, when the app next opens.
+- **The balance widget is configured with an App Intent, not in the app.** Android asks what to show in `BalanceWidgetConfig` when the widget is placed, and stores the pick in the app's settings. On iOS the pick lives in the widget's own configuration, `BalanceWidgetIntent`, whose `account` parameter offers Total, Net worth, then the accounts from `widget.json`. So the Kotlin side writes every figure, and the widget picks one.
+- **The control and the Siri intents open the app, then pass the link to Kotlin.** `OpenURLIntent` is documented for universal links only, and Tasca has a custom scheme. So each intent opens the app (`OpenIntent` for the control, `openAppWhenRun` for Siri) and calls `IosApp.shared.open(url:)` through `TascaRouter`, which the app sets at launch.
+
+## Checks on GitHub's Mac
+
+The repository is public, so GitHub's macOS runners cost nothing. `.github/workflows/ios.yml` runs on every pull request and every push to `main` that changes `shared/`, `iosApp/`, the build files or the workflow's own files, and by hand from the Actions tab. It has two jobs, which run side by side. After the build, every check runs even when an earlier one failed, and any failure fails the run. The artifact `ios-results` holds what the job "app" saved.
+
+| Job and step | What it checks |
+| --- | --- |
+| Kotlin tests on the iOS simulator | `commonTest` passes on Kotlin/Native: regexes, dates, `Money.format` and `widget.json`, as on the JVM. |
+| Build | The app, the widgets, the control, the Siri intents and the UI tests compile with Xcode 26, signed ad hoc as the simulator allows. |
+| Inspect the bundle | Both bundles are iPhone only, the app lists its icon, the Kotlin header names what Swift calls, and each bundle's `PrivacyInfo.xcprivacy` declares exactly the required-reason APIs its binaries import (`required-reason-apis.txt`). |
+| Install on a fresh simulator | Home opens and iOS asks for notifications (screenshot). `Documents` holds the database. After one made-up 8,50 € expense, transaction 1, `widget.json` in the App Group lists it with Android's texts (`check_widget_json.py`). |
+| UI tests | `tasca://add`, `open`, `txn/1` and `voice`, with the app open and after it was closed, land on the right screen, and each tab and Settings open. Screenshots in `ui-tests/`. In Xcode, Cmd+U runs the same tests; the ones that open `txn/1` need that transaction. |
+| Render the widgets | The widgets' own views, drawn inside the simulator from that `widget.json`, in `widgets/`. The simulator has no command to put a widget on the Home Screen. |
+
+## What still needs a Mac or an iPhone
+
+The workflow covers the build, the launch, the links, the tabs and the widgets' look, in the simulator only. Every item in "Feature checks" is still to verify on an iPhone:
+- Most can be tried in the simulator first, on a Mac, to find problems early. That includes the screens and their data, the keyboard, Back, the links, Excel import and export, the reminder switch, `widget.json` after a change, and the fund data from Yahoo.
+- Some can only be tried on an iPhone: the receipt camera, the microphone and voice entry, the 23:00 notification, the widgets on the Home Screen, the control, Siri, and App Groups on a free account.
+
+## Prerequisites
+
+- [ ] A Mac with Apple silicon on macOS Tahoe 26.2 or later.
+- [ ] The Xcode version that Kotlin's compatibility table lists for the repository's Kotlin version. In October 2026 that was Xcode 26.4 for Kotlin 2.4.0 to 2.4.21. Check the table at https://kotlinlang.org/docs/multiplatform/multiplatform-compatibility-guide.html first. Install the iOS platform and simulator from Xcode > Settings > Components.
+- [ ] A JDK 17 or later, for Gradle.
+- [ ] The Android SDK, because Gradle configures the Android parts of the build even when it builds for iPhone. Point to it with `ANDROID_HOME`, or with `sdk.dir` in `local.properties` at the repository root. GitHub's runners have one installed.
+- [ ] XcodeGen: `brew install xcodegen`.
+- [ ] Your Apple Account added in Xcode > Settings > Accounts. A free account gives a "Personal Team".
+- [ ] Your Team ID. In Xcode > Settings > Accounts, select the team. Or find it after the first automatic signing in the generated project's build settings under `DEVELOPMENT_TEAM`.
+- [ ] An iPhone on iOS 18 or later, with Developer Mode on (Settings > Privacy & Security > Developer Mode, shown after the first install attempt from Xcode).
+
+## Build and run
+
+1. Clone the repository on the Mac. From the repository root, run `./gradlew :shared:linkDebugFrameworkIosSimulatorArm64`. Expect `BUILD SUCCESSFUL` and a `Shared.framework` under `shared/build/bin/iosSimulatorArm64/debugFramework`. This confirms the Kotlin side builds before Xcode is involved.
+2. Run `./gradlew :shared:iosSimulatorArm64Test`. The same tests that pass on the JVM must pass, except the JVM-only ones in `jvmTest`. `ReceiptTest`, `SpokenTest` and `DomainTest` matter most, because Kotlin/Native has its own regex engine and date code. `WidgetSnapshotTest` checks that `Money.format` and the JSON come out the same on iOS.
+3. In `iosApp/project.yml`, set `DEVELOPMENT_TEAM: ""` to your Team ID. Do not commit this change: the repository is public.
+4. Generate the project. From `iosApp/`, run `xcodegen`.
+5. Open `iosApp/iosApp.xcodeproj` in Xcode.
+6. Check signing. For each of the targets `iosApp` and `TascaWidgets`, open Signing & Capabilities. "Automatically manage signing" is on, and the team is yours. If Xcode shows no App Groups capability, click "+ Capability", add App Groups, and tick `group.app.tasca`. Do this for both targets. The entitlements files already list the group; Xcode only needs to register it with your account.
+7. Simulator: pick an iPhone simulator and press Run. The first build runs Gradle and takes several minutes.
+8. iPhone: connect the phone by USB, trust the Mac, pick the phone as the destination, and press Run. On the phone, allow the developer profile in Settings > General > VPN & Device Management if iOS asks.
+9. With a free account, the app stops opening after 7 days. Run it again from Xcode to renew it.
+
+If step 6 fails with an error that App Groups need a paid team, the widgets cannot read `widget.json` on a free account. Note it, remove the App Groups capability from both targets to get the app running, and keep the widget checks for when you join the Developer Program.
+
+## Feature checks
+
+Each item is **to verify on an iPhone**: tick it only after you see the expected result there. Where the item allows it, try it in the simulator first.
+
+### App and data
+
+- [ ] **Launch.** The app opens full screen on Home, with no white bars at the top or bottom, and scrolls smoothly. The bottom bar shows Home, Accounts, Stats and Investments, with the orange + button. Plan opens from Home. A fresh install shows the account "Main" under Accounts, and the default categories on the keypad.
+- [ ] **Data location.** In the simulator, run `xcrun simctl get_app_container booted app.tasca data`. The folder `Documents` holds `tasca.db` and `settings.preferences_pb`.
+- [ ] **Theme and currency.** Settings > Appearance switches between system, light and dark at once. Close the app and open it again: the choice stays. Setting the currency to `usd` shows `USD`, and `XYZ` shows "Unknown currency XYZ".
+- [ ] **Colour themes.** Settings > Appearance lists Violet, Tasca, Professional, Forest, Graphite and Midnight, with no Wallpaper. Each one recolours the app at once and is still set after a restart. With Midnight, the Light, Dark and System buttons are greyed out. Set the phone to light mode and pick Midnight, then set the phone to dark mode and pick Light: in both cases the clock and battery at the top stay readable. If they don't, set the status bar style from the app's theme in `SystemBarIcons` in `Theme.ios.kt`.
+- [ ] **Dates and numbers.** With the iPhone in Italian, a transaction from five days ago shows a day header such as "lun 5 ott". Stats shows months as "ott 2026". Investments shows quantities as "1.234,5679" and percentages as "+1,25%". These must read the same as on Android for the same data.
+- [ ] **Keyboard.** On the keypad, tap the note field. The keyboard appears and the number keys hide, as on Android. Close the keyboard and the keys come back.
+- [ ] **Back.** Every screen below the tabs has a back arrow that returns to the screen before it. Try the edge swipe too, and note whether it works. On Home, open the search, then pick Transactions and Income. If the edge swipe works, each swipe undoes one of them, as Back does on Android: first the search closes, then Income, then the list goes back to categories.
+- [ ] **Swipe to delete.** On Home, show Transactions and swipe a row to the left. It goes, and the snackbar shows "Deleted" with Undo, for longer than a plain message. Undo puts it back. A swipe to the right does nothing.
+- [ ] **Settings from every tab.** Home, Accounts, Stats and Investments each show a gear that opens Settings. Back returns to the tab.
+- [ ] **Default accounts.** With accounts named Main and Risparmi, a new expense starts on Main and a new income on Risparmi. Pick another account by hand, then switch between Expense and Income: the account stays. Settings > Default accounts shows Main for Expenses and Risparmi for Income. Pick another account for Expenses, close the app and open it again: Settings still shows it, and a new expense starts on it.
+- [ ] **Recurring payments on foreground.** Create a monthly payment starting tomorrow. Send Tasca to the background, set the date to tomorrow in Settings > General > Date & Time, and return to Tasca. The payment appears on Home, and the widget amount changes. On Android this happens at 23:00 instead.
+
+### Links
+
+The workflow's UI tests already follow these links in the simulator, with the app open and after it was closed. In the simulator, open a link with `xcrun simctl openurl booted <link>`. On the iPhone, try each one once from Safari: type it in the address bar and confirm.
+
+- [ ] **`tasca://open`.** Tasca comes to the front on the screen it was showing, or on Home after a cold launch. This matches `QuickAdd.OPEN` on Android, which also does not change the screen. If Home is wanted every time, change the `when` in `IosApp.follow` to navigate there.
+- [ ] **`tasca://add`.** The keypad for a new expense opens. Try it with the app in the background, and after a force-quit: then the keypad opens after Home appears for a moment.
+- [ ] **`tasca://voice`.** Voice entry starts; see "Voice" below. The first time, iOS asks for speech recognition and microphone permission, with the texts from `Info.plist`.
+- [ ] **`tasca://txn/<id>`.** Find a transaction id in `widget.json` under `recent`, then open `tasca://txn/<id>`. The keypad opens on that transaction, titled "Edit transaction", as a row of Android's recent activity widget opens it. Try it after a force-quit too.
+- [ ] **Several links before launch.** Force-quit, then open `tasca://voice` and at once `tasca://add`. Only the last one is followed: the keypad opens and no voice entry starts.
+
+### Widgets, control and Siri
+
+- [ ] **Snapshot.** Run `xcrun simctl get_app_container booted app.tasca group.app.tasca` and open `widget.json` there.
+  - It holds `defaultId`, `accounts`, `total`, `netWorth`, `recent` and `updated`.
+  - `accounts` lists every account not deleted, in the order of the Android widget picker, each with `id`, `name`, `amount` and `amountCents`.
+  - `total` adds up every account, deleted ones included, as the Total on the Accounts tab. `netWorth` is the Total plus the investments' gain at the last prices.
+  - Each `amount` reads exactly as the Android widget shows it for the same data, for example "1.234,56 €". `defaultId` is the account a new expense starts on.
+  - `recent` lists the 6 latest transactions, newest first, each with `id`, `name`, `detail`, `amount` and `kind`. Their texts read exactly as the rows of Android's recent activity widget, for example "Pizza", "Main · Today" and "−8,50 €".
+- [ ] **After a change.** Add an expense in the app. Within a second `widget.json` changes, and the balance and recent activity widgets on the Home Screen update within a few seconds. Refresh the prices on Investments: `netWorth` changes too.
+- [ ] **Balance widget.** Add "Account balance" from the widget gallery in the small and the medium size. Before the app has run, it shows "Open Tasca once". After opening the app, it shows the name and the balance of the account a new expense starts on, the same as an Android widget with no pick. The amount is green when zero or more, red when negative. The background is dark purple with rounded corners. A tap opens Home.
+- [ ] **Balance widget pick.** Long-press the widget and choose Edit Widget. "Show" lists Total, Net worth, then every account not deleted, in the order of the Android picker. Pick Total: the widget shows "Total", the accounts' cash plus what was invested at cost (the Total on the Accounts tab when there are no investments). Pick Net worth: it shows "Net worth" and the same amount as the Net worth on the Accounts tab. Pick an account: it shows that account. Delete that account in the app: the widget goes back to the default account, as on Android.
+- [ ] **Recent activity widget.** Add "Recent activity" in the medium and the large size. Before the app has run, it shows "Open Tasca once"; with no transactions, "No transactions yet". Otherwise the large size lists the 6 latest transactions and the medium one the first 3, newest first, with the same name, detail and amount as Android's widget. Expenses are red, income green and transfers white. A tap on a row opens that transaction in Tasca. A tap on "Recent activity" opens Home.
+- [ ] **Quick add widget.** Add it in the small size. The orange + opens the keypad. The purple microphone opens voice entry. A tap between them opens the keypad.
+- [ ] **Add expense control.** Long-press Control Center, add a control, and find Tasca's "Add expense". Tapping it opens Tasca on the keypad. Also assign it to the Lock Screen and, on an iPhone 15 Pro or later, to the Action button.
+- [ ] **Siri shortcuts.** Open the Shortcuts app. Tasca's "Add expense" and "Add by voice" appear without any setup. With Siri in English, "Add an expense in Tasca" opens the keypad and "Dictate an expense in Tasca" opens voice entry. With Siri in Italian, "Aggiungi una spesa con Tasca", "Aggiungi spesa con Tasca" and "Detta una spesa a Tasca" do the same.
+
+### Receipt scanner
+
+The document camera does not work in the simulator; there the scan button does nothing.
+
+- [ ] **Camera.** On the iPhone, tap the scan icon on a new expense. iOS asks for the camera with the text "Tasca uses the camera to scan receipts.", then the document camera opens.
+- [ ] **Reading.** Scan a supermarket receipt. A spinner shows while the text is read, then the amount, date and shop fill in, and the category when the shop is known. Scan the same receipt on Android: both give the same amount, date and shop.
+- [ ] **Cancel.** Open the camera and tap Cancel. The keypad shows again, with nothing changed.
+
+If the total is wrong on every receipt, print the rows from `receiptRows` in `ReceiptCamera.read`. Rows in the wrong order mean the Y flip in `line()` is wrong. Rows split in two mean the heights are not in pixels.
+
+### Voice
+
+- [ ] **Permissions.** The first `tasca://voice` asks for speech recognition, then for the microphone, with the texts from `Info.plist`.
+- [ ] **Listening.** A dialog "Listening…" shows `Es. "15 euro pranzo"`, then the words as you speak. Say "3 euro e 50 caffè" and stop talking. After about a second and a half the dialog closes, and the keypad shows 3,50 € in Caffè.
+- [ ] **Done and Cancel.** Done uses what was heard so far. Cancel closes the dialog and changes nothing. Saying nothing for 8 seconds closes the dialog and changes nothing.
+- [ ] **Refused.** Refuse the speech permission in Settings > Tasca. `tasca://voice` then opens the empty keypad, as Android does when no recognizer is installed.
+
+### Excel import and export
+
+- [ ] **Import.** Put the latest Android export in Files. Settings > Import from Excel opens the Files picker, showing `.xlsx` files. Pick the export. The message reads "Imported … (… already present)". The account balances, the last 12 months' totals and the holdings match the Android app. Importing the same file again adds nothing.
+- [ ] **Export.** Settings > Export to Excel prepares the file, then opens the picker to choose a folder. The saved file is named `tasca_<date>.xlsx` and opens in Numbers with every sheet filled. The message "Exported … transactions, …" shows only after the file is saved. Tap Cancel in the picker: no message shows.
+
+### Reminder and notifications
+
+- [ ] **Launch prompt.** On a fresh install the reminder is on, so the first launch asks for notifications, once. Refuse: Settings shows Daily reminder off. Launch again: no second prompt.
+- [ ] **Switch.** Turn Daily reminder on in Settings. If notifications are not allowed yet, iOS asks. Refusing turns the switch off again.
+- [ ] **The 23:00 notification.** For a quick test, change `hour = 23` and `minute = 0` in `Reminder.schedule` to two minutes from now, run the app, and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the values back afterwards.
+- [ ] **Tap and action.** A tap on the notification opens Tasca. Long-press it and pick "Add expense": the keypad opens. Repeat both with the app force-quit first: the same screens open.
+- [ ] **In the foreground.** With Tasca open when the reminder fires, it still shows as a banner, as on Android.
+- [ ] **Off.** Turn the reminder off. In the debugger, `UNUserNotificationCenter.current().getPendingNotificationRequests` no longer lists `reminder`.
+
+### Fund data from Yahoo
+
+- [ ] **Cookie and crumb.** Hold an ETF, for example `SWDA.MI`. On Investments, tap the Refresh prices icon: the prices update. Then open Breakdown and tap Update fund data: the ETF's sectors and asset mix appear, with its TER of 0.20%. If the prices update but the fund data never comes, put a breakpoint in `httpGet` in `Platform.ios.kt`. The call to `https://fc.yahoo.com` must return a cookie starting with `A3=`, and the next call must send it in its Cookie header. An empty cookie list means `NSHTTPCookie.cookiesWithResponseHeaderFields` did not read the 404 response's headers.
+
+## Likely fixes on an iPhone
+
+The first runs on GitHub's Mac settled the build itself. The `reloadWidgets` closure returns nothing, the framework links, the header names what Swift calls, links that arrive before the Compose UI are followed, the icon is in, and Swift builds without warnings. What is left, from most to least likely to need a change on each side:
+
+### Swift
+
+1. **Italian App Shortcut phrases.** They are in `iosApp/iosApp/it.lproj/AppShortcuts.strings`, keyed by the English phrases with `${applicationName}`. If Xcode reports a phrase mismatch, or Italian Siri does not respond, convert the file to a String Catalog: in Xcode, right-click it and choose "Migrate to String Catalog". Check that `it` appears under Project > Info > Localizations.
+2. **Two links in the small quick add widget.** Apple's documentation says `systemSmall` supports several `Link` views next to one `widgetURL`. If both buttons open the keypad, the links were ignored. Then make the widget medium-only, or move the microphone to the control.
+3. **The control opening the app.** Apple requires the `OpenIntent` to be built into both the app and the extension. `Common/` is in both targets' source lists. If the control does nothing, check that `TascaLink.swift` shows both targets under Target Membership in Xcode.
+4. **App Groups on a free account.** Apple's documentation does not say whether a free account can use App Groups. If signing refuses it, the balance widget shows "Open Tasca once" until you join the Developer Program.
+5. **The balance widget's picker.** `BalanceFigureQuery` reads `widget.json` each time the picker opens. If "Show" lists only Total and Net worth, the extension cannot read the App Group, or the app has not written the file yet. If the widget keeps an old pick after the app deletes that account, check that `BalanceSnapshot.shown` gets the stored id and falls back to `defaultId`.
+
+### Kotlin
+
+1. **Interop names.** The calls to `VNDocumentCameraViewController.supported`, `SFSpeechRecognizer.isAvailable()`, `SFSpeechRecognitionResult.isFinal()` and `AVAudioApplication.requestRecordPermissionWithCompletionHandler` compile against the Kotlin/Native platform libraries, but their behaviour is untested.
+2. **Image orientation.** `ReceiptCamera.read` assumes the scanned page comes upright, which the document camera normally does. If the rows come out sideways, pass the image orientation to `VNImageRequestHandler`.
+3. **Minimum iOS version.** The framework keeps Kotlin's default minimum iOS version, below the app's 18.0. `AVAudioApplication` needs iOS 17, so the app must stay at 17 or later.
+4. **Audio session.** After voice entry the audio session is deactivated. If music from another app does not resume, check the options passed to `setActive` in `Voice`.

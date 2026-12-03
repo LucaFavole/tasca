@@ -33,7 +33,8 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ### Docs, CI and code
 - A GitHub Actions workflow builds the iPhone app on macOS runners for every pull request and push to `main` that touches the shared code or the iPhone app. It runs the Kotlin tests in the iOS simulator, builds the app, widgets, control and Siri intents, checks the privacy manifest and `widget.json`, runs UI tests for each tab and each `tasca://` link, and draws the widgets. Xcode can now run Gradle, and the app builds with Xcode 26, with two build fixes from albemiglio. ([#7](https://github.com/LucaFavole/tasca/pull/7))
 - The investment breakdown can be switched off with one line in `Features.kt`. When it is off, no fund data is fetched, and the investment widgets say "Not available".
-- Plans moved out of the repository into a git-ignored `plans/` folder ([#8](https://github.com/LucaFavole/tasca/pull/8)). A README ([#10](https://github.com/LucaFavole/tasca/pull/10)) and `docs/architecture.md` ([#12](https://github.com/LucaFavole/tasca/pull/12)) were added.
+- Plans moved out of the repository into a git-ignored `plans/` folder ([#8](https://github.com/LucaFavole/tasca/pull/8)). A README ([#10](https://github.com/LucaFavole/tasca/pull/10)), `docs/architecture.md` ([#12](https://github.com/LucaFavole/tasca/pull/12)) and `docs/release.md` ([#14](https://github.com/LucaFavole/tasca/pull/14)) were added, and the two iPhone testing guides became one, `docs/ios-testing.md`.
+- `CLAUDE.md` gives coding agents the project's rules: how to build and test, feature flags, database changes, the `widget.json` contract, English everywhere, and how commits and pull requests are made. ([#9](https://github.com/LucaFavole/tasca/pull/9))
 
 ## 1.1 - 2026-12-02
 
