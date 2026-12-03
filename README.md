@@ -95,8 +95,8 @@ The app and notification icons and the Tasca colour theme are by [albemiglio](ht
 
 ## License
 
-Tasca is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share the code for any noncommercial purpose: personal use, study, hobby projects, and use by charities, schools, public research bodies and government institutions. Commercial use is not allowed. This is not an open-source license, because it limits what the code may be used for.
+Tasca is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share the code for any noncommercial purpose: personal use, study, hobby projects, and use by noncommercial organizations such as charities, schools, public research bodies and government institutions. The license does not allow commercial use. This is not an open-source license, because it limits what the code may be used for.
 
-Anyone you share the code with must also get the license terms and the `Required Notice:` line at the top of [LICENSE](LICENSE).
+Anyone you share the code with must also get the license terms, or their URL, and the `Required Notice:` line at the top of [LICENSE](LICENSE).
 
 albemiglio's contributions, which are the app icons, the notification icon, the Tasca colour theme and fixes to the iPhone project, are included under the same license with albemiglio's agreement.
