@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,6 +62,8 @@ import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.components.Amount
+import app.tasca.ui.components.SideBySideOrStacked
 import app.tasca.ui.formatDate
 import app.tasca.ui.formatQuantity
 import app.tasca.ui.formatTwoDecimals
@@ -122,7 +125,7 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Value now", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.format(all.valueCents), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Amount(all.valueCents, MaterialTheme.typography.displaySmall)
                     Text(
                         "${Money.signed(all.gainCents)}  ${pct(all.gainPct)}",
                         color = gainColor(all.gainCents), fontWeight = FontWeight.SemiBold,
@@ -159,18 +162,19 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                 else holdings.groupBy { it.accountId }.forEach { (accountId, list) ->
                     val p = Portfolio.of(list, bySymbol)
                     item(key = "a$accountId") {
-                        Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                balances.firstOrNull { it.id == accountId }?.name.orEmpty(), Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                            )
-                            val cashCents = (balances.firstOrNull { it.id == accountId }?.balanceCents ?: 0) - p.investedCents
-                            Text(
-                                "cash ${Money.format(cashCents)} · ${Money.format(p.valueCents)}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (cashCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        val account = balances.firstOrNull { it.id == accountId }
+                        val cashCents = (account?.balanceCents ?: 0) - p.investedCents
+                        val color = if (cashCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface
+                        val style = MaterialTheme.typography.labelLarge
+                        SideBySideOrStacked(
+                            lead = { Text(account?.name.orEmpty(), Modifier.padding(end = 8.dp), style = style, color = MaterialTheme.colorScheme.primary) },
+                            first = { Text("cash ${Money.format(cashCents)}", style = style, color = color) },
+                            separator = { Text(" · ", style = style, color = color) },
+                            second = { Text(Money.format(p.valueCents), style = style, color = color) },
+                            stackedAlignment = Alignment.End,
+                            // One stop for a screen reader, as the line was before it could stack.
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp).semantics(mergeDescendants = true) {},
+                        )
                     }
                     items(list, key = { it.id }) { h -> HoldingRow(h, bySymbol[h.symbol]) { onEdit(h.id) } }
                 }

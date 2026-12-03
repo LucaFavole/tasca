@@ -1,0 +1,150 @@
+package app.tasca
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import app.tasca.data.Fund
+import app.tasca.data.FundProfile
+import app.tasca.data.Holding
+import app.tasca.data.Ledger
+import app.tasca.data.LookThrough
+import app.tasca.domain.AssetClass
+import app.tasca.domain.CapSize
+import app.tasca.domain.Money
+import app.tasca.domain.Sector
+import app.tasca.ui.AppViewModel
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+
+/**
+ * Investments, its Breakdown and Accounts on a 411 dp phone, from the usual text size up to 200 %: no word breaks
+ * across two lines, no account name is cut short, and the Investments total stays whole. PNGs at 180 % and 200 % are
+ * written only with -Pscreenshots=<folder>.
+ */
+@OptIn(ExperimentalTestApi::class)
+class LargeTextTest {
+    private val prices = mapOf("WORLD.MI" to 98.76, "BOND.MI" to 101.23, "ACME.MI" to 23.45)
+
+    // Made-up figures, large enough to crowd a line at large text. Main: 250.000 €, of which 200.000 € bought what is
+    // now worth 1500 × 98,76 + 600 × 101,23 = 208.878 €. Savings: 12.500 €, of which 8.000 € bought 400 × 23,45 = 9.380 €.
+    private val mainCash = Money.format(5_000_000)
+    private val mainValue = Money.format(20_887_800)
+    private val cash = "Cash " + Money.format(5_450_000)
+    private val invested = "Investments " + Money.format(21_825_800)
+    private val total = Money.format(21_825_800)
+
+    private val scales = listOf(1f, 1.3f, 1.5f, 1.8f, 2f)
+
+    private fun ledger(): Ledger = inMemoryLedger { url, _ ->
+        val symbol = url.substringAfter("/chart/").substringBefore("?")
+        body(chartJson(symbol, prices.getValue(symbol)))
+    }.also { ledger ->
+        runBlocking {
+            ledger.ensureSeeded()
+            val main = ledger.dao.accounts().first()
+            ledger.dao.upsertAccount(main.copy(initialCents = 25_000_000))
+            val savings = ledger.dao.upsertAccount(main.copy(id = 0, name = "Savings", code = "", initialCents = 1_250_000))
+            ledger.dao.upsertHolding(Holding(accountId = main.id, symbol = "WORLD.MI", name = "FTSE All-World ETF", quantity = 1500.0, investedCents = 14_000_000))
+            ledger.dao.upsertHolding(Holding(accountId = main.id, symbol = "BOND.MI", name = "Euro Government Bond ETF", quantity = 600.0, investedCents = 6_000_000))
+            ledger.dao.upsertHolding(Holding(accountId = savings, symbol = "ACME.MI", name = "Acme", quantity = 400.0, investedCents = 800_000))
+            ledger.dao.upsertFund(Fund(
+                "WORLD.MI",
+                FundProfile(type = "ETF", fetchedAt = 1),
+                LookThrough(
+                    assets = mapOf(AssetClass.STOCKS to 1.0),
+                    countries = mapOf("US" to 0.6, "DE" to 0.2, "JP" to 0.11, "CN" to 0.09),
+                    sectors = mapOf(Sector.TECHNOLOGY to 0.3, Sector.FINANCIAL_SERVICES to 0.2, Sector.HEALTHCARE to 0.2, Sector.CONSUMER_CYCLICAL to 0.3),
+                    sizes = mapOf(CapSize.LARGE to 0.85, CapSize.MID to 0.1, CapSize.SMALL to 0.05),
+                    fetchedAt = 1,
+                ),
+            ))
+            ledger.dao.upsertFund(Fund("BOND.MI", FundProfile(type = "ETF", fetchedAt = 1), LookThrough(assets = mapOf(AssetClass.BONDS to 1.0), fetchedAt = 1)))
+            ledger.dao.upsertFund(Fund("ACME.MI", FundProfile(type = "EQUITY", sectors = mapOf(Sector.UTILITIES to 1.0), country = "Italy", fetchedAt = 1)))
+        }
+    }
+
+    /** The whole app at [fontScale] on Investments, its prices fetched; Accounts shows them from then on. */
+    private fun ComposeUiTest.investments(fontScale: Float) {
+        showApp(AppViewModel(ledger(), tempSettings()), fontScale)
+        waitFor("Expenses")
+        openTab("Investments")
+        waitFor(total)
+    }
+
+    /** Every text on screen that breaks a word across two lines, with where it breaks. */
+    private fun ComposeUiTest.brokenWords(): List<String> =
+        onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }
+            .mapNotNull { node ->
+                val layout = node.textLayout()
+                val text = layout.layoutInput.text.text
+                // A line may end at a plain space or after a hyphen; the space before "€" is one that doesn't break.
+                (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
+                    .firstOrNull { end -> end < text.length && text[end - 1] != ' ' && text[end - 1] != '-' }
+                    ?.let { "\"$text\" breaks after \"${text.take(it)}\"" }
+            }
+
+    /** The vertical middle of the text: the clickable "Investments …" counts its padding in its bounds, "Cash …" doesn't. */
+    private fun ComposeUiTest.middle(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+
+    /** Tall enough for every row of each screen at once, so that none is left uncomposed. */
+    private val wholeScreen = 6400
+
+    @Test fun noWordBreaksAndNoAccountNameIsCutShortAtAnyTextSize() {
+        for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, wholeScreen) {
+            val at = "at ${(scale * 100).toInt()} %"
+            investments(scale)
+            waitFor("FTSE All-World ETF")
+            val broken = brokenWords().map { "Investments $at: $it" }.toMutableList()
+            onNodeWithText("Breakdown").performClick()
+            waitFor("N. America")
+            broken += brokenWords().map { "Breakdown $at: $it" }
+            openTab("Accounts")
+            waitFor("Net worth")
+            broken += brokenWords().map { "Accounts $at: $it" }
+            assertEquals(emptyList(), broken)
+            for (name in listOf("Main", "Savings")) {
+                assertFalse(onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode().textLayout().isLineEllipsized(0), "$name is cut short $at")
+            }
+        }
+    }
+
+    @Test fun investmentsKeepsItsTotalWhole() {
+        for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            investments(scale)
+            assertWhole(hasText(total), "Investments' total at ${(scale * 100).toInt()} %")
+        }
+    }
+
+    /** At the usual text size each pair of figures stays side by side, as it always was. */
+    @Test fun atTheUsualTextSizeEachPairOfFiguresStaysOnOneLine() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        investments(1f)
+        assertEquals(middle("cash $mainCash"), middle(mainValue), "Main's line on Investments")
+        openTab("Accounts")
+        waitFor("Net worth")
+        assertEquals(middle(cash), middle(invested), "the Accounts header")
+        assertEquals(middle(mainCash), middle(mainValue), "Main's row on Accounts")
+    }
+
+    @Test fun pictures() {
+        if (shots == null) return
+        for (scale in listOf(1.8f, 2f)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val at = (scale * 100).toInt()
+            investments(scale)
+            png("large-text-$at-investments")
+            onNodeWithText("Breakdown").performClick()
+            waitForIdle()
+            png("large-text-$at-breakdown")
+            openTab("Accounts")
+            waitFor("Net worth")
+            png("large-text-$at-accounts")
+        }
+    }
+}

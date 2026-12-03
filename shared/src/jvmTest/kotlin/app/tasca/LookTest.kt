@@ -71,7 +71,7 @@ class LookTest {
     private fun viewModel(theme: ColorTheme) = AppViewModel(ledger(), tempSettings()).also { it.setColors(theme) }
 
     private fun ComposeUiTest.show(vm: AppViewModel, mode: ThemeMode, fontScale: Float, content: @Composable () -> Unit) = setContent {
-        CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
+        CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) {
             TascaTheme(mode, vm.colors.value) {
                 // A Surface, as the app's Scaffold, so that text takes the theme's colour.
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }

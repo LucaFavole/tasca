@@ -1,20 +1,31 @@
 package app.tasca
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import app.tasca.domain.ReceiptScan
+import app.tasca.ui.AppViewModel
 import app.tasca.ui.NotificationAsk
 import app.tasca.ui.Platform
 import app.tasca.ui.Settings
+import app.tasca.ui.TascaUi
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
@@ -23,7 +34,10 @@ import kotlin.test.assertTrue
 
 // What the tests that render screens on the desktop JVM share.
 
-/** A 411 × 914 dp phone, in pixels at Density(2f). */
+/** Pixels per dp in these tests' screens. */
+internal const val PX_PER_DP = 2f
+
+/** A 411 × 914 dp phone, in pixels at [PX_PER_DP]. */
 internal const val PHONE_WIDTH = 822
 internal const val PHONE_HEIGHT = 1828
 
@@ -52,13 +66,30 @@ internal fun ComposeUiTest.png(name: String) {
 internal fun ComposeUiTest.waitFor(text: String, substring: Boolean = false) =
     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(text, substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
+/** How this text node is laid out. */
+internal fun SemanticsNode.textLayout(): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    return layouts.single()
+}
+
 /** The text [matching] is drawn on one line, in the room it has; [what] names it in the failure. */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.assertWhole(matching: SemanticsMatcher, what: String) {
-    val layouts = mutableListOf<TextLayoutResult>()
-    onNode(matching, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-    val layout = layouts.single()
+    val layout = onNode(matching, useUnmergedTree = true).fetchSemanticsNode().textLayout()
     assertEquals(1, layout.lineCount, "$what wraps")
     val width = layout.multiParagraph.intrinsics.maxIntrinsicWidth
     assertTrue(width <= layout.layoutInput.constraints.maxWidth, "$what needs $width px of ${layout.layoutInput.constraints.maxWidth}")
 }
+
+/** The whole app, as the phone shows it, at [PX_PER_DP] and [fontScale]. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.showApp(vm: AppViewModel, fontScale: Float = 1f) = setContent {
+    CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) { TascaUi(vm, NoPlatform, mutableStateOf(null)) }
+}
+
+internal val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+/** Taps the tab: performClick taps from the test's thread, where Navigation can't start the tab's screen. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.openTab(label: String) = onNode(hasText(label) and isTab).performSemanticsAction(SemanticsActions.OnClick)

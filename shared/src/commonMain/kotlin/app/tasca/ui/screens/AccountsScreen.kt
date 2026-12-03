@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +59,7 @@ import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.components.Amount
 import app.tasca.ui.components.IconBubble
+import app.tasca.ui.components.SideBySideOrStacked
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlin.math.abs
 
@@ -95,15 +97,24 @@ fun AccountsScreen(
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (holdings.isEmpty()) "Total" else "Net worth", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Amount(total + all.gainCents, MaterialTheme.typography.displaySmall)
-                    if (holdings.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cash ${Money.format(total - all.investedCents)}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("|", color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            "Investments ${Money.format(all.valueCents)}",
-                            Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    if (holdings.isNotEmpty()) SideBySideOrStacked(
+                        // Centred, like the stack, when a figure wraps at large text.
+                        first = {
+                            Text(
+                                "Cash ${Money.format(total - all.investedCents)}", Modifier.padding(8.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                            )
+                        },
+                        separator = { Text("|", color = MaterialTheme.colorScheme.outlineVariant) },
+                        second = {
+                            Text(
+                                "Investments ${Money.format(all.valueCents)}",
+                                Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),
+                                color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+                            )
+                        },
+                        stackedAlignment = Alignment.CenterHorizontally,
+                    )
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         FilledTonalButton(onClick = onTransfer) { Icon(Icons.Outlined.SwapHoriz, null); Spacer(Modifier.width(6.dp)); Text("Transfer") }
@@ -118,17 +129,23 @@ fun AccountsScreen(
                 ) {
                     IconBubble(a.icon, Color(a.color))
                     Spacer(Modifier.width(12.dp))
-                    Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val p = invested[a.id]
                     val cash = a.balanceCents - (p?.investedCents ?: 0)
-                    Text(
-                        Money.format(cash), fontWeight = FontWeight.SemiBold,
-                        color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                    SideBySideOrStacked(
+                        lead = {
+                            Text(a.name, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                        first = {
+                            Text(
+                                Money.format(cash), fontWeight = FontWeight.SemiBold,
+                                color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        separator = { if (p != null) Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant) },
+                        second = { if (p != null) Text(Money.format(p.valueCents), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                        stackedAlignment = Alignment.End,
+                        modifier = Modifier.weight(1f),
                     )
-                    if (p != null) {
-                        Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(Money.format(p.valueCents), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                    }
                 }
             }
             if (stuck.isNotEmpty()) item {

@@ -1,9 +1,5 @@
 package app.tasca
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -16,7 +12,6 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import androidx.compose.ui.unit.Density
 import app.tasca.data.CategoryKind
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
@@ -25,7 +20,6 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HomeView
-import app.tasca.ui.TascaUi
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
@@ -40,8 +34,8 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class TabBarTest {
-    private val dp = 2f
-    // A 320 dp phone, in pixels at Density(2f) as for PHONE_WIDTH.
+    private val dp = PX_PER_DP
+    // A 320 dp phone, in pixels as PHONE_WIDTH.
     private val narrowPhone = 640
     private val labels = listOf("Home", "Accounts", "Stats", "Investments")
 
@@ -68,18 +62,11 @@ class TabBarTest {
             setColors(ColorTheme.VIOLET)
             homeView.value = HomeView.TRANSACTIONS
         }
-        setContent {
-            CompositionLocalProvider(LocalDensity provides Density(dp, fontScale)) { TascaUi(vm, NoPlatform, mutableStateOf(null)) }
-        }
+        showApp(vm, fontScale)
         waitFor("Row ", substring = true)
     }
 
-    private val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-
     private fun ComposeUiTest.tabs() = onAllNodes(isTab).fetchSemanticsNodes()
-
-    /** Taps the tab: performClick taps from the test's thread, where Navigation can't start the tab's screen. */
-    private fun ComposeUiTest.openTab(label: String) = onNode(hasText(label) and isTab).performSemanticsAction(SemanticsActions.OnClick)
 
     private fun ComposeUiTest.screen() = onAllNodes(isRoot()).fetchSemanticsNodes().first().boundsInRoot
 

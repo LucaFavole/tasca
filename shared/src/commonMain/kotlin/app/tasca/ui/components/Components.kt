@@ -34,10 +34,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.tasca.data.TxnKind
@@ -79,6 +82,60 @@ fun SectionCard(
                 Spacer(Modifier.height(8.dp))
             }
             content()
+        }
+    }
+}
+
+/**
+ * A pair of figures after an optional [lead], such as an account's name, laid out so that at the phone's large text
+ * sizes no word of either breaks across lines:
+ * - [first], [separator] and [second] on one line when they fit beside [lead]'s longest word;
+ * - else [first] above [second], aligned to [stackedAlignment], without the separator;
+ * - and when even that leaves [lead] less than its longest word, [lead] on a line of its own above the figures.
+ *
+ * [lead] takes the width the figures leave, and the figures sit at the end. Each slot emits at most one layout node,
+ * [first] exactly one. The separator is only drawn: a screen reader skips it.
+ */
+@Composable
+fun SideBySideOrStacked(
+    first: @Composable () -> Unit,
+    separator: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+    stackedAlignment: Alignment.Horizontal,
+    modifier: Modifier = Modifier,
+    lead: @Composable () -> Unit = {},
+) = Layout(
+    listOf(lead, first, { Box(Modifier.clearAndSetSemantics {}) { separator() } }, second), modifier,
+) { (leads, firsts, separators, seconds), constraints ->
+    val name = leads.singleOrNull()
+    val start = firsts.single()
+    val end = seconds.singleOrNull()
+    val height = constraints.maxHeight
+    val room = constraints.maxWidth - (name?.minIntrinsicWidth(height) ?: 0)
+    val inLine = listOfNotNull(start, separators.single(), end).sumOf { it.maxIntrinsicWidth(height) } <= room
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val figures = (if (inLine) listOfNotNull(start, separators.single(), end) else listOfNotNull(start, end)).map { it.measure(loose) }
+    val figuresWidth = if (inLine) figures.sumOf { it.width } else figures.maxOf { it.width }
+    val figuresHeight = if (inLine) figures.maxOf { it.height } else figures.sumOf { it.height }
+    val nameAbove = figuresWidth > room
+    val named = name?.measure(loose.copy(maxWidth = if (nameAbove) constraints.maxWidth else constraints.maxWidth - figuresWidth))
+    val width = if (name == null) figuresWidth.coerceIn(constraints.minWidth, constraints.maxWidth) else constraints.maxWidth
+    val nameHeight = named?.height ?: 0
+    val totalHeight = (if (nameAbove) nameHeight + figuresHeight else maxOf(nameHeight, figuresHeight)).coerceAtLeast(constraints.minHeight)
+    // Worked out left to right; placeRelative mirrors it all for a right-to-left language.
+    layout(width, totalHeight) {
+        val figuresTop = if (nameAbove) nameHeight else (totalHeight - figuresHeight) / 2
+        named?.placeRelative(0, if (nameAbove) 0 else (totalHeight - nameHeight) / 2)
+        var x = width - figuresWidth
+        var y = figuresTop
+        figures.forEach {
+            if (inLine) {
+                it.placeRelative(x, figuresTop + (figuresHeight - it.height) / 2)
+                x += it.width
+            } else {
+                it.placeRelative(width - figuresWidth + stackedAlignment.align(it.width, figuresWidth, LayoutDirection.Ltr), y)
+                y += it.height
+            }
         }
     }
 }
