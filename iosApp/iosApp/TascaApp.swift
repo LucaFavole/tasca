@@ -7,7 +7,6 @@ struct TascaApp: App {
     init() {
         IosApp.shared.reloadWidgets = {
             WidgetCenter.shared.reloadAllTimelines()
-            return KotlinUnit()
         }
         TascaRouter.open = { IosApp.shared.open(url: $0.absoluteString) }
     }

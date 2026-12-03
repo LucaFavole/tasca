@@ -70,6 +70,10 @@ jobs:
         run: |
           app=iosApp/build/Debug-iphonesimulator/Tasca.app
           (cd "$app" && find . -maxdepth 3 | sort) > "$OUT/bundle.txt"
+          # iPhone only: both bundles must list device family 1 alone.
+          for plist in "$app/Info.plist" "$app/PlugIns/TascaWidgets.appex/Info.plist"; do
+            plutil -extract UIDeviceFamily json -o - "$plist"; echo " $plist"
+          done | tee "$OUT/device-family.txt"
           header=$(find shared/build/xcode-frameworks -name Shared.h | head -1)
           grep -n -B2 -A12 'swift_name("IosApp")' "$header" > "$OUT/IosApp-header.txt"
           cat "$OUT/IosApp-header.txt"
