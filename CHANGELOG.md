@@ -21,6 +21,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - Voice entry reads amounts the way the typing widget does, and three-letter keywords such as "car" or "bar" match only whole words. ([#2](https://github.com/LucaFavole/tasca/pull/2))
 - The Android icon is albemiglio's pocket and coin, with a themed layer for Android 13 and later ([#4](https://github.com/LucaFavole/tasca/pull/4)). The reminder's status-bar icon is the same pocket and coin, as one flat white shape ([#6](https://github.com/LucaFavole/tasca/pull/6)).
 - The widget picker describes the regions, sectors and company size widgets as "as in Investments › Breakdown". ([#11](https://github.com/LucaFavole/tasca/pull/11))
+- The tab bar floats on a rounded pill clear of the screen's edges, with the selected tab on a pill of its own, and the screens scroll on behind it. Its labels stay on one line at large text sizes.
 
 ### Fixed
 - A chart sheet dragged down from inside its list closes, instead of shaking. ([#3](https://github.com/LucaFavole/tasca/pull/3))

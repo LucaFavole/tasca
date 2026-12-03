@@ -1,12 +1,28 @@
 package app.tasca.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -16,9 +32,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
@@ -30,9 +45,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -116,20 +137,8 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     Scaffold(
         // On a holding's edit screen the snackbar sits above Save instead of covering it.
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (route?.startsWith("holding") == true) 72.dp else 0.dp)) },
-        bottomBar = {
-            if (tab != null) NavigationBar {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = t == tab,
-                        onClick = { nav.goTab(t.route) },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.label) },
-                        // Material3 1.4 tints the selected label with the secondary colour; earlier versions used onSurface.
-                        colors = NavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
-                    )
-                }
-            }
-        },
+        // The Scaffold pads the screens and lifts Home's add button by the bar's whole height, margins included.
+        bottomBar = { if (tab != null) TabBar(tab) { nav.goTab(it.route) } },
         floatingActionButton = {
             if (tab == Tab.HOME) {
                 FloatingActionButton(
@@ -202,6 +211,63 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
 }
 
 private const val SCREEN_FADE_MS = 250
+
+/**
+ * The tabs on a pill that floats clear of the screen's sides and foot, with the selected tab on a pill of its own. The
+ * screens scroll on behind it, and touches beside it reach them.
+ */
+@Composable
+private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    // Material's letter spacing as a share of the size, so that it shrinks with a label that has to.
+    val labelStyle = MaterialTheme.typography.labelMedium.let { it.copy(letterSpacing = (it.letterSpacing.value / it.fontSize.value).em) }
+    val smallest = with(LocalDensity.current) { 9.dp.toSp() }
+    Box(
+        Modifier.fillMaxWidth()
+            // The largest of Material's own bar insets, a cutout at the side or foot, and 8 dp; with the 8 dp below, the
+            // pill sits 8 dp above the gesture handle or the buttons, and 16 dp above a bare foot.
+            .windowInsetsPadding(
+                NavigationBarDefaults.windowInsets
+                    .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .union(WindowInsets(bottom = 8.dp)),
+            )
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            // A phone's width at most, on a tablet or in landscape.
+            Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+            shape = CircleShape,
+            color = colors.surfaceContainer,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shadowElevation = 6.dp,
+        ) {
+            Row(Modifier.padding(4.dp).selectableGroup()) {
+                Tab.entries.forEach { tab ->
+                    val selected = tab == current
+                    val pillColor = animateColorAsState(colors.secondaryContainer.copy(alpha = if (selected) 1f else 0f))
+                    val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+                    Column(
+                        Modifier.weight(1f).clip(CircleShape)
+                            // Read while drawing, so that the fade doesn't recompose the tab on every frame.
+                            .drawBehind { drawRect(pillColor.value) }
+                            .selectable(selected, role = Role.Tab, onClick = { onSelect(tab) })
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(tab.icon, null, tint = content)
+                        Text(
+                            tab.label, color = content, style = labelStyle, maxLines = 1, softWrap = false,
+                            // A label too wide for its tab, at large text or on a narrow screen, shrinks instead of breaking,
+                            // down to 9 dp at any text scale. Its line keeps the style's height, so that every tab is as tall.
+                            autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = labelStyle.fontSize),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** The "id" argument, or null for -1, which routes use for something new. */
 private fun NavBackStackEntry.id(): Long? = arguments!!.read { getLong("id") }.takeIf { it >= 0 }
