@@ -11,7 +11,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - The Tasca colour theme by albemiglio: brass on paper in light mode, brass on denim in dark mode. Violet stays the default. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 
 ### Changed
-- In light mode, income green, expense red, error messages and the red Delete buttons are darker, so they are easier to read on the background, on cards and on dialogs. The Android widgets use the darker colours too. Dark mode and the iPhone widgets are unchanged.
+- In light mode, income green, expense red, error messages and the red Delete buttons are darker, so they are easier to read on the background, on cards and on dialogs. The Android widgets use the darker colours too. Dark mode and the iPhone widgets are unchanged. ([#20](https://github.com/LucaFavole/tasca/pull/20))
 - Investments has its own tab in place of Plan, and the investment charts are only there. Plan opens from Home, and Stats shows only spending. Accounts shows each account's cash beside its investments, and once you own investments its headline figure is the Net worth, with the cash and the investments under it.
 - Home shows the total as large as Accounts does, and the month's expenses and income larger too. Each figure stays on one line and shrinks for a long amount or large text. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 - Faster screens ([#3](https://github.com/LucaFavole/tasca/pull/3)):
