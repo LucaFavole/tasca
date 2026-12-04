@@ -34,7 +34,10 @@ data class Prefs(
     val colors: ColorTheme = ColorTheme.VIOLET,
     /** Whether every amount shows as "•••• €", in the app and on the widgets. */
     val hideAmounts: Boolean = false,
-)
+) {
+    /** Whether the home-screen widgets and what the app says outside its own screens hide amounts. */
+    val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
+}
 
 /** The accounts picked in Settings › Default accounts; null where none was picked. Transfers use the expense one. */
 data class DefaultAccounts(val expense: Long? = null, val income: Long? = null) {

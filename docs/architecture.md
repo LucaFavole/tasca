@@ -98,6 +98,7 @@ A widget extension cannot open the app's database. Instead, `widgetSnapshot()` (
   "total": { "amount": "1.234,56 €", "amountCents": 123456 },
   "netWorth": { "amount": "1.234,56 €", "amountCents": 123456 },
   "recent": [{ "id": 7, "name": "Groceries", "detail": "Main · Today", "amount": "−12,50 €", "kind": "EXPENSE" }],
+  "hidden": false,
   "updated": "2026-12-03T10:00:00Z"
 }
 ```
@@ -108,6 +109,7 @@ A widget extension cannot open the app's database. Instead, `widgetSnapshot()` (
 | `accounts` | Every account that is not deleted, with its balance as text and in cents. | `BalanceWidget.swift` |
 | `total`, `netWorth` | The Total and the Net worth. Both are always written, and the Swift decoder requires them. | `BalanceWidget.swift` |
 | `recent` | The latest six transactions, newest first, with the texts of Android's recent activity widget. `kind` is `EXPENSE`, `INCOME` or `TRANSFER`. | `RecentWidget.swift` |
+| `hidden` | True while Hide amounts is on. Every `amount` is then `•••• €`, with its sign in `recent`, and `amountCents` stays real. The widgets then draw a balance in white, not green or red, and VoiceOver says "Amount hidden". A file written by an older app has no such key, and the widgets read that as false. | `BalanceWidget.swift`, `RecentWidget.swift` |
 | `updated` | When the file was written. The widgets do not read it. | none |
 
 Amounts are text as `Money.format` writes them, with a non-breaking space before €. The keys are a contract between Kotlin and Swift: change both sides in the same pull request. `WidgetSnapshotTest` pins the output, and the iOS workflow checks the file the app writes in the simulator.
@@ -165,7 +167,7 @@ There is one flag today, `investmentBreakdown`, which is on. Turned off:
 ## Formatting and locale
 
 - **Amounts.** Money is stored and passed around as `Long` cents. `Money.format` and `Money.signed` (`domain/Money.kt`) write it in the Italian format, `1.234,56 €` with a non-breaking space before the symbol, on every phone and in every language. The currency is `Money.currency`, one shared value: every entry point sets it from Settings before anything is formatted (`useStoredCurrency` on Android, `IosApp` on iPhone, and `AppViewModel` when the user changes it). `Money.signed` uses a true minus sign (−). `Money.parse` reads both `1.234,56` and `1,234.56`.
-- **Hidden amounts.** Hide amounts, the eye in each tab's top bar and a switch in Settings, shows every amount as `•••• €`, keeping only its sign, and a number of shares as `••••`. A screen writes an amount with `money()`, `signedMoney()` or `MoneyText`, and a number of shares with `quantity()` (`ui/Amounts.kt`). They read `LocalAmountsHidden`, which `TascaUi` provides from Settings. `Money.format` is for parsing, Excel, tests, and the figure being typed on the keypad. The screens and dialogs opened to change something are wrapped in `ShowAmounts`, so they show real amounts. A text that holds a hidden amount takes `Modifier.amountsSpoken`, so a screen reader hears "Amount hidden", not the bullets. The investment breakdown shows percents only while amounts are hidden. `PrivacyModeTest` visits every screen and fails if one shows or reads an amount, so a new screen must be added to it.
+- **Hidden amounts.** Hide amounts, the eye in each tab's top bar and a switch in Settings, shows every amount as `•••• €`, keeping only its sign, and a number of shares as `••••`. A screen writes an amount with `money()`, `signedMoney()` or `MoneyText`, and a number of shares with `quantity()` (`ui/Amounts.kt`). They read `LocalAmountsHidden`, which `TascaUi` provides from Settings. `Money.format` is for parsing, Excel, tests, and the figure being typed on the keypad. The screens and dialogs opened to change something are wrapped in `ShowAmounts`, so they show real amounts. A text that holds a hidden amount takes `Modifier.amountsSpoken`, so a screen reader hears "Amount hidden", not the bullets. The investment breakdown shows percents only while amounts are hidden. `PrivacyModeTest` visits every screen and fails if one shows or reads an amount, so a new screen must be added to it. The home-screen widgets follow the same setting: the Android balance and recent activity widgets and the balance widget's picker read it and are redrawn when it changes, the iPhone app writes `widget.json` again, and the typing widget's toast leaves the amount out.
 - **Dates and quantities** follow the phone's language: `formatDate`, `formatQuantity` and `formatTwoDecimals` in `ui/Format.kt`. They are `expect` functions, with Java's formatters on Android and the JVM, and Foundation's on iPhone.
 - **Percents** always use a decimal comma (`percent` and `share` in `ui/Format.kt`).
 - **Speed.** On Android and the JVM, building a Java formatter costs more than using it, so `PerThread` keeps one per thread and key, such as a date pattern. The widgets format on background threads, so formatters are not shared between threads.

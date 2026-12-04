@@ -23,6 +23,8 @@ struct RecentSnapshot: Decodable {
     }
 
     let recent: [Row]
+    /// True while the app hides amounts: every row's `amount` is then its sign and "•••• €". Missing in an older file.
+    var hidden: Bool? = nil
 
     static let sample = RecentSnapshot(recent: [
         Row(id: 1, name: "Pizza", detail: "Main · Today", amount: "−8,50 €", kind: "EXPENSE"),
@@ -81,6 +83,7 @@ struct RecentView: View {
                             Text(row.amount)
                                 .font(.subheadline.bold())
                                 .foregroundStyle(row.color)
+                                .accessibilityLabel(entry.snapshot?.hidden == true ? "Amount hidden" : row.amount)
                         }
                         .lineLimit(1)
                     }

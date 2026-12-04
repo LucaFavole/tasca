@@ -10,6 +10,7 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.DefaultAccounts
+import app.tasca.ui.amountText
 import app.tasca.ui.widgetSnapshot
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -35,7 +36,8 @@ class WidgetSnapshotTest {
 
     @AfterTest fun close() = ledger.close()
 
-    private suspend fun snapshot(defaults: DefaultAccounts) = Json.parseToJsonElement(widgetSnapshot(ledger, defaults, updated)).jsonObject
+    private suspend fun snapshot(defaults: DefaultAccounts, hidden: Boolean = false) =
+        Json.parseToJsonElement(widgetSnapshot(ledger, defaults, hidden, updated)).jsonObject
 
     private fun amount(cents: Long) = buildJsonObject {
         put("amount", Money.format(cents))
@@ -53,7 +55,8 @@ class WidgetSnapshotTest {
 
         val json = snapshot(DefaultAccounts(expense = card))
 
-        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "updated"), json.keys.toList())
+        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "hidden", "updated"), json.keys.toList())
+        assertEquals(JsonPrimitive(false), json["hidden"])
         assertEquals(JsonPrimitive(card), json["defaultId"])
         assertEquals(buildJsonArray { add(account(main, "Main", 10_000)); add(account(card, "Carta", -1_250)) }, json["accounts"])
         assertEquals(amount(11_250), json["total"])
@@ -81,6 +84,23 @@ class WidgetSnapshotTest {
             },
             recent.first(),
         )
+    }
+
+    @Test fun withAmountsHiddenEveryAmountIsTheMaskAndTheCentsStayReal() = runTest {
+        val main = ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 10_000))
+        val food = ledger.dao.upsertCategory(Category(name = "Cibo", kind = CategoryKind.EXPENSE, color = 0, icon = "cart"))
+        ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 700, date = today(), accountId = main, categoryId = food))
+        val masked = amountText(0, hidden = true)
+
+        val json = snapshot(DefaultAccounts(), hidden = true)
+
+        assertEquals(JsonPrimitive(true), json["hidden"])
+        for (figure in listOf(json["total"]!!, json["netWorth"]!!, json["accounts"]!!.jsonArray.single())) {
+            assertEquals(JsonPrimitive(masked), figure.jsonObject["amount"])
+            assertEquals(9_300, figure.jsonObject["amountCents"]!!.jsonPrimitive.long)
+        }
+        assertEquals(JsonPrimitive("−$masked"), json["recent"]!!.jsonArray.single().jsonObject["amount"])
+        for (written in listOf(Money.format(9_300), Money.format(700))) assertEquals(false, written in json.toString(), "$written is written out")
     }
 
     @Test fun withoutAccountsThereIsNoDefault() = runTest {

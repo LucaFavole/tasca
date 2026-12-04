@@ -8,6 +8,7 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.RecentRow
+import app.tasca.ui.amountText
 import app.tasca.ui.recentRows
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
@@ -44,5 +45,7 @@ class RecentRowTest {
             ledger.recentRows(4),
         )
         assertEquals(listOf(shop, lunch), ledger.recentRows(2).map { it.id })
+        val masked = amountText(0, hidden = true)
+        assertEquals(listOf("−$masked", "−$masked", "+$masked", masked), ledger.recentRows(4, hidden = true).map { it.amount })
     }
 }

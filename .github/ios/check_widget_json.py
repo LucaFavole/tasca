@@ -16,7 +16,7 @@ def load(name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "updated"]
+KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "hidden", "updated"]
 fresh, seeded = load("widget-fresh.json"), load("widget-seeded.json")
 
 for name, snapshot in [("fresh", fresh), ("seeded", seeded)]:
@@ -30,6 +30,8 @@ for name, snapshot in [("fresh", fresh), ("seeded", seeded)]:
         problems.append(f"{name}: accounts {accounts}, expected only Main")
     elif snapshot["defaultId"] != accounts[0]["id"]:
         problems.append(f"{name}: defaultId {snapshot['defaultId']} is not Main")
+    if snapshot["hidden"] is not False:
+        problems.append(f"{name}: hidden is {snapshot['hidden']!r}, expected false, since a fresh install shows amounts")
     for figure in ("total", "netWorth"):
         if set(snapshot[figure]) != {"amount", "amountCents"}:
             problems.append(f"{name}: {figure} is {snapshot[figure]}, expected amount and amountCents")

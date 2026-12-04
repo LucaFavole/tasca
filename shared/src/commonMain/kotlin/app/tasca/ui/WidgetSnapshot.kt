@@ -4,7 +4,6 @@ import app.tasca.data.Ledger
 import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
 import app.tasca.data.figureOf
-import app.tasca.domain.Money
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.addJsonObject
@@ -18,12 +17,14 @@ import kotlin.time.Instant
  * The widget.json the iOS widgets read, since a widget extension has no database. For the balance widget: every
  * account it can show, the Total, the Net worth and the default expense account, which a widget with no pick shows.
  * For the recent activity widget: the latest [RECENT] transactions. The texts are those of the Android widgets.
+ * With [hidden], every "amount" is "•••• €" and "hidden" is true, so the widgets drop the colour that tells a debt from
+ * a balance; "amountCents" stays real, since the file never leaves the App Group.
  */
-suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, updated: Instant): String {
+suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, hidden: Boolean, updated: Instant): String {
     val accounts = ledger.dao.balances().first()
-    val recent = ledger.recentRows(RECENT)
+    val recent = ledger.recentRows(RECENT, hidden)
     fun JsonObjectBuilder.amount(cents: Long) {
-        put("amount", Money.format(cents))
+        put("amount", amountText(cents, hidden))
         put("amountCents", cents)
     }
     return buildJsonObject {
@@ -46,6 +47,7 @@ suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, updated: I
                 put("kind", r.kind.name)
             }
         }
+        put("hidden", hidden)
         put("updated", updated.toString())
     }.toString()
 }

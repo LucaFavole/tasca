@@ -20,12 +20,15 @@ struct BalanceSnapshot: Decodable {
     let accounts: [Account]
     let total: Amount
     let netWorth: Amount
+    /// True while the app hides amounts: every `amount` is then "•••• €". Missing in a file written before the app could hide them.
+    let hidden: Bool?
 
     static let sample = BalanceSnapshot(
         defaultId: 1,
         accounts: [Account(id: 1, name: "Main", amount: "1.234,56 €", amountCents: 123_456)],
         total: Amount(amount: "1.234,56 €", amountCents: 123_456),
-        netWorth: Amount(amount: "1.234,56 €", amountCents: 123_456)
+        netWorth: Amount(amount: "1.234,56 €", amountCents: 123_456),
+        hidden: false
     )
 
     static func load() -> BalanceSnapshot? { WidgetFile.decode(BalanceSnapshot.self) }
@@ -122,10 +125,13 @@ struct BalanceView: View {
                 Text(shown?.name ?? "Account")
                     .font(.caption)
                     .foregroundStyle(Color.tascaMuted)
+                // A hidden balance is not green or red either: the colour would tell a debt from savings.
+                let hidden = snapshot.hidden == true && shown != nil
                 Text(shown?.amount ?? "—")
                     .font(.title2.bold())
-                    .foregroundStyle((shown?.cents ?? 0) >= 0 ? Color.tascaGreen : Color.tascaRed)
+                    .foregroundStyle(hidden ? Color.white : (shown?.cents ?? 0) >= 0 ? Color.tascaGreen : Color.tascaRed)
                     .minimumScaleFactor(0.6)
+                    .accessibilityLabel(hidden ? "Amount hidden" : shown?.amount ?? "—")
             } else {
                 Text("Open Tasca once")
                     .font(.caption)

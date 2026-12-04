@@ -12,8 +12,8 @@ import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
 import app.tasca.data.figureOf
 import app.tasca.data.get
-import app.tasca.domain.Money
 import app.tasca.ui.Settings
+import app.tasca.ui.amountText
 import app.tasca.ui.defaultAccount
 import app.tasca.ui.get
 import kotlinx.coroutines.CoroutineScope
@@ -68,8 +68,11 @@ class LeftWidget : AppWidgetProvider() {
                         if (shown != null) {
                             val (name, cents) = shown
                             setTextViewText(R.id.title, name)
-                            setTextViewText(R.id.amount, Money.format(cents))
-                            text(R.id.amount) { if (cents >= 0) it.income else it.expense }
+                            val hidden = prefs.widgetsHideAmounts
+                            setTextViewText(R.id.amount, amountText(cents, hidden))
+                            // A hidden balance is not green or red either: the colour would tell a debt from savings.
+                            text(R.id.amount) { if (hidden) it.text else if (cents >= 0) it.income else it.expense }
+                            setContentDescription(R.id.amount, if (hidden) "Amount hidden" else null)
                         }
                     }
                     setOnClickPendingIntent(R.id.root, QuickAdd.OPEN.pending(context))

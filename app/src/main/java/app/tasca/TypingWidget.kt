@@ -126,7 +126,7 @@ class TypingActivity : ComponentActivity() {
             val choices by produceState<Choices?>(null) {
                 ledger.ensureSeeded()
                 val account = defaultAccount(prefs.defaultAccounts, ledger.dao.balances().first(), TxnKind.EXPENSE)
-                value = Choices(ledger.dao.categories(), account)
+                value = Choices(ledger.dao.categories(), account, prefs.widgetsHideAmounts)
             }
             TascaTheme(prefs.theme, prefs.colors) {
                 TypingSheet(choices, onSend = { status -> send(ledger, status) }, onDismiss = ::finish)
@@ -142,7 +142,7 @@ class TypingActivity : ComponentActivity() {
         val app = applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             val said = runCatching { ledger.dao.upsertTxn(txn) }
-                .fold({ "Saved ${status.message}" }, { "Nothing saved: ${it.message}" })
+                .fold({ "Saved ${status.saved}" }, { "Nothing saved: ${it.message}" })
             withContext(Dispatchers.Main) { Toast.makeText(app, said, Toast.LENGTH_SHORT).show() }
         }
         finish()
@@ -158,11 +158,14 @@ class TypingActivity : ComponentActivity() {
     }
 }
 
-/** What a typed line is read against: the categories, and the account an expense goes on when there is one. */
-private class Choices(val categories: List<Category>, val accountId: Long?)
+/**
+ * What a typed line is read against: the categories, and the account an expense goes on when there is one. With
+ * [hideAmounts], the toast after Send leaves the amount out, since it shows over whatever is on screen.
+ */
+private class Choices(val categories: List<Category>, val accountId: Long?, val hideAmounts: Boolean)
 
-/** The line under the field; [txn] is what Send saves, null while it can't. */
-private class Status(val message: String, val error: Boolean, val txn: Txn? = null)
+/** The line under the field; [txn] is what Send saves, null while it can't, and [saved] what the toast says after "Saved". */
+private class Status(val message: String, val error: Boolean, val txn: Txn? = null, val saved: String = message)
 
 private fun status(text: String, choices: Choices?, today: LocalDate): Status {
     if (text.isBlank()) return Status("Amount, category and reason, in any order", error = false)
@@ -177,14 +180,14 @@ private fun status(text: String, choices: Choices?, today: LocalDate): Status {
                 kind = TxnKind.EXPENSE, amountCents = line.amountCents, date = line.date, accountId = accountId,
                 categoryId = category.id, note = line.note,
             )
-            Status(summary(line, category, today), error = false, txn)
+            Status(summary(line, category, today), error = false, txn, summary(line, category, today, amount = !choices.hideAmounts))
         }
     }
 }
 
-/** What Send will save, e.g. "3,20 € · Caffè · cornetto · yesterday". */
-private fun summary(line: TypedLine.Expense, category: Category, today: LocalDate): String = listOfNotNull(
-    Money.format(line.amountCents),
+/** What Send will save, e.g. "3,20 € · Caffè · cornetto · yesterday", with or without its [amount]. */
+private fun summary(line: TypedLine.Expense, category: Category, today: LocalDate, amount: Boolean = true): String = listOfNotNull(
+    Money.format(line.amountCents).takeIf { amount },
     category.name,
     line.note.ifBlank { null },
     when (val days = line.date.daysUntil(today)) {
