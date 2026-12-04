@@ -57,6 +57,11 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.MoneyText
+import app.tasca.ui.ShowAmounts
+import app.tasca.ui.amountsSpoken
+import app.tasca.ui.money
 import app.tasca.ui.components.Amount
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.SideBySideOrStacked
@@ -89,7 +94,10 @@ fun AccountsScreen(
     Column {
         TopAppBar(
             title = { Text("Accounts", fontWeight = FontWeight.Bold) },
-            actions = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
+            actions = {
+                HideAmountsButton(vm)
+                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
@@ -100,16 +108,18 @@ fun AccountsScreen(
                     if (holdings.isNotEmpty()) SideBySideOrStacked(
                         // Centred, like the stack, when a figure wraps at large text.
                         first = {
+                            val cash = "Cash ${money(total - all.investedCents)}"
                             Text(
-                                "Cash ${Money.format(total - all.investedCents)}", Modifier.padding(8.dp),
+                                cash, Modifier.padding(8.dp).amountsSpoken(cash),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                             )
                         },
                         separator = { Text("|", color = MaterialTheme.colorScheme.outlineVariant) },
                         second = {
+                            val investments = "Investments ${money(all.valueCents)}"
                             Text(
-                                "Investments ${Money.format(all.valueCents)}",
-                                Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),
+                                investments,
+                                Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp).amountsSpoken(investments),
                                 color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
                             )
                         },
@@ -136,13 +146,13 @@ fun AccountsScreen(
                             Text(a.name, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },
                         first = {
-                            Text(
-                                Money.format(cash), fontWeight = FontWeight.SemiBold,
+                            MoneyText(
+                                cash, fontWeight = FontWeight.SemiBold,
                                 color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
                             )
                         },
                         separator = { if (p != null) Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant) },
-                        second = { if (p != null) Text(Money.format(p.valueCents), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                        second = { if (p != null) MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
                         stackedAlignment = Alignment.End,
                         modifier = Modifier.weight(1f),
                     )
@@ -166,8 +176,8 @@ fun AccountsScreen(
                         Text(a.name, style = MaterialTheme.typography.bodyLarge)
                         Text("Tap to settle it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(
-                        Money.format(a.balanceCents), fontWeight = FontWeight.SemiBold,
+                    MoneyText(
+                        a.balanceCents, fontWeight = FontWeight.SemiBold,
                         color = if (a.balanceCents < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -175,38 +185,41 @@ fun AccountsScreen(
         }
     }
 
-    if (creating) {
-        AccountDialog(null, onDismiss = { creating = false }) { account, balance ->
-            vm.saveAccount(account.copy(initialCents = balance ?: 0))
-            creating = false
+    // Dialogs opened to change an account: they show its amounts.
+    ShowAmounts {
+        if (creating) {
+            AccountDialog(null, onDismiss = { creating = false }) { account, balance ->
+                vm.saveAccount(account.copy(initialCents = balance ?: 0))
+                creating = false
+            }
         }
-    }
-    editing?.let { current ->
-        val invested = holdings.filter { it.accountId == current.id }.sumOf { it.investedCents }
-        AccountDialog(
-            current,
-            investedCents = invested,
-            onDismiss = { editing = null },
-            onTransactions = { editing = null; onTransactions(current.id) },
-            onDelete = { closing = current; editing = null },
-        ) { account, entered ->
-            val balance = entered?.plus(invested)
-            val correction = if (balance != null) balance - current.balanceCents else 0
-            vm.saveAccount(account.copy(initialCents = current.initialCents + correction))
-            editing = null
+        editing?.let { current ->
+            val invested = holdings.filter { it.accountId == current.id }.sumOf { it.investedCents }
+            AccountDialog(
+                current,
+                investedCents = invested,
+                onDismiss = { editing = null },
+                onTransactions = { editing = null; onTransactions(current.id) },
+                onDelete = { closing = current; editing = null },
+            ) { account, entered ->
+                val balance = entered?.plus(invested)
+                val correction = if (balance != null) balance - current.balanceCents else 0
+                vm.saveAccount(account.copy(initialCents = current.initialCents + correction))
+                editing = null
+            }
         }
-    }
-    closing?.let { picked ->
-        val account = balances.firstOrNull { it.id == picked.id } ?: picked
-        CloseAccountDialog(
-            account,
-            others = visible.filter { it.id != account.id },
-            holdsInvestments = holdings.any { it.accountId == account.id },
-            preferred = vm.defaultAccount(TxnKind.EXPENSE),
-            onDismiss = { closing = null },
-        ) { choice ->
-            vm.deleteAccount(account.id, choice)
-            closing = null
+        closing?.let { picked ->
+            val account = balances.firstOrNull { it.id == picked.id } ?: picked
+            CloseAccountDialog(
+                account,
+                others = visible.filter { it.id != account.id },
+                holdsInvestments = holdings.any { it.accountId == account.id },
+                preferred = vm.defaultAccount(TxnKind.EXPENSE),
+                onDismiss = { closing = null },
+            ) { choice ->
+                vm.deleteAccount(account.id, choice)
+                closing = null
+            }
         }
     }
 }
@@ -236,7 +249,7 @@ private fun CloseAccountDialog(
     var choice by remember(account.id) { mutableStateOf(choices.firstOrNull()) }
     var target by remember(account.id) { mutableStateOf((others.firstOrNull { it.id == preferred } ?: others.firstOrNull())?.id) }
     val targetName = others.firstOrNull { it.id == target }?.name.orEmpty()
-    val amount = Money.format(abs(balance))
+    val amount = money(abs(balance))
     fun title(c: CloseChoice) = when (c) {
         CloseChoice.SETTLE -> if (balance < 0) "Pay it from another account" else "Move it to another account"
         CloseChoice.ZERO -> "Set it to zero"
@@ -253,14 +266,13 @@ private fun CloseAccountDialog(
         title = { Text(if (account.deleted) account.name else "Delete ${account.name}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    when {
-                        choices.isEmpty() -> "It disappears from the app. Its transactions stay in your history."
-                        holdsInvestments -> "It holds investments, so everything in it moves to another account."
-                        account.deleted -> "It was deleted, but its balance of ${Money.format(balance)} still counts in the Total."
-                        else -> "It still holds ${Money.format(balance)}."
-                    },
-                )
+                val holds = when {
+                    choices.isEmpty() -> "It disappears from the app. Its transactions stay in your history."
+                    holdsInvestments -> "It holds investments, so everything in it moves to another account."
+                    account.deleted -> "It was deleted, but its balance of ${money(balance)} still counts in the Total."
+                    else -> "It still holds ${money(balance)}."
+                }
+                Text(holds, Modifier.amountsSpoken(holds))
                 choices.forEach { c ->
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
@@ -329,7 +341,8 @@ private fun AccountDialog(
                     label = { Text(if (current == null) "Starting balance" else if (cashOnly) "Cash, not invested" else "Current balance") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     supportingText = {
-                        if (cashOnly) Text("Plus ${Money.format(investedCents)} invested. Changing it corrects the balance without adding a transaction")
+                        val plus = "Plus ${money(investedCents)} invested. Changing it corrects the balance without adding a transaction"
+                        if (cashOnly) Text(plus, Modifier.amountsSpoken(plus))
                         else if (current != null) Text("Changing it corrects the balance without adding a transaction")
                     },
                 )

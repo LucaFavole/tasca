@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Refresh
@@ -58,14 +59,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.Features
 import app.tasca.data.Holding
 import app.tasca.data.Portfolio
-import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.MoneyText
+import app.tasca.ui.amountsSpoken
+import app.tasca.ui.money
+import app.tasca.ui.signedMoney
 import app.tasca.ui.components.Amount
 import app.tasca.ui.components.SideBySideOrStacked
 import app.tasca.ui.formatDate
-import app.tasca.ui.formatQuantity
+import app.tasca.ui.quantity
 import app.tasca.ui.formatTwoDecimals
 import app.tasca.ui.percent
 import app.tasca.ui.theme.LocalMoneyColors
@@ -113,10 +118,17 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
 
     Column {
         TopAppBar(
-            title = { Text("Investments", fontWeight = FontWeight.Bold) },
+            // With three buttons beside it, the title shrinks at large text instead of breaking in the middle of the word.
+            title = {
+                Text(
+                    "Investments", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
+                )
+            },
             actions = {
                 if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
                 else IconButton(onClick = vm::refreshQuotes) { Icon(Icons.Outlined.Refresh, "Refresh prices") }
+                HideAmountsButton(vm)
                 IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -126,13 +138,15 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Value now", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Amount(all.valueCents, MaterialTheme.typography.displaySmall)
+                    val gain = "${signedMoney(all.gainCents)}  ${pct(all.gainPct)}"
                     Text(
-                        "${Money.signed(all.gainCents)}  ${pct(all.gainPct)}",
+                        gain, Modifier.amountsSpoken(gain),
                         color = gainColor(all.gainCents), fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
+                    val invested = "Invested ${money(all.investedCents)}"
                     Text(
-                        "Invested ${Money.format(all.investedCents)}",
+                        invested, Modifier.amountsSpoken(invested),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
@@ -168,9 +182,12 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                         val style = MaterialTheme.typography.labelLarge
                         SideBySideOrStacked(
                             lead = { Text(account?.name.orEmpty(), Modifier.padding(end = 8.dp), style = style, color = MaterialTheme.colorScheme.primary) },
-                            first = { Text("cash ${Money.format(cashCents)}", style = style, color = color) },
+                            first = {
+                                val cash = "cash ${money(cashCents)}"
+                                Text(cash, Modifier.amountsSpoken(cash), style = style, color = color)
+                            },
                             separator = { Text(" · ", style = style, color = color) },
-                            second = { Text(Money.format(p.valueCents), style = style, color = color) },
+                            second = { MoneyText(p.valueCents, style = style, color = color) },
                             stackedAlignment = Alignment.End,
                             // One stop for a screen reader, as the line was before it could stack.
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp).semantics(mergeDescendants = true) {},
@@ -198,19 +215,21 @@ private fun HoldingRow(h: Holding, q: app.tasca.data.Quote?, onClick: () -> Unit
         Column(Modifier.weight(1f)) {
             Text(h.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val day = q?.previousClose?.takeIf { it > 0 }?.let { (q.price - it) * 100 / it }
+            val detail = listOfNotNull(
+                "${quantity(h.quantity)} × " + (q?.let { formatTwoDecimals(it.price) + " " + it.currency } ?: "…"),
+                day?.let { "today ${pct(it)}" },
+            ).joinToString(" · ")
             Text(
-                listOfNotNull(
-                    "${formatQuantity(h.quantity)} × " + (q?.let { formatTwoDecimals(it.price) + " " + it.currency } ?: "…"),
-                    day?.let { "today ${pct(it)}" },
-                ).joinToString(" · "),
+                detail, Modifier.amountsSpoken(detail),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(value?.let { Money.format(it) } ?: Money.format(h.investedCents), fontWeight = FontWeight.SemiBold)
+            MoneyText(value ?: h.investedCents, fontWeight = FontWeight.SemiBold)
             if (gain != null) {
+                val change = "${signedMoney(gain)} ${pct(if (h.investedCents > 0) gain * 100.0 / h.investedCents else null)}"
                 Text(
-                    "${Money.signed(gain)} ${pct(if (h.investedCents > 0) gain * 100.0 / h.investedCents else null)}",
+                    change, Modifier.amountsSpoken(change),
                     style = MaterialTheme.typography.bodySmall, color = gainColor(gain),
                 )
             }

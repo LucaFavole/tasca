@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
-import app.tasca.domain.Money
+import app.tasca.ui.MoneyText
+import app.tasca.ui.amountsSpoken
+import app.tasca.ui.money
 import app.tasca.ui.AppIcons
 import app.tasca.ui.theme.LocalMoneyColors
 
@@ -147,8 +149,9 @@ fun SideBySideOrStacked(
  */
 @Composable
 fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    val text = money(cents)
     Text(
-        Money.format(cents), modifier, color = color, fontWeight = FontWeight.Bold,
+        text, modifier.amountsSpoken(text), color = color, fontWeight = FontWeight.Bold,
         maxLines = 1, softWrap = false,
         // The line shrinks with the text, so a smaller amount doesn't sit in a gap.
         style = style.copy(lineHeight = 1.25.em),
@@ -202,8 +205,9 @@ fun TxnItem(row: TxnRow, perspectiveAccountId: Long? = null, onClick: () -> Unit
             }
         }
         Spacer(Modifier.width(8.dp))
+        val amount = sign + money(row.amountCents)
         Text(
-            sign + Money.format(row.amountCents),
+            amount, Modifier.amountsSpoken(amount),
             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
             color = if (transfer) MaterialTheme.colorScheme.onSurface else kindColor(row.kind),
         )
@@ -301,6 +305,6 @@ fun LegendRow(icon: String?, color: Color, name: String, pct: Int?, amount: Long
         IconBubble(icon, color, 36.dp)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (pct != null) Text("$pct%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Text(Money.format(amount), fontWeight = FontWeight.SemiBold)
+        MoneyText(amount, fontWeight = FontWeight.SemiBold)
     }
 }

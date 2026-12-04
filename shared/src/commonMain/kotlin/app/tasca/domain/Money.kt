@@ -19,6 +19,9 @@ object Money {
         else -> format(0)
     }
 
+    /** The currency as amounts show it, "€" for EUR. */
+    fun symbol(): String = format(0, compact = true).filterNot { it.isDigit() }.trim()
+
     fun fromDouble(value: Double): Long {
         val (negative, digits) = roundHalfUp(value, 2)
         return if (negative) -digits.toLong() else digits.toLong()
