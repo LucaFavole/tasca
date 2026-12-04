@@ -11,6 +11,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - The Tasca colour theme by albemiglio: brass on paper in light mode, brass on denim in dark mode. Violet stays the default. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 
 ### Changed
+- Stats can be explored: tapping a month in the income and expenses chart shows what was earned, spent and saved in it and what each category cost, beside what that category costs in a usual month. Tapping a category opens its last 12 months and the transactions of the month picked there. The list of what each category weighs against income is gone.
 - Investments has its own tab in place of Plan, and the investment charts are only there. Plan opens from Home, and Stats shows only spending. Accounts shows each account's cash beside its investments, and once you own investments its headline figure is the Net worth, with the cash and the investments under it.
 - Home shows the total as large as Accounts does, and the month's expenses and income larger too. Each figure stays on one line and shrinks for a long amount or large text. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 - Faster screens ([#3](https://github.com/LucaFavole/tasca/pull/3)):

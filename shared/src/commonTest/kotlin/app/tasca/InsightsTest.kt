@@ -5,6 +5,8 @@ import app.tasca.domain.InsightsCalc
 import app.tasca.domain.Position
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Trade
+import app.tasca.domain.historyMonths
+import app.tasca.domain.usualMonth
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -107,5 +109,19 @@ class InsightsTest {
         val o = Trade.sale(Position(0.0, 0, realizedCents = -5_000), 10.0, 100.0, 100, 26.0)
         assertEquals(0, o.taxCents)
         assertEquals(99_900, o.receivedCents)
+    }
+
+    @Test fun aUsualMonthAveragesTheFinishedMonthsFromTheFirstWithAnything() {
+        val months = listOf("2026-07", "2026-08", "2026-09", "2026-10")
+        assertEquals(15_000, usualMonth(months, "2026-10", mapOf("2026-08" to 10_000L, "2026-09" to 20_000L, "2026-10" to 99_000L)))
+        assertEquals(5_000, usualMonth(months, "2026-10", mapOf("2026-07" to 15_000L)))
+        assertNull(usualMonth(months, "2026-10", mapOf("2026-10" to 99_000L)))
+    }
+
+    @Test fun aCategorysHistoryIsTheTwelveMonthsUpToThisOne() {
+        val months = historyMonths(LocalDate(2026, 2, 3))
+        assertEquals(12, months.size)
+        assertEquals(YearMonth(2025, 3), months.first())
+        assertEquals(YearMonth(2026, 2), months.last())
     }
 }

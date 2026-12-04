@@ -3,6 +3,9 @@ package app.tasca.ui.screens
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +18,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.AlertDialog
@@ -36,20 +41,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
+import app.tasca.domain.CategoryMonth
 import app.tasca.domain.Insights
 import app.tasca.domain.Money
 import app.tasca.domain.StatsRange
+import app.tasca.domain.historyMonths
+import app.tasca.domain.usualMonth
 import app.tasca.domain.oneDecimal
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
@@ -64,10 +75,10 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
 import kotlinx.datetime.atTime
 import kotlinx.datetime.yearMonth
-import kotlin.math.roundToInt
+import kotlin.math.abs
 
 @Composable
-fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit) {
+fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit) {
     val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
     val range by vm.statsRange.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
@@ -75,6 +86,9 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
     val insights by vm.insights.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
     val selected by vm.selectedAccount.collectAsStateWithLifecycle()
+    val categories by vm.statsCategories.collectAsStateWithLifecycle()
+    val picked by vm.statsMonth.collectAsStateWithLifecycle()
+    val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
 
     Column {
@@ -95,10 +109,10 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () 
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
             item { ThisMonth(ins) }
+            item { Months(range, totals, month) { vm.statsMonth.value = it } }
+            item { Categories(month, categories, onCategory) }
             item { Overview(ins, range) }
             if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
-            item { Chart(range, totals) }
-            if (ins.weights.isNotEmpty()) item { Weights(ins) }
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
@@ -191,80 +205,116 @@ private fun Tips(tips: List<String>) {
     }
 }
 
+/** Income beside expenses month by month; tapping a month picks it, and its figures show under the chart. */
 @Composable
-private fun Chart(range: StatsRange, totals: List<MonthTotal>) {
+private fun Months(range: StatsRange, totals: List<MonthTotal>, month: YearMonth, onPick: (YearMonth) -> Unit) {
     val income = LocalMoneyColors.current.income
     val expense = LocalMoneyColors.current.expense
-    val shown = range.months
-    val byMonth = shown.map { ym ->
-        val k = ym.toString()
-        Triple(
-            ym,
-            totals.filter { it.month == k && it.kind == TxnKind.INCOME }.sumOf { it.totalCents },
-            totals.filter { it.month == k && it.kind == TxnKind.EXPENSE }.sumOf { it.totalCents },
-        )
-    }
+    fun total(ym: YearMonth, kind: TxnKind) = totals.filter { it.month == ym.toString() && it.kind == kind }.sumOf { it.totalCents }
     SectionCard(title = "Income and expenses") {
-        val max = byMonth.maxOfOrNull { maxOf(it.second, it.third) }?.coerceAtLeast(1) ?: 1
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
-            val slot = size.width / byMonth.size
-            val bar = (slot * 0.32f).coerceAtMost(16.dp.toPx())
-            byMonth.forEachIndexed { i, (_, inc, out) ->
-                val x = slot * i + slot / 2
-                val hIn = size.height * inc / max
-                val hOut = size.height * out / max
-                drawRoundRect(income, Offset(x - bar - 1, size.height - hIn), Size(bar, hIn), CornerRadius(3.dp.toPx()))
-                drawRoundRect(expense, Offset(x + 1, size.height - hOut), Size(bar, hOut), CornerRadius(3.dp.toPx()))
-            }
+        MonthBars(range.months.map { MonthBar(it, listOf(total(it, TxnKind.INCOME) to income, total(it, TxnKind.EXPENSE) to expense)) }, month, onPick)
+        Spacer(Modifier.height(12.dp))
+        val earned = total(month, TxnKind.INCOME)
+        val spent = total(month, TxnKind.EXPENSE)
+        Text(month.format(LONG_MONTH), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Figure("Earned", Money.format(earned, true), income)
+            Figure("Spent", Money.format(spent, true), expense)
+            Figure("Saved", Money.format(earned - spent, true), MaterialTheme.colorScheme.onSurface)
         }
-        Row(Modifier.fillMaxWidth()) {
-            byMonth.forEachIndexed { i, (ym, _, _) ->
+    }
+}
+
+/** One month of [MonthBars]: the bars drawn side by side, each a value and its colour. */
+internal class MonthBar(val month: YearMonth, val bars: List<Pair<Long, Color>>)
+
+/** Bars for each month, all on one scale. Tapping a month picks it; [selected] stands out. */
+@Composable
+internal fun MonthBars(months: List<MonthBar>, selected: YearMonth, onSelect: (YearMonth) -> Unit) {
+    val max = months.maxOfOrNull { m -> m.bars.maxOf { it.first } }?.coerceAtLeast(1) ?: 1
+    // With many months only every few have room for a name. The picked month always has its own, and then the named
+    // months beside it give theirs up, as a name may be wider than its month.
+    val labelEvery = (months.size + 7) / 8
+    val picked = months.indexOfFirst { it.month == selected }
+    fun named(i: Int) = i == picked || (i % labelEvery == 0 && (picked % labelEvery == 0 || abs(i - picked) >= labelEvery))
+    Row(Modifier.fillMaxWidth()) {
+        months.forEachIndexed { i, m ->
+            val on = m.month == selected
+            Column(
+                Modifier.weight(1f)
+                    .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, MaterialTheme.shapes.small)
+                    .selectable(on, role = Role.Tab) { onSelect(m.month) }
+                    .semantics { contentDescription = m.month.format(LONG_MONTH) }
+                    .padding(top = 6.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Canvas(Modifier.fillMaxWidth().height(140.dp)) {
+                    val gap = 2.dp.toPx()
+                    val bar = ((size.width * 0.7f - gap * (m.bars.size - 1)) / m.bars.size).coerceAtMost(16.dp.toPx())
+                    val left = (size.width - bar * m.bars.size - gap * (m.bars.size - 1)) / 2
+                    m.bars.forEachIndexed { j, (value, color) ->
+                        val h = size.height * value / max
+                        drawRoundRect(color, Offset(left + j * (bar + gap), size.height - h), Size(bar, h), CornerRadius(3.dp.toPx()))
+                    }
+                }
                 Text(
-                    if (shown.size <= 8 || i % ((shown.size + 7) / 8) == 0) ym.format(MONTH).take(3) else "",
-                    Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1,
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (named(i)) m.month.format(MONTH).take(3) else "",
+                    Modifier.wrapContentWidth(unbounded = true),
+                    maxLines = 1, softWrap = false,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (on) FontWeight.Bold else null,
+                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
     }
 }
 
+/** What each category cost in [month], largest first, beside what it costs in a usual month of [historyMonths]; a row opens the category. */
 @Composable
-private fun Weights(ins: Insights) {
-    SectionCard(title = "What your spending weighs") {
-        Text(
-            "Per month on average, as a share of your income.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        val top = ins.weights.first().monthlyCents.toFloat()
-        ins.weights.take(8).forEach { w ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBubble(w.icon, Color(w.color), 32.dp)
+private fun Categories(month: YearMonth, all: List<CategoryMonth>, onCategory: (Long) -> Unit) {
+    val history = historyMonths().map { it.toString() }
+    val rows = all.filter { it.month == month.toString() && it.totalCents > 0 }.sortedByDescending { it.totalCents }
+    SectionCard(title = "Spending in ${month.format(LONG_MONTH)}") {
+        if (rows.isEmpty()) {
+            Text("Nothing spent in this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@SectionCard
+        }
+        val top = rows.first().totalCents.toFloat()
+        rows.forEach { c ->
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "See its history") { onCategory(c.categoryId) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBubble(c.icon, Color(c.color), 32.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(w.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(Money.format(w.monthlyCents, true), fontWeight = FontWeight.SemiBold)
+                        Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(Money.format(c.totalCents, true), fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(4.dp))
-                    ShareBar(w.monthlyCents / top, Color(w.color))
-                    val share = w.shareOfIncome
-                    val daysOfIncome = w.daysOfIncome
-                    if (share != null && daysOfIncome != null) Text(
-                        "${(share * 100).roundToInt()}% of income · ${days(daysOfIncome)}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    ShareBar(c.totalCents / top, Color(c.color))
+                    val byMonth = all.filter { it.categoryId == c.categoryId }.associate { it.month to it.totalCents }
+                    usualMonth(history, history.last(), byMonth)?.let { usual ->
+                        Text(
+                            "A usual month: ${Money.format(usual, true)}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
+                Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-private fun YearMonth.format(pattern: String): String = formatDate(firstDay.atTime(0, 0), pattern)
+internal fun YearMonth.format(pattern: String): String = formatDate(firstDay.atTime(0, 0), pattern)
 
 private const val MONTH = "MMM"
+internal const val LONG_MONTH = "MMMM yyyy"
 private const val MONTH_YEAR = "MMM yyyy"
 
 private fun shortRange(r: StatsRange): String = r.from.format(MONTH).take(3) + "–" + r.to.format(MONTH).take(3)
@@ -312,6 +362,3 @@ private fun MonthDropdown(label: String, value: YearMonth, choices: List<YearMon
         }
     }
 }
-
-private fun days(d: Double): String =
-    if (d < 1) "${(d * 24).roundToInt()} hours of income" else "${oneDecimal(d)} days of income"

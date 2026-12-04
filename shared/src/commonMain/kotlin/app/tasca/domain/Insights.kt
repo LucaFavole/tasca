@@ -61,6 +61,18 @@ data class StatsRange(val from: YearMonth, val to: YearMonth, val preset: Int? =
 
 fun oneDecimal(v: Double): String = fixed(v, 1, ',')
 
+/** The months a category's history covers: the one of [today] and the eleven before it. */
+fun historyMonths(today: LocalDate = today()): List<YearMonth> = (11 downTo 0).map { today.yearMonth.minus(it, DateTimeUnit.MONTH) }
+
+/**
+ * What a month usually comes to: the average of [byMonth] over the [months] before [current], counted from the first
+ * one that has anything. Null when no finished month has anything.
+ */
+fun usualMonth(months: List<String>, current: String, byMonth: Map<String, Long>): Long? {
+    val finished = months.filter { it < current }.dropWhile { (byMonth[it] ?: 0L) == 0L }
+    return if (finished.isEmpty()) null else finished.sumOf { byMonth[it] ?: 0L } / finished.size
+}
+
 /**
  * Averages use only complete months before the current one, so a half-finished month never drags them down;
  * the current month is compared against them separately. Empty months before the first transaction don't count.
