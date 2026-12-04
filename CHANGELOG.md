@@ -24,7 +24,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - The tab bar floats on a rounded pill clear of the screen's edges, with the selected tab on a pill of its own, and the screens scroll on behind it. Its labels stay on one line at large text sizes. ([#17](https://github.com/LucaFavole/tasca/pull/17))
 
 ### Fixed
-- At large text sizes, an account's name on Investments no longer breaks one letter per line, and its total stays on one line. On Investments and Accounts, a pair of figures that doesn't fit beside the account's name goes one above the other instead of breaking a word.
+- At large text sizes, an account's name on Investments no longer breaks one letter per line, and its total stays on one line. On Investments and Accounts, a pair of figures that doesn't fit beside the account's name goes one above the other instead of breaking a word. ([#18](https://github.com/LucaFavole/tasca/pull/18))
 - A chart sheet dragged down from inside its list closes, instead of shaking. ([#3](https://github.com/LucaFavole/tasca/pull/3))
 - The short day-and-month dates follow the phone's language when it changes, as the other dates already did. ([#3](https://github.com/LucaFavole/tasca/pull/3))
 - iPhone: amounts kept their thousands separator, `1.234,56 €`, on iOS 18.4 and later. ([#7](https://github.com/LucaFavole/tasca/pull/7))
