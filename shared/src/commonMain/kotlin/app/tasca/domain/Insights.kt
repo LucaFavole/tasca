@@ -19,17 +19,6 @@ data class CategoryMonth(
     val count: Int,
 )
 
-/** How much a category costs, measured against what comes in. */
-data class Weight(
-    val categoryId: Long,
-    val name: String,
-    val color: Int,
-    val icon: String,
-    val monthlyCents: Long,
-    val shareOfIncome: Double?,
-    val daysOfIncome: Double?,
-)
-
 data class Pace(val spentCents: Long, val usualByTodayCents: Long, val usualMonthCents: Long)
 
 data class Insights(
@@ -39,7 +28,6 @@ data class Insights(
     val savingsRate: Int?,
     val runwayMonths: Double?,
     val pace: Pace,
-    val weights: List<Weight>,
     val tips: List<String>,
 ) {
     val savedCents: Long get() = incomeCents - expenseCents
@@ -61,16 +49,24 @@ data class StatsRange(val from: YearMonth, val to: YearMonth, val preset: Int? =
 
 fun oneDecimal(v: Double): String = fixed(v, 1, ',')
 
-/** The months a category's history covers: the one of [today] and the eleven before it. */
-fun historyMonths(today: LocalDate = today()): List<YearMonth> = (11 downTo 0).map { today.yearMonth.minus(it, DateTimeUnit.MONTH) }
+/**
+ * The months a category's history covers: the one of [today] and the twelve before it, so that a bill paid once a year
+ * is always in one of the finished ones.
+ */
+fun historyMonths(today: LocalDate = today()): List<YearMonth> = (12 downTo 0).map { today.yearMonth.minus(it, DateTimeUnit.MONTH) }
 
 /**
- * What a month usually comes to: the average of [byMonth] over the [months] before [current], counted from the first
- * one that has anything. Null when no finished month has anything.
+ * What each category costs in a usual month, by category id: its average over the finished months of [history], whose
+ * last month is the one still running. Months before the first expense of any category in [all] don't count, and a
+ * category with nothing in the months that do has no usual month.
  */
-fun usualMonth(months: List<String>, current: String, byMonth: Map<String, Long>): Long? {
-    val finished = months.filter { it < current }.dropWhile { (byMonth[it] ?: 0L) == 0L }
-    return if (finished.isEmpty()) null else finished.sumOf { byMonth[it] ?: 0L } / finished.size
+fun usualMonths(history: List<YearMonth>, all: List<CategoryMonth>): Map<Long, Long> {
+    val since = all.minOfOrNull { it.month } ?: return emptyMap()
+    val finished = history.dropLast(1).map { it.toString() }.filter { it >= since }.toSet()
+    if (finished.isEmpty()) return emptyMap()
+    return all.filter { it.month in finished }.groupBy { it.categoryId }
+        .mapValues { (_, rows) -> rows.sumOf { it.totalCents } / finished.size }
+        .filterValues { it > 0 }
 }
 
 /**
@@ -99,16 +95,6 @@ object InsightsCalc {
 
         val past = categories.filter { it.month in complete }
         val byCategory = past.groupBy { it.categoryId }
-        val dailyIncome = avgIncome / 30.0
-        val weights = byCategory.map { (id, rows) ->
-            val monthly = rows.sumOf { it.totalCents } / months
-            Weight(
-                id, rows.first().name, rows.first().color, rows.first().icon, monthly,
-                if (avgIncome > 0) monthly.toDouble() / avgIncome else null,
-                if (dailyIncome > 0) monthly / dailyIncome else null,
-            )
-        }.filter { it.monthlyCents > 0 }.sortedByDescending { it.monthlyCents }
-
         val tips = buildList {
             val thisMonth = categories.filter { it.month == current.toString() }
             thisMonth.mapNotNull { now ->
@@ -139,6 +125,6 @@ object InsightsCalc {
             }
         }.take(3)
 
-        return Insights(complete.size, avgIncome, avgExpense, rate, runway, pace, weights, tips)
+        return Insights(complete.size, avgIncome, avgExpense, rate, runway, pace, tips)
     }
 }

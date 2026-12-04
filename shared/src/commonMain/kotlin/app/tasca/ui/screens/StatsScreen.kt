@@ -5,7 +5,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +50,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,7 +65,7 @@ import app.tasca.domain.Insights
 import app.tasca.domain.Money
 import app.tasca.domain.StatsRange
 import app.tasca.domain.historyMonths
-import app.tasca.domain.usualMonth
+import app.tasca.domain.usualMonths
 import app.tasca.domain.oneDecimal
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
@@ -92,30 +97,55 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val ins = insights
 
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
-                    FilterChip(range.preset == n, { vm.statsRange.value = StatsRange.last(n) }, label = { Text(label) })
+        TopRow(
+            Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp),
+            picker = { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } },
+            ranges = {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
+                        FilterChip(range.preset == n, { vm.statsRange.value = StatsRange.last(n) }, label = { Text(label) })
+                    }
+                    FilterChip(
+                        range.preset == null, { picking = true },
+                        label = { Text(if (range.preset == null) shortRange(range) else "Custom") },
+                        leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
+                    )
                 }
-                FilterChip(
-                    range.preset == null, { picking = true },
-                    label = { Text(if (range.preset == null) shortRange(range) else "Custom") },
-                    leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
-                )
-            }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
-        }
+            },
+            settings = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
+        )
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
             item { ThisMonth(ins) }
             item { Months(range, totals, month) { vm.statsMonth.value = it } }
-            item { Categories(month, categories, onCategory) }
+            item { Categories(month, categories) { vm.statsMonth.value = month; onCategory(it) } }
             item { Overview(ins, range) }
             if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
+}
+
+/**
+ * The account picker, the ranges and Settings on one line. When the three don't fit, as at large text, the ranges go
+ * on a line of their own under the other two, and scroll sideways if even that is too narrow.
+ */
+@Composable
+private fun TopRow(modifier: Modifier, picker: @Composable () -> Unit, ranges: @Composable () -> Unit, settings: @Composable () -> Unit) {
+    Layout({ Box { picker() }; Box { ranges() }; Box { settings() } }, modifier) { (pickerBox, rangesBox, settingsBox), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val width = constraints.maxWidth
+        val s = settingsBox.measure(loose)
+        val oneLine = pickerBox.maxIntrinsicWidth(constraints.maxHeight) + rangesBox.maxIntrinsicWidth(constraints.maxHeight) + s.width <= width
+        val r = rangesBox.measure(if (oneLine) loose else loose.copy(maxWidth = width))
+        val p = pickerBox.measure(loose.copy(maxWidth = (width - s.width - if (oneLine) r.width else 0).coerceAtLeast(0)))
+        val first = if (oneLine) maxOf(p.height, r.height, s.height) else maxOf(p.height, s.height)
+        layout(width, if (oneLine) first else first + r.height) {
+            p.placeRelative(0, (first - p.height) / 2)
+            s.placeRelative(width - s.width, (first - s.height) / 2)
+            if (oneLine) r.placeRelative(width - s.width - r.width, (first - r.height) / 2) else r.placeRelative(0, first)
+        }
+    }
 }
 
 @Composable
@@ -165,10 +195,10 @@ private fun Overview(ins: Insights, range: StatsRange) {
             )
             return@SectionCard
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Figure("Earned", Money.format(ins.incomeCents, true), LocalMoneyColors.current.income)
-            Figure("Spent", Money.format(ins.expenseCents, true), LocalMoneyColors.current.expense)
-            Figure("Saved", Money.format(ins.savedCents, true), MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Figure("Earned", Money.format(ins.incomeCents, true), LocalMoneyColors.current.income, Modifier.weight(1f))
+            Figure("Spent", Money.format(ins.expenseCents, true), LocalMoneyColors.current.expense, Modifier.weight(1f))
+            Figure("Saved", Money.format(ins.savedCents, true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -183,11 +213,15 @@ private fun Overview(ins: Insights, range: StatsRange) {
     }
 }
 
+/** A figure under its label. In the width it is given the value stays on one line, smaller when it has to be. */
 @Composable
-private fun Figure(label: String, value: String, color: Color) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+private fun Figure(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color,
+            maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(maxFontSize = MaterialTheme.typography.titleMedium.fontSize),
+        )
     }
 }
 
@@ -218,10 +252,10 @@ private fun Months(range: StatsRange, totals: List<MonthTotal>, month: YearMonth
         val spent = total(month, TxnKind.EXPENSE)
         Text(month.format(LONG_MONTH), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Figure("Earned", Money.format(earned, true), income)
-            Figure("Spent", Money.format(spent, true), expense)
-            Figure("Saved", Money.format(earned - spent, true), MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Figure("Earned", Money.format(earned, true), income, Modifier.weight(1f))
+            Figure("Spent", Money.format(spent, true), expense, Modifier.weight(1f))
+            Figure("Saved", Money.format(earned - spent, true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
     }
 }
@@ -238,13 +272,13 @@ internal fun MonthBars(months: List<MonthBar>, selected: YearMonth, onSelect: (Y
     val labelEvery = (months.size + 7) / 8
     val picked = months.indexOfFirst { it.month == selected }
     fun named(i: Int) = i == picked || (i % labelEvery == 0 && (picked % labelEvery == 0 || abs(i - picked) >= labelEvery))
-    Row(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
         months.forEachIndexed { i, m ->
             val on = m.month == selected
             Column(
                 Modifier.weight(1f)
                     .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, MaterialTheme.shapes.small)
-                    .selectable(on, role = Role.Tab) { onSelect(m.month) }
+                    .selectable(on, role = Role.RadioButton) { onSelect(m.month) }
                     .semantics { contentDescription = m.month.format(LONG_MONTH) }
                     .padding(top = 6.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -271,10 +305,10 @@ internal fun MonthBars(months: List<MonthBar>, selected: YearMonth, onSelect: (Y
     }
 }
 
-/** What each category cost in [month], largest first, beside what it costs in a usual month of [historyMonths]; a row opens the category. */
+/** What each category cost in [month], largest first, beside what it costs in a usual month; a row opens the category. */
 @Composable
 private fun Categories(month: YearMonth, all: List<CategoryMonth>, onCategory: (Long) -> Unit) {
-    val history = historyMonths().map { it.toString() }
+    val usual = usualMonths(historyMonths(), all)
     val rows = all.filter { it.month == month.toString() && it.totalCents > 0 }.sortedByDescending { it.totalCents }
     SectionCard(title = "Spending in ${month.format(LONG_MONTH)}") {
         if (rows.isEmpty()) {
@@ -296,10 +330,9 @@ private fun Categories(month: YearMonth, all: List<CategoryMonth>, onCategory: (
                     }
                     Spacer(Modifier.height(4.dp))
                     ShareBar(c.totalCents / top, Color(c.color))
-                    val byMonth = all.filter { it.categoryId == c.categoryId }.associate { it.month to it.totalCents }
-                    usualMonth(history, history.last(), byMonth)?.let { usual ->
+                    usual[c.categoryId]?.let {
                         Text(
-                            "A usual month: ${Money.format(usual, true)}",
+                            "A usual month: ${Money.format(it, true)}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp),
                         )

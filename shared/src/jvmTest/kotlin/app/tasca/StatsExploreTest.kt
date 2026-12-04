@@ -87,7 +87,7 @@ class StatsExploreTest {
         assertEquals(0, count("Viaggi"))
 
         onNode(hasText("Bollette")).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor("Last 12 months")
+        waitFor("Month by month")
         waitFor(Money.format(5_000))
         waitFor("A usual month: ${Money.format(6_000, true)} · ${Money.format(1_000, true)} less")
         assertEquals(1, count("Water"))
@@ -110,7 +110,7 @@ class StatsExploreTest {
         reach("Bollette")
         png("stats-explore-categories-200")
         onNode(hasText("Bollette")).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor("Last 12 months")
+        waitFor("Month by month")
         waitFor("Water", substring = true)
         png("stats-explore-category-200")
     }

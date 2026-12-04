@@ -6,7 +6,7 @@ import app.tasca.domain.Position
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Trade
 import app.tasca.domain.historyMonths
-import app.tasca.domain.usualMonth
+import app.tasca.domain.usualMonths
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -45,14 +45,6 @@ class InsightsTest {
         val p = compute().pace
         assertEquals(40_000, p.spentCents)
         assertEquals((100_000 * 11.0 / 31).roundToLong(), p.usualByTodayCents)
-    }
-
-    @Test fun weightIsShareAndDaysOfIncome() {
-        val casa = compute().weights.first()
-        assertEquals("Casa", casa.name)
-        assertEquals(70_000, casa.monthlyCents)
-        assertEquals(0.2333, casa.shareOfIncome!!, 1e-3)
-        assertEquals(7.0, casa.daysOfIncome!!, 1e-9)
     }
 
     @Test fun tipsFlagACategoryAlreadyAboveAUsualMonthAndAHabit() {
@@ -111,17 +103,23 @@ class InsightsTest {
         assertEquals(99_900, o.receivedCents)
     }
 
-    @Test fun aUsualMonthAveragesTheFinishedMonthsFromTheFirstWithAnything() {
-        val months = listOf("2026-07", "2026-08", "2026-09", "2026-10")
-        assertEquals(15_000, usualMonth(months, "2026-10", mapOf("2026-08" to 10_000L, "2026-09" to 20_000L, "2026-10" to 99_000L)))
-        assertEquals(5_000, usualMonth(months, "2026-10", mapOf("2026-07" to 15_000L)))
-        assertNull(usualMonth(months, "2026-10", mapOf("2026-10" to 99_000L)))
+    @Test fun aUsualMonthAveragesTheFinishedMonthsSinceTheFirstExpenseOfAnyCategory() {
+        val history = historyMonths(LocalDate(2026, 10, 11))
+        // The first expense of all is in July, so three finished months count: July, August and September.
+        val usual = usualMonths(history, listOf(
+            cat("2026-07", "Casa", 30_000, 1, id = 1), cat("2026-09", "Casa", 60_000, 1, id = 1), cat("2026-10", "Casa", 99_000, 1, id = 1),
+            cat("2026-09", "Viaggi", 90_000, 1, id = 2),
+            cat("2026-10", "Svago", 5_000, 1, id = 3),
+        ))
+        assertEquals(mapOf(1L to 30_000L, 2L to 30_000L), usual)
+        assertEquals(emptyMap(), usualMonths(history, listOf(cat("2026-10", "Svago", 5_000, 1, id = 3))))
+        assertEquals(emptyMap(), usualMonths(history, emptyList()))
     }
 
-    @Test fun aCategorysHistoryIsTheTwelveMonthsUpToThisOne() {
+    @Test fun aCategorysHistoryIsThisMonthAndTheTwelveBeforeIt() {
         val months = historyMonths(LocalDate(2026, 2, 3))
-        assertEquals(12, months.size)
-        assertEquals(YearMonth(2025, 3), months.first())
+        assertEquals(13, months.size)
+        assertEquals(YearMonth(2025, 2), months.first())
         assertEquals(YearMonth(2026, 2), months.last())
     }
 }
