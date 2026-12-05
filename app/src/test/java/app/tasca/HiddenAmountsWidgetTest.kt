@@ -49,10 +49,13 @@ class HiddenAmountsWidgetTest {
         settings.update { it.copy(theme = ThemeMode.LIGHT, colors = ColorTheme.GRAPHITE, hideAmounts = true) }
         val widgets = shadowOf(AppWidgetManager.getInstance(context))
         val id = widgets.createWidget(LeftWidget::class.java, R.layout.widget_left)
-        LeftWidget.setFigure(context, id, WidgetFigure.Account(card))
-        LeftWidget.refresh(context)
         fun amount() = widgets.getViewFor(id).findViewById<TextView>(R.id.amount)
         fun title() = widgets.getViewFor(id).findViewById<TextView>(R.id.title).text.toString()
+        // Placing a widget draws it in the background; wait for that before drawing it again from here.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (title() == "Account" && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        LeftWidget.setFigure(context, id, WidgetFigure.Account(card))
+        LeftWidget.refresh(context)
 
         assertEquals("Carta", title())
         assertEquals(amountText(-1_250, hidden = true), amount().text.toString())
