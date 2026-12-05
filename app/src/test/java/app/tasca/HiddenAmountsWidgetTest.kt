@@ -12,7 +12,6 @@ import app.tasca.data.WidgetFigure
 import app.tasca.data.get
 import app.tasca.domain.Money
 import app.tasca.ui.Settings
-import app.tasca.ui.amountText
 import app.tasca.ui.get
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
@@ -46,7 +45,7 @@ class HiddenAmountsWidgetTest {
         LeftWidget.refresh(context)
 
         assertEquals("Carta", title())
-        assertEquals(amountText(-1_250, hidden = true), amount().text.toString())
+        assertEquals("****\u00A0€", amount().text.toString())
         assertEquals("Amount hidden", amount().contentDescription?.toString())
         val masked = amount().currentTextColor
 

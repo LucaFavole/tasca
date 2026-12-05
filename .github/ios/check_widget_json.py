@@ -17,7 +17,7 @@ def load(name):
 
 
 KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "hidden", "updated"]
-PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "−8,50 €", "kind": "EXPENSE"}
+PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "\u22128,50\u00a0€", "kind": "EXPENSE"}
 
 if "--hidden" in sys.argv:
     # Balances are masked and keep their cents; the transaction still shows its amount.
@@ -62,10 +62,9 @@ if fresh is not None and fresh.get("recent") != []:
     problems.append(f"fresh: recent should be empty, is {fresh.get('recent')}")
 
 if seeded is not None and list(seeded) == KEYS:
-    want = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "−8,50 €", "kind": "EXPENSE"}
     got = seeded["recent"][0] if seeded["recent"] else None
-    if got != want:
-        problems.append(f"seeded: recent[0] is {got!r}, expected {want!r}")
+    if got != PIZZA:
+        problems.append(f"seeded: recent[0] is {got!r}, expected {PIZZA!r}")
     main = seeded["accounts"][0] if seeded["accounts"] else {}
     if main.get("amount") != "-8,50 €" or main.get("amountCents") != -850:
         problems.append(f"seeded: Main is {main}, expected -8,50 € and -850 cents")

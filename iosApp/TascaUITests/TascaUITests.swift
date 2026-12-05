@@ -63,6 +63,7 @@ final class TascaUITests: XCTestCase {
     }
 
     /// Runs last, by its name: it leaves Hide amounts on, and the workflow then checks the widget.json the app wrote.
+    /// On a simulator where it already ran, the tap turns Hide amounts off and it fails: erase the simulator first.
     func testZHideAmounts() {
         app.launch()
         allow()
@@ -70,7 +71,7 @@ final class TascaUITests: XCTestCase {
         shot("20-home-amounts-hidden")
         open("Accounts", showing: "Amount hidden")
         shot("21-accounts-amounts-hidden")
-        // The app writes widget.json half a second after the setting changes.
+        // The app writes widget.json as soon as the setting changes; this leaves it time to finish.
         sleep(4)
     }
 
