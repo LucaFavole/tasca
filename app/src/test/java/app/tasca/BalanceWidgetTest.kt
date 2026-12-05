@@ -75,6 +75,6 @@ class WidgetThemeTest {
         while (widgets.getViewFor(id).findViewById<TextView>(R.id.title).text == "Account" && System.currentTimeMillis() < deadline) Thread.sleep(20)
         val view = widgets.getViewFor(id)
         assertEquals("Graphite's light grey label", 0xFF5E5E5E.toInt(), view.findViewById<TextView>(R.id.title).currentTextColor)
-        assertEquals("the light theme's income green", 0xFF12A36B.toInt(), view.findViewById<TextView>(R.id.amount).currentTextColor)
+        assertEquals("the light theme's income green", 0xFF0A7A4F.toInt(), view.findViewById<TextView>(R.id.amount).currentTextColor)
     }
 }
