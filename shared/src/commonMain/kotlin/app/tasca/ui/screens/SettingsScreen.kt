@@ -70,7 +70,6 @@ import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppIcons
 import app.tasca.ui.AppViewModel
-import app.tasca.ui.MASK
 import app.tasca.ui.CategoryUsage
 import app.tasca.ui.Platform
 import app.tasca.ui.components.IconBubble
@@ -166,7 +165,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                 SectionCard(title = "Privacy") {
                     ListItem(
                         headlineContent = { Text("Hide amounts") },
-                        supportingContent = { Text("Shows $MASK ${Money.symbol()} in place of every amount. Amounts you type stay visible.") },
+                        supportingContent = { Text("Blurs your totals, balances and investments. Single transactions, budgets and Stats stay visible.") },
                         trailingContent = { Switch(amountsHidden, vm::setAmountsHidden) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )

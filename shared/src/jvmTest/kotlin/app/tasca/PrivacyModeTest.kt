@@ -26,8 +26,8 @@ import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HomeView
-import app.tasca.ui.MASK
 import app.tasca.ui.TascaUi
+import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
@@ -36,8 +36,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Hide amounts: with it on, no screen shows or reads aloud an amount or a number of shares; the eye brings them back; a
- * transaction opened to be changed shows its amount; and the choice is kept.
+ * Hide amounts: with it on, no screen shows or reads aloud what you have or earn (totals, balances, the month's
+ * expenses and income, investments, numbers of shares), while single transactions, budgets and regular payments still
+ * show; the eye brings everything back; and the choice is kept.
  *
  * A screen added later is covered only once it is visited here.
  */
@@ -45,7 +46,9 @@ import kotlin.test.assertTrue
 class PrivacyModeTest {
     private val opening = 1_234_567L
     private val coffee = 4_321L
+    private val lunch = 1_150L
     private val pay = 765_432L
+    private val gift = 12_300L
     private val rent = 81_900L
     private val budget = 15_500L
     private val shares = 37.0
@@ -63,7 +66,10 @@ class PrivacyModeTest {
             val expense = categories.first { it.kind == CategoryKind.EXPENSE }.id
             val income = categories.first { it.kind == CategoryKind.INCOME }.id
             coffeeId = ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = coffee, date = today(), accountId = main.id, categoryId = expense, note = "cornetto"))
+            // Two of each, so that the month's expenses and income are no single transaction's amount.
             ledger.dao.upsertTxn(Txn(kind = TxnKind.INCOME, amountCents = pay, date = today(), accountId = main.id, categoryId = income))
+            ledger.dao.upsertTxn(Txn(kind = TxnKind.INCOME, amountCents = gift, date = today(), accountId = main.id, categoryId = income))
+            ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = lunch, date = today(), accountId = main.id, categoryId = expense))
             ledger.dao.upsertBudget(Budget(expense, budget))
             ledger.dao.upsertRecurring(
                 Recurring(
@@ -86,16 +92,30 @@ class PrivacyModeTest {
 
     private val anAmount = Regex("""\d[\d.]*(,\d{1,2})?[  ]€""")
 
-    /** Nothing on [screen] is an amount or the seeded number of shares, and the bullets are drawn but never read. */
+    /** A hidden figure is drawn as blurred 8s between two private-use characters; none of it may be read aloud. */
+    private val drawnOnly = Regex("[\\uE000\\uE001]|8[.,]?8")
+
+    /** Nothing on [screen] is an amount or the seeded number of shares, and what is drawn for a hidden one is never read. */
     private fun ComposeUiTest.assertNoAmounts(screen: String) {
         waitForIdle()
         val words = words()
         assertTrue(words.isNotEmpty(), "$screen is empty")
         for (word in words) {
             assertTrue(anAmount.find(word) == null, "$screen shows an amount: $word")
-            assertTrue(MASK !in word, "$screen reads the bullets aloud: $word")
+            assertTrue(drawnOnly.find(word) == null, "$screen reads a hidden figure's placeholder aloud: $word")
             assertTrue("37 ×" !in word, "$screen shows the number of shares: $word")
         }
+    }
+
+    /** [screen] shows each of [shown] and none of [hidden], all amounts in cents. */
+    private fun ComposeUiTest.assertShows(screen: String, shown: List<Long>, hidden: List<Long>) {
+        waitForIdle()
+        val words = words()
+        for (cents in shown) assertTrue(words.any { Money.format(cents) in it }, "$screen hides ${Money.format(cents)}")
+        for (cents in hidden) for (form in listOf(Money.format(cents), Money.format(cents, compact = true))) {
+            assertTrue(words.none { form in it }, "$screen shows $form")
+        }
+        for (word in words) assertTrue(drawnOnly.find(word) == null, "$screen reads a hidden figure's placeholder aloud: $word")
     }
 
     /** Taps on the UI thread, where Navigation can start a screen. */
@@ -103,7 +123,7 @@ class PrivacyModeTest {
 
     @Test fun noScreenShowsOrReadsAnAmountWhileTheyAreHidden() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
-        val total = opening - coffee + pay
+        val total = opening - coffee - lunch + pay + gift
         showApp(vm)
         waitFor(Money.format(total))
         assertTrue(words().any { anAmount.containsMatchIn(it) }, "the check finds amounts while they show")
@@ -115,7 +135,7 @@ class PrivacyModeTest {
         vm.homeView.value = HomeView.TRANSACTIONS
         waitFor("cornetto", substring = true)
         png("privacy-home-transactions")
-        assertNoAmounts("Home's transactions")
+        assertShows("Home's transactions", shown = listOf(coffee, lunch, pay, gift), hidden = listOf(total, coffee + lunch, pay + gift))
 
         openTab("Accounts")
         waitFor("Net worth")
@@ -136,12 +156,36 @@ class PrivacyModeTest {
         tap("Plan")
         waitFor("Rent")
         png("privacy-plan")
-        assertNoAmounts("Plan")
+        assertShows("Plan", shown = listOf(rent, budget), hidden = listOf(total))
+    }
+
+    /** Home, Accounts and Investments with amounts shown and hidden, light and dark: pictures only. */
+    @Test fun pictures() {
+        if (shots == null) return
+        for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) for (hidden in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = AppViewModel(ledger(), tempSettings())
+            vm.setTheme(mode)
+            vm.setAmountsHidden(hidden)
+            val name = "${if (hidden) "hidden" else "shown"}-${mode.name.lowercase()}"
+            showApp(vm)
+            waitFor("Expenses")
+            waitForIdle()
+            png("home-$name")
+            vm.homeView.value = HomeView.TRANSACTIONS
+            waitFor("cornetto", substring = true)
+            png("home-transactions-$name")
+            openTab("Accounts")
+            waitFor("Net worth")
+            png("accounts-$name")
+            openTab("Investments")
+            waitFor("World ETF")
+            png("investments-$name")
+        }
     }
 
     @Test fun theEyeShowsTheAmountsAgain() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
-        val total = Money.format(opening - coffee + pay)
+        val total = Money.format(opening - coffee - lunch + pay + gift)
         showApp(vm)
         waitFor(total)
         for (tab in listOf("Home", "Accounts", "Investments")) {

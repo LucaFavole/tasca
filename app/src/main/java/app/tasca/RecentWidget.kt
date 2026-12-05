@@ -12,8 +12,6 @@ import app.tasca.data.Ledger
 import app.tasca.data.TxnKind
 import app.tasca.data.get
 import app.tasca.ui.RecentRow
-import app.tasca.ui.Settings
-import app.tasca.ui.get
 import app.tasca.ui.recentRows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,11 +46,10 @@ class RecentWidget : AppWidgetProvider() {
         }
 
         private suspend fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
-            val hidden = Settings.get(context).current().widgetsHideAmounts
-            val rows = Ledger.get(context).recentRows(ROWS, hidden)
+            val rows = Ledger.get(context).recentRows(ROWS)
             val paint = WidgetPaint.of(context)
             val items = RemoteViewsCompat.RemoteCollectionItems.Builder()
-                .apply { rows.forEach { addItem(it.id, row(context, paint, it, hidden)) } }
+                .apply { rows.forEach { addItem(it.id, row(context, paint, it)) } }
                 .setHasStableIds(true)
                 .setViewTypeCount(1)
                 .build()
@@ -77,11 +74,10 @@ class RecentWidget : AppWidgetProvider() {
             }
         }
 
-        private fun row(context: Context, paint: WidgetPaint, t: RecentRow, hidden: Boolean) = RemoteViews(context.packageName, R.layout.widget_recent_row).apply {
+        private fun row(context: Context, paint: WidgetPaint, t: RecentRow) = RemoteViews(context.packageName, R.layout.widget_recent_row).apply {
             setTextViewText(R.id.name, t.name)
             setTextViewText(R.id.detail, t.detail)
             setTextViewText(R.id.amount, t.amount)
-            if (hidden) setContentDescription(R.id.amount, "Amount hidden")
             with(paint) {
                 text(R.id.name) { it.text }
                 text(R.id.detail) { it.subtext }

@@ -60,7 +60,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
 import app.tasca.ui.MoneyText
 import app.tasca.ui.ShowAmounts
-import app.tasca.ui.amountsSpoken
+import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.components.Amount
 import app.tasca.ui.components.IconBubble
@@ -109,17 +109,17 @@ fun AccountsScreen(
                         // Centred, like the stack, when a figure wraps at large text.
                         first = {
                             val cash = "Cash ${money(total - all.investedCents)}"
-                            Text(
-                                cash, Modifier.padding(8.dp).amountsSpoken(cash),
+                            AmountsText(
+                                cash, Modifier.padding(8.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                             )
                         },
                         separator = { Text("|", color = MaterialTheme.colorScheme.outlineVariant) },
                         second = {
                             val investments = "Investments ${money(all.valueCents)}"
-                            Text(
+                            AmountsText(
                                 investments,
-                                Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp).amountsSpoken(investments),
+                                Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),
                                 color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
                             )
                         },
@@ -272,7 +272,7 @@ private fun CloseAccountDialog(
                     account.deleted -> "It was deleted, but its balance of ${money(balance)} still counts in the Total."
                     else -> "It still holds ${money(balance)}."
                 }
-                Text(holds, Modifier.amountsSpoken(holds))
+                AmountsText(holds)
                 choices.forEach { c ->
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
@@ -342,7 +342,7 @@ private fun AccountDialog(
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     supportingText = {
                         val plus = "Plus ${money(investedCents)} invested. Changing it corrects the balance without adding a transaction"
-                        if (cashOnly) Text(plus, Modifier.amountsSpoken(plus))
+                        if (cashOnly) AmountsText(plus)
                         else if (current != null) Text("Changing it corrects the balance without adding a transaction")
                     },
                 )

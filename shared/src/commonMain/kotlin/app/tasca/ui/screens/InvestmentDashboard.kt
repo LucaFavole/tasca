@@ -53,7 +53,7 @@ import app.tasca.domain.exposure
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.LocalAmountsHidden
-import app.tasca.ui.amountsSpoken
+import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
@@ -305,7 +305,7 @@ private fun Costs(b: Breakdown, c: Coverage) {
     val missing = b.missingTer - c.waiting
     val cost = b.averageTerPct?.let { "Your funds cost ${percent(it, 2)} a year on average, about ${money(b.yearlyCostCents)}." }
         ?: if (missing.isEmpty() && c.waiting.isEmpty()) "Single stocks have no TER." else "No TER known yet."
-    Text(cost, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp).amountsSpoken(cost))
+    AmountsText(cost, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     if (b.averageTerPct != null && missing.isNotEmpty()) {
         Caption("Not counting ${missing.size} ${if (missing.size == 1) "fund" else "funds"} with no TER.")
     }

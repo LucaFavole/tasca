@@ -17,12 +17,13 @@ import kotlin.time.Instant
  * The widget.json the iOS widgets read, since a widget extension has no database. For the balance widget: every
  * account it can show, the Total, the Net worth and the default expense account, which a widget with no pick shows.
  * For the recent activity widget: the latest [RECENT] transactions. The texts are those of the Android widgets.
- * With [hidden], every "amount" is "•••• €" and "hidden" is true, so the widgets drop the colour that tells a debt from
- * a balance; "amountCents" stays real, since the file never leaves the App Group.
+ * With [hidden], the "amount" of every account, of the Total and of the Net worth is "∗∗∗∗ €" and "hidden" is true, so the
+ * balance widget drops the colour that tells a debt from savings; "amountCents" stays real, since the file never leaves
+ * the App Group. The recent transactions always show their amounts.
  */
 suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, hidden: Boolean, updated: Instant): String {
     val accounts = ledger.dao.balances().first()
-    val recent = ledger.recentRows(RECENT, hidden)
+    val recent = ledger.recentRows(RECENT)
     fun JsonObjectBuilder.amount(cents: Long) {
         put("amount", amountText(cents, hidden))
         put("amountCents", cents)

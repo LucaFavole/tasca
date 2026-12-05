@@ -64,7 +64,7 @@ import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
 import app.tasca.ui.MoneyText
-import app.tasca.ui.amountsSpoken
+import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.signedMoney
 import app.tasca.ui.components.Amount
@@ -139,14 +139,14 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                     Text("Value now", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Amount(all.valueCents, MaterialTheme.typography.displaySmall)
                     val gain = "${signedMoney(all.gainCents)}  ${pct(all.gainPct)}"
-                    Text(
-                        gain, Modifier.amountsSpoken(gain),
+                    AmountsText(
+                        gain,
                         color = gainColor(all.gainCents), fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
                     val invested = "Invested ${money(all.investedCents)}"
-                    Text(
-                        invested, Modifier.amountsSpoken(invested),
+                    AmountsText(
+                        invested,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
@@ -184,7 +184,7 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                             lead = { Text(account?.name.orEmpty(), Modifier.padding(end = 8.dp), style = style, color = MaterialTheme.colorScheme.primary) },
                             first = {
                                 val cash = "cash ${money(cashCents)}"
-                                Text(cash, Modifier.amountsSpoken(cash), style = style, color = color)
+                                AmountsText(cash, style = style, color = color)
                             },
                             separator = { Text(" · ", style = style, color = color) },
                             second = { MoneyText(p.valueCents, style = style, color = color) },
@@ -219,8 +219,8 @@ private fun HoldingRow(h: Holding, q: app.tasca.data.Quote?, onClick: () -> Unit
                 "${quantity(h.quantity)} × " + (q?.let { formatTwoDecimals(it.price) + " " + it.currency } ?: "…"),
                 day?.let { "today ${pct(it)}" },
             ).joinToString(" · ")
-            Text(
-                detail, Modifier.amountsSpoken(detail),
+            AmountsText(
+                detail,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -228,8 +228,8 @@ private fun HoldingRow(h: Holding, q: app.tasca.data.Quote?, onClick: () -> Unit
             MoneyText(value ?: h.investedCents, fontWeight = FontWeight.SemiBold)
             if (gain != null) {
                 val change = "${signedMoney(gain)} ${pct(if (h.investedCents > 0) gain * 100.0 / h.investedCents else null)}"
-                Text(
-                    change, Modifier.amountsSpoken(change),
+                AmountsText(
+                    change,
                     style = MaterialTheme.typography.bodySmall, color = gainColor(gain),
                 )
             }

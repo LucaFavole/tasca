@@ -86,7 +86,7 @@ class WidgetSnapshotTest {
         )
     }
 
-    @Test fun withAmountsHiddenEveryAmountIsTheMaskAndTheCentsStayReal() = runTest {
+    @Test fun withAmountsHiddenEveryBalanceIsTheMaskTheCentsStayRealAndTransactionsStillShow() = runTest {
         val main = ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 10_000))
         val food = ledger.dao.upsertCategory(Category(name = "Cibo", kind = CategoryKind.EXPENSE, color = 0, icon = "cart"))
         ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 700, date = today(), accountId = main, categoryId = food))
@@ -99,8 +99,8 @@ class WidgetSnapshotTest {
             assertEquals(JsonPrimitive(masked), figure.jsonObject["amount"])
             assertEquals(9_300, figure.jsonObject["amountCents"]!!.jsonPrimitive.long)
         }
-        assertEquals(JsonPrimitive("−$masked"), json["recent"]!!.jsonArray.single().jsonObject["amount"])
-        for (written in listOf(Money.format(9_300), Money.format(700))) assertEquals(false, written in json.toString(), "$written is written out")
+        assertEquals(JsonPrimitive("−" + Money.format(700)), json["recent"]!!.jsonArray.single().jsonObject["amount"])
+        assertEquals(false, Money.format(9_300) in json.toString(), "the balance is written out")
     }
 
     @Test fun withoutAccountsThereIsNoDefault() = runTest {

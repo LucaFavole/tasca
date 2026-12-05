@@ -63,6 +63,7 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
 import app.tasca.domain.today
+import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
 import app.tasca.ui.MoneyText
@@ -212,7 +213,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(relativeDay(date), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            if (net != 0L) MoneyText(net, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, signed = true)
+                            if (net != 0L) Text(Money.signed(net), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     items(dayRows, key = { it.id }, contentType = { "txn" }) { row ->

@@ -20,7 +20,7 @@ struct BalanceSnapshot: Decodable {
     let accounts: [Account]
     let total: Amount
     let netWorth: Amount
-    /// True while the app hides amounts: every `amount` is then "•••• €". Missing in a file written before the app could hide them.
+    /// True while the app hides amounts: every `amount` is then "∗∗∗∗ €". Missing in a file written before the app could hide them.
     let hidden: Bool?
 
     static let sample = BalanceSnapshot(

@@ -65,9 +65,6 @@ import app.tasca.domain.alreadyPosted
 import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
-import app.tasca.ui.MoneyText
-import app.tasca.ui.amountsSpoken
-import app.tasca.ui.money
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.SectionCard
@@ -100,11 +97,10 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                     if (recurring.isEmpty()) EmptyHint("Rent, salary, subscriptions… add them once and they're recorded on each due date.")
                     val monthly = recurring.filter { it.active && !it.finished && it.kind == TxnKind.EXPENSE }.sumOf { monthlyEquivalent(it) }
                     if (monthly > 0) {
-                        val fixed = "≈ ${money(monthly)} of fixed costs per month"
                         Text(
-                            fixed,
+                            "≈ ${Money.format(monthly)} of fixed costs per month",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 6.dp).amountsSpoken(fixed),
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
                     recurring.forEach { r ->
@@ -128,7 +124,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            MoneyText(r.amountCents, color = kindColor(r.kind), fontWeight = FontWeight.SemiBold)
+                            Text(Money.format(r.amountCents), color = kindColor(r.kind), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -151,14 +147,13 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                             Column(Modifier.weight(1f)) {
                                 Text(c.name)
                                 val left = b.monthlyCents - spent
-                                val room = if (left >= 0) "${money(left)} left this month" else "${money(-left)} over budget"
                                 Text(
-                                    room, Modifier.amountsSpoken(room),
+                                    if (left >= 0) "${Money.format(left)} left this month" else "${Money.format(-left)} over budget",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else LocalMoneyColors.current.expense,
                                 )
                             }
-                            MoneyText(b.monthlyCents, fontWeight = FontWeight.SemiBold)
+                            Text(Money.format(b.monthlyCents), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

@@ -32,10 +32,10 @@ data class Prefs(
     /** What each placed balance widget shows, by widget id. */
     val widgetFigures: Map<Int, WidgetFigure> = emptyMap(),
     val colors: ColorTheme = ColorTheme.VIOLET,
-    /** Whether every amount shows as "•••• €", in the app and on the widgets. */
+    /** Whether what you have and earn is hidden: totals, balances and investments, in the app and on the balance widget. */
     val hideAmounts: Boolean = false,
 ) {
-    /** Whether the home-screen widgets and what the app says outside its own screens hide amounts. */
+    /** Whether the balance widget hides its amount. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
 }
 

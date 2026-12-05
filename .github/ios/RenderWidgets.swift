@@ -45,8 +45,8 @@ struct RenderWidgets {
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")
         try save(QuickAddView(), small, "quick-add")
 
-        // The same widgets as the app writes them while amounts are hidden.
-        let masked = "••••\u{00A0}€"
+        // The balance widget as the app writes it while amounts are hidden.
+        let masked = "∗∗∗∗\u{00A0}€"
         let hiddenBalance = BalanceSnapshot(
             defaultId: balance.defaultId,
             accounts: balance.accounts.map { .init(id: $0.id, name: $0.name, amount: masked, amountCents: $0.amountCents) },
@@ -54,14 +54,7 @@ struct RenderWidgets {
             netWorth: .init(amount: masked, amountCents: balance.netWorth.amountCents),
             hidden: true
         )
-        let hiddenRows = recent.recent.map { row in
-            RecentSnapshot.Row(
-                id: row.id, name: row.name, detail: row.detail,
-                amount: (row.kind == "EXPENSE" ? "−" : row.kind == "INCOME" ? "+" : "") + masked, kind: row.kind
-            )
-        }
         try save(BalanceView(entry: BalanceEntry(date: .now, snapshot: hiddenBalance, account: nil)), small, "balance-hidden-small")
-        try save(RecentView(entry: RecentEntry(date: .now, snapshot: RecentSnapshot(recent: hiddenRows, hidden: true))), medium, "recent-hidden-medium")
     }
 }
 

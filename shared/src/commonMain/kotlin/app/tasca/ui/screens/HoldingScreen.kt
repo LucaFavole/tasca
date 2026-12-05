@@ -59,7 +59,7 @@ import app.tasca.domain.TradeSide
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
-import app.tasca.ui.amountsSpoken
+import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.signedMoney
 import app.tasca.ui.percent
@@ -141,7 +141,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                             " · today ${money((price * 100).roundToLong())}" + if (cur != currency) " (from $cur)" else ""
                         }.orEmpty()
                         val listing = listOf(p.symbol, p.exchange).filter { it.isNotEmpty() }.joinToString(" · ") + now
-                        Text(listing, Modifier.amountsSpoken(listing), style = MaterialTheme.typography.bodySmall)
+                        AmountsText(listing, style = MaterialTheme.typography.bodySmall)
                         if (breakdown && existing == null) p.isin?.let { Text("ISIN $it", style = MaterialTheme.typography.bodySmall) }
                     }
                     if (existing == null) TextButton(onClick = { picked = null }) { Text("Change") }
@@ -172,10 +172,10 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 val avg = number(avgPrice)
                 if (qty != null && avg != null) {
                     val paid = "Total paid ${money(cost(shares(qty), avg))}"
-                    Text(
+                    AmountsText(
                         paid,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp).amountsSpoken(paid),
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
                 when {
@@ -431,8 +431,8 @@ private fun TradeDialog(
                 if (!buy && s != null && p != null && s > 0 && s <= h.quantity + 1e-6) {
                     val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, f, r)
                     val outcome = "Gain ${signedMoney(o.gainCents)} · tax ${money(o.taxCents)} · you receive ${money(o.receivedCents)}"
-                    Text(
-                        outcome, Modifier.amountsSpoken(outcome),
+                    AmountsText(
+                        outcome,
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     )
                 }
