@@ -52,6 +52,9 @@ import app.tasca.domain.Slice
 import app.tasca.domain.exposure
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.LocalAmountsHidden
+import app.tasca.ui.AmountsText
+import app.tasca.ui.money
 import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
 import app.tasca.ui.OTHER_OR_NO_DATA
@@ -106,12 +109,15 @@ fun InvestmentDashboard(
 ) {
     val b = remember(holdings, quotes, funds) { Allocation.of(holdings, quotes, funds) }
     val c = remember(holdings, quotes, funds) { Coverage.of(holdings, quotes, funds) }
-    var values by rememberSaveable { mutableStateOf(Values.PERCENT) }
+    var chosen by rememberSaveable { mutableStateOf(Values.PERCENT) }
+    // A part's amount is as private as a balance, so with amounts hidden the breakdown shows shares only.
+    val hidden = LocalAmountsHidden.current
+    val values = if (hidden) Values.PERCENT else chosen
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!c.anyFetched) {
             FirstRun(updating, onUpdate)
         } else {
-            Header(b, c, updating, lastUpdate, onUpdate, values) { values = it }
+            Header(b, c, updating, lastUpdate, onUpdate, values, canShowAmounts = !hidden) { chosen = it }
             NeedsAttention(b, c, holdings, onEdit)
             if (b.stockCents > 0) BreakdownChart.entries.forEach { ChartCard(it, b, values, holdings, quotes, funds, onEdit, it == askedLarge, onLargeShown) }
             MoreDetails(b, c, values)
@@ -157,12 +163,12 @@ private fun FirstRun(updating: Boolean, onUpdate: () -> Unit) {
 }
 
 @Composable
-private fun Header(b: Breakdown, c: Coverage, updating: Boolean, lastUpdate: String?, onUpdate: () -> Unit, values: Values, onValues: (Values) -> Unit) {
+private fun Header(b: Breakdown, c: Coverage, updating: Boolean, lastUpdate: String?, onUpdate: () -> Unit, values: Values, canShowAmounts: Boolean, onValues: (Values) -> Unit) {
     Column(Modifier.padding(start = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(headline(b), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
-            ValuesSwitch(values, onValues)
+            ValuesSwitch(values, canShowAmounts, onValues)
             Spacer(Modifier.width(4.dp))
             val label = if (updating) "Updating fund data" else "Update fund data"
             FilledTonalIconButton(onClick = onUpdate, enabled = !updating, modifier = Modifier.semantics { contentDescription = label }) {
@@ -201,14 +207,14 @@ private fun day(d: LocalDate): String {
 }
 
 @Composable
-private fun ValuesSwitch(values: Values, onValues: (Values) -> Unit) {
-    val symbol = Money.format(0, compact = true).filterNot { it.isDigit() }.trim()
+private fun ValuesSwitch(values: Values, canShowAmounts: Boolean, onValues: (Values) -> Unit) {
     // 48 dp a segment, narrower than their default, so the headline beside them keeps to one line at large font sizes.
     SingleChoiceSegmentedButtonRow(Modifier.width(96.dp)) {
-        listOf(Values.PERCENT to "%", Values.AMOUNT to symbol).forEachIndexed { i, (v, label) ->
+        listOf(Values.PERCENT to "%", Values.AMOUNT to Money.symbol()).forEachIndexed { i, (v, label) ->
             SegmentedButton(
                 values == v, { onValues(v) }, SegmentedButtonDefaults.itemShape(i, 2),
                 modifier = Modifier.semantics { contentDescription = if (v == Values.PERCENT) "Show percents" else "Show amounts" },
+                enabled = canShowAmounts || v == Values.PERCENT,
                 icon = {},
             ) { Text(label) }
         }
@@ -297,11 +303,9 @@ private fun ValueLine(name: String, value: String, padding: Dp = 4.dp) {
 @Composable
 private fun Costs(b: Breakdown, c: Coverage) {
     val missing = b.missingTer - c.waiting
-    Text(
-        b.averageTerPct?.let { "Your funds cost ${percent(it, 2)} a year on average, about ${Money.format(b.yearlyCostCents)}." }
-            ?: if (missing.isEmpty() && c.waiting.isEmpty()) "Single stocks have no TER." else "No TER known yet.",
-        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
-    )
+    val cost = b.averageTerPct?.let { "Your funds cost ${percent(it, 2)} a year on average, about ${money(b.yearlyCostCents)}." }
+        ?: if (missing.isEmpty() && c.waiting.isEmpty()) "Single stocks have no TER." else "No TER known yet."
+    AmountsText(cost, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     if (b.averageTerPct != null && missing.isNotEmpty()) {
         Caption("Not counting ${missing.size} ${if (missing.size == 1) "fund" else "funds"} with no TER.")
     }

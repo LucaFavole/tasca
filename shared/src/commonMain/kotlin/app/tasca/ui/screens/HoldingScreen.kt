@@ -53,13 +53,15 @@ import app.tasca.data.TypedDetails
 import app.tasca.domain.CapSize
 import app.tasca.domain.Countries
 import app.tasca.domain.Isin
-import app.tasca.domain.Money
 import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
 import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.AmountsText
+import app.tasca.ui.money
+import app.tasca.ui.signedMoney
 import app.tasca.ui.percent
 import app.tasca.ui.plainDecimal
 import kotlinx.coroutines.launch
@@ -136,9 +138,10 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.titleMedium)
                         val now = livePrice?.let { (price, cur) ->
-                            " · today ${Money.format((price * 100).roundToLong())}" + if (cur != currency) " (from $cur)" else ""
+                            " · today ${money((price * 100).roundToLong())}" + if (cur != currency) " (from $cur)" else ""
                         }.orEmpty()
-                        Text(listOf(p.symbol, p.exchange).filter { it.isNotEmpty() }.joinToString(" · ") + now, style = MaterialTheme.typography.bodySmall)
+                        val listing = listOf(p.symbol, p.exchange).filter { it.isNotEmpty() }.joinToString(" · ") + now
+                        AmountsText(listing, style = MaterialTheme.typography.bodySmall)
                         if (breakdown && existing == null) p.isin?.let { Text("ISIN $it", style = MaterialTheme.typography.bodySmall) }
                     }
                     if (existing == null) TextButton(onClick = { picked = null }) { Text("Change") }
@@ -167,11 +170,14 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 )
                 val qty = number(quantity)
                 val avg = number(avgPrice)
-                if (qty != null && avg != null) Text(
-                    "Total paid ${Money.format(cost(shares(qty), avg))}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                if (qty != null && avg != null) {
+                    val paid = "Total paid ${money(cost(shares(qty), avg))}"
+                    AmountsText(
+                        paid,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
                 when {
                     showFund -> FundDetails(fund, isin, { isin = it.uppercase() }, ter, { ter = it })
                     fund != null && fund.yahoo.isStock -> StockDetails(fund)
@@ -424,8 +430,9 @@ private fun TradeDialog(
                 val r = number(taxRate) ?: 0.0
                 if (!buy && s != null && p != null && s > 0 && s <= h.quantity + 1e-6) {
                     val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, f, r)
-                    Text(
-                        "Gain ${Money.signed(o.gainCents)} · tax ${Money.format(o.taxCents)} · you receive ${Money.format(o.receivedCents)}",
+                    val outcome = "Gain ${signedMoney(o.gainCents)} · tax ${money(o.taxCents)} · you receive ${money(o.receivedCents)}"
+                    AmountsText(
+                        outcome,
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     )
                 }

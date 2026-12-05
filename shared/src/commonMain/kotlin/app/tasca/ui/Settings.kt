@@ -32,6 +32,8 @@ data class Prefs(
     /** What each placed balance widget shows, by widget id. */
     val widgetFigures: Map<Int, WidgetFigure> = emptyMap(),
     val colors: ColorTheme = ColorTheme.VIOLET,
+    /** Whether what you have and earn is hidden: balances, the month's totals and investments. */
+    val hideAmounts: Boolean = false,
 )
 
 /** The accounts picked in Settings › Default accounts; null where none was picked. Transfers use the expense one. */
@@ -69,6 +71,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val TAX_RATE = floatPreferencesKey("taxRate")
         private val REMINDER = booleanPreferencesKey("reminder")
         private val ASKED_NOTIFICATIONS = booleanPreferencesKey("askedNotifications")
+        private val HIDE_AMOUNTS = booleanPreferencesKey("hideAmounts")
         private val DEFAULT_EXPENSE_ACCOUNT = longPreferencesKey("defaultExpenseAccount")
         private val DEFAULT_INCOME_ACCOUNT = longPreferencesKey("defaultIncomeAccount")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
@@ -82,6 +85,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 taxRatePct = this[TAX_RATE]?.toDouble() ?: d.taxRatePct,
                 reminder = this[REMINDER] ?: d.reminder,
                 askedNotifications = this[ASKED_NOTIFICATIONS] ?: d.askedNotifications,
+                hideAmounts = this[HIDE_AMOUNTS] ?: d.hideAmounts,
                 defaultAccounts = DefaultAccounts(this[DEFAULT_EXPENSE_ACCOUNT], this[DEFAULT_INCOME_ACCOUNT]),
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
@@ -98,6 +102,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[TAX_RATE] = p.taxRatePct.toFloat()
             this[REMINDER] = p.reminder
             this[ASKED_NOTIFICATIONS] = p.askedNotifications
+            this[HIDE_AMOUNTS] = p.hideAmounts
             putOrRemove(DEFAULT_EXPENSE_ACCOUNT, p.defaultAccounts.expense)
             putOrRemove(DEFAULT_INCOME_ACCOUNT, p.defaultAccounts.income)
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }

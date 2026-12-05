@@ -60,11 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.data.AccountBalance
 import app.tasca.data.TxnKind
-import app.tasca.domain.Money
 import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
 import app.tasca.domain.today
+import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.MoneyText
 import app.tasca.ui.HomeView
 import app.tasca.ui.formatDate
 import app.tasca.ui.components.Donut
@@ -121,6 +123,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.homeQuery.value = ""
             }) { Icon(if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Search, "Search") }
             IconButton(onClick = onPlan) { Icon(Icons.Outlined.EventRepeat, "Plan") }
+            HideAmountsButton(vm)
             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
         }
         LazyColumn(
@@ -179,7 +182,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 if (totals.isEmpty()) item { EmptyHint("Nothing in this period") }
                 else item {
                     Donut(totals.map { Slice(it.totalCents, Color(it.color)) }, Modifier.fillMaxWidth().height(170.dp)) {
-                        Text(Money.format(sum, compact = true), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        MoneyText(sum, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, compact = true)
                     }
                 }
                 totals.forEach { t ->
@@ -257,7 +260,8 @@ fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: 
                     Text(current?.name ?: "Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
+                // Home's own balance shows even while amounts are hidden: it is what the screen is opened for.
+                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface, alwaysShown = true)
             }
         }
         DropdownMenu(open, { open = false }) {
