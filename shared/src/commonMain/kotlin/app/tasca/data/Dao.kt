@@ -85,6 +85,10 @@ interface LedgerDao {
     @Query("SELECT * FROM txn WHERE id = :id") suspend fun txn(id: Long): Txn?
     @Query("SELECT * FROM txn") suspend fun allTxns(): List<Txn>
 
+    /** Expenses and income in the order the category guess learns them. */
+    @Query("SELECT * FROM txn WHERE kind != 'TRANSFER' AND categoryId IS NOT NULL ORDER BY date, id")
+    fun categorizedFlow(): Flow<List<Txn>>
+
     @Query(
         """
         SELECT t.id, t.kind, t.amountCents, t.date, t.note, t.accountId, a.name AS accountName,
