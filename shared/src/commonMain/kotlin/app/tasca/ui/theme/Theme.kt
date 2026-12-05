@@ -52,7 +52,7 @@ internal class Look(
         tertiary = third, background = ground, onBackground = text, surface = ground, onSurface = text,
         surfaceVariant = variant, onSurfaceVariant = subtext, surfaceContainerLowest = lowest, surfaceContainerLow = low,
         surfaceContainer = mid, surfaceContainerHigh = high, surfaceContainerHighest = highest,
-        outline = line, outlineVariant = faintLine, error = Color(0xFFD93F3F),
+        outline = line, outlineVariant = faintLine, error = Color(0xFFC62828),
     )
 }
 
@@ -140,8 +140,8 @@ fun ColorTheme.isDark(mode: ThemeMode, systemDark: Boolean) = darkOnly || when (
     ThemeMode.DARK -> true
 }
 
-internal fun incomeColor(dark: Boolean) = if (dark) Color(0xFF3DDC97) else Color(0xFF12A36B)
-internal fun expenseColor(dark: Boolean) = if (dark) Color(0xFFFF7A7A) else Color(0xFFD93F3F)
+internal fun incomeColor(dark: Boolean) = if (dark) Color(0xFF3DDC97) else Color(0xFF0A7A4F)
+internal fun expenseColor(dark: Boolean) = if (dark) Color(0xFFFF7A7A) else Color(0xFFC62828)
 
 /** The colour themes this device can show. */
 @Composable

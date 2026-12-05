@@ -94,6 +94,8 @@ class TxnDraft(kind: TxnKind) {
     var autoAccount by mutableStateOf(false)
     var toAccountId by mutableStateOf<Long?>(null)
     var categoryId by mutableStateOf<Long?>(null)
+    /** [categoryId] was filled in by the guess, not picked, so a better guess may still replace it. */
+    var guessed by mutableStateOf(false)
     var date by mutableStateOf(today())
     var note by mutableStateOf("")
 
@@ -114,17 +116,17 @@ class TxnDraft(kind: TxnKind) {
 
     fun load(t: Txn) {
         kind = t.kind; expr = Money.plain(t.amountCents).replace('.', ','); accountId = t.accountId; autoAccount = false
-        toAccountId = t.toAccountId; categoryId = t.categoryId; date = t.date; note = t.note
+        toAccountId = t.toAccountId; categoryId = t.categoryId; guessed = false; date = t.date; note = t.note
     }
 
     fun load(r: Recurring) {
         kind = r.kind; expr = Money.plain(r.amountCents).replace('.', ','); accountId = r.accountId; autoAccount = false
-        toAccountId = r.toAccountId; categoryId = r.categoryId; date = r.startDate; note = r.name
+        toAccountId = r.toAccountId; categoryId = r.categoryId; guessed = false; date = r.startDate; note = r.name
     }
 
     fun load(s: Spoken) {
         kind = s.kind; expr = s.amountCents?.let { Money.plain(it).replace('.', ',') }.orEmpty()
-        categoryId = s.categoryId; date = s.date; note = s.note
+        categoryId = s.categoryId; guessed = false; date = s.date; note = s.note
     }
 
     /** Fills what the receipt showed and keeps the rest; returns what to double-check, or null. */
@@ -133,7 +135,7 @@ class TxnDraft(kind: TxnKind) {
         r.amountCents?.let { expr = Money.plain(it).replace('.', ',') }
         r.date?.let { date = it }
         r.store?.let { note = it }
-        r.categoryIn(categories)?.let { categoryId = it }
+        r.categoryIn(categories)?.let { categoryId = it; guessed = false }
         return when {
             r.amountCents == null -> "Couldn't find the total: type it in"
             !r.confident -> "Check the total: the receipt was hard to read"
@@ -150,7 +152,7 @@ class TxnDraft(kind: TxnKind) {
 
     companion object {
         val Saver = listSaver<TxnDraft, Any?>(
-            save = { listOf(it.kind.name, it.expr, it.accountId, it.toAccountId, it.categoryId, it.date.toEpochDays(), it.note, it.autoAccount) },
+            save = { listOf(it.kind.name, it.expr, it.accountId, it.toAccountId, it.categoryId, it.date.toEpochDays(), it.note, it.autoAccount, it.guessed) },
             restore = {
                 TxnDraft(TxnKind.valueOf(it[0] as String)).apply {
                     expr = it[1] as String
@@ -160,6 +162,7 @@ class TxnDraft(kind: TxnKind) {
                     date = LocalDate.fromEpochDays(it[5] as Long)
                     note = it[6] as String
                     autoAccount = it[7] as Boolean
+                    guessed = it.getOrNull(8) as? Boolean ?: false
                 }
             },
         )
@@ -291,7 +294,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer").forEachIndexed { i, (k, label) ->
             SegmentedButton(draft.kind == k, {
-                if (draft.kind != k) draft.categoryId = null
+                if (draft.kind != k) { draft.categoryId = null; draft.guessed = false }
                 draft.kind = k
             }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
         }
@@ -318,11 +321,31 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         Label("To account")
         ChipRow(accounts.map { it.id to it.name }, draft.toAccountId, disabled = draft.accountId) { draft.toAccountId = it }
     } else {
-        Label("Category")
         val kind = if (draft.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
+        val guesser by vm.categoryGuesser.collectAsStateWithLifecycle()
+        val ofKind = remember(categories, kind) { categories.filter { it.kind == kind } }
+        val allowed = remember(ofKind) { ofKind.map { it.id }.toSet() }
+        val guess = remember(guesser, allowed, draft.note, draft.amount, draft.date) {
+            guesser.guess(draft.note, draft.amount ?: 0, draft.date, allowed)
+        }
+        LaunchedEffect(guess) {
+            // A guess only fills an empty choice or replaces an earlier guess, and never clears one while typing.
+            val pick = guess.pick
+            if (pick != null && (draft.categoryId == null || draft.guessed)) {
+                draft.categoryId = pick
+                draft.guessed = true
+            }
+        }
+        Label(if (draft.guessed) "Category · suggested" else "Category")
+        if (guess.ranked.isNotEmpty()) {
+            SuggestedCategories(guess.ranked.mapNotNull { id -> ofKind.firstOrNull { it.id == id } }, draft.categoryId) {
+                draft.categoryId = it
+                draft.guessed = false
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            categories.filter { it.kind == kind }.forEach { c ->
-                CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id }
+            ofKind.forEach { c ->
+                CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id; draft.guessed = false }
             }
             Column(
                 Modifier.width(76.dp).clickable { newCategory = true }.padding(4.dp),
@@ -399,6 +422,20 @@ fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = 
         items(items.size) { i ->
             val (id, name) = items[i]
             FilterChip(selected == id && id != disabled, { onSelect(id) }, label = { Text(name) }, enabled = id != disabled)
+        }
+    }
+}
+
+/** The categories the guess ranks first, one tap each, above the full grid. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SuggestedCategories(suggested: List<Category>, selected: Long?, onSelect: (Long) -> Unit) {
+    FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        suggested.forEach { c ->
+            FilterChip(
+                selected == c.id, { onSelect(c.id) }, label = { Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { IconBubble(c.icon, Color(c.color), 20.dp, selected == c.id) },
+            )
         }
     }
 }
