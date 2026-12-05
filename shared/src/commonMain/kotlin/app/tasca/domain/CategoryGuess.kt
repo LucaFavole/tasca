@@ -4,7 +4,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.math.ln
 import kotlin.math.pow
 
-/** An expense already saved, as the guesser learns from it. */
+/** An expense already saved, as the guesser learns from it. Pass them in a fixed order (date, then id). */
 data class PastExpense(val note: String, val amountCents: Long, val date: LocalDate, val categoryId: Long)
 
 /**
@@ -12,6 +12,7 @@ data class PastExpense(val note: String, val amountCents: Long, val date: LocalD
  * set only when the same note went to that category at least [PICK_SHARE] of the time.
  */
 data class CategoryGuess(val ranked: List<Long>, val pick: Long?)
+// ranked holds only categories the history used, so a new user gets fewer than three: fill the rest from defaults.
 
 /**
  * Guesses an expense's category from the user's own history, rebuilt in memory and stored nowhere.
@@ -25,9 +26,10 @@ data class CategoryGuess(val ranked: List<Long>, val pick: Long?)
  * not reliable enough to pick on its own, so it only orders the suggestions.
  */
 class CategoryGuesser(history: List<PastExpense>) {
-    private val origin = history.minOfOrNull { it.date.toEpochDays() } ?: 0L
-    private val memory = HashMap<String, MutableMap<Long, Int>>()
-    private val lastFor = HashMap<String, Long>()
+    private val newest = history.maxOfOrNull { it.date.toEpochDays() } ?: 0L
+
+    /** For each note, each category's count and the position of its latest use, so ties never depend on map order. */
+    private val memory = HashMap<String, HashMap<Long, IntArray>>()
     private val uses = HashMap<Long, Int>()
     private val prior = HashMap<Long, Double>()
     private val counts = HashMap<Long, HashMap<String, Double>>()
@@ -36,11 +38,12 @@ class CategoryGuesser(history: List<PastExpense>) {
     private val size = history.size
 
     init {
-        for (e in history.sortedBy { it.date }) {
+        for ((i, e) in history.sortedBy { it.date }.withIndex()) {
             val key = noteKey(e.note)
             if (key.isNotEmpty()) {
-                memory.getOrPut(key) { HashMap() }.bump(e.categoryId, 1)
-                lastFor[key] = e.categoryId
+                val seen = memory.getOrPut(key) { HashMap() }.getOrPut(e.categoryId) { IntArray(2) }
+                seen[0]++
+                seen[1] = i
             }
             uses.bump(e.categoryId, 1)
             val w = growth(e.date)
@@ -54,16 +57,21 @@ class CategoryGuesser(history: List<PastExpense>) {
         }
     }
 
-    fun guess(note: String, amountCents: Long, date: LocalDate): CategoryGuess {
-        val key = noteKey(note)
-        val remembered = memory[key]?.let { byCat ->
-            val total = byCat.values.sum()
-            val best = byCat.entries.maxWith(compareBy<Map.Entry<Long, Int>>({ it.value }, { it.key == lastFor[key] }))
-            best.key to best.value.toDouble() / total
+    private val byUse by lazy { uses.entries.sortedWith(compareBy({ -it.value }, { it.key })).map { it.key } }
+
+    /** The best [limit] categories for this expense among [allowed] (all of them when null). */
+    fun guess(
+        note: String, amountCents: Long, date: LocalDate, allowed: Set<Long>? = null, limit: Int = 3,
+    ): CategoryGuess {
+        fun ok(c: Long) = allowed == null || c in allowed
+        val remembered = memory[noteKey(note)]?.let { byCat ->
+            val total = byCat.values.sumOf { it[0] }
+            byCat.entries.filter { ok(it.key) }
+                .maxWithOrNull(compareBy({ it.value[0] }, { it.value[1] }))
+                ?.let { it.key to it.value[0].toDouble() / total }
         }
         val bayes = if (size >= MIN_HISTORY) bayes(features(note, amountCents, date), date) else emptyList()
-        val byUse = uses.entries.sortedWith(compareBy({ -it.value }, { it.key })).map { it.key }
-        val ranked = (listOfNotNull(remembered?.first) + bayes + byUse).distinct().take(3)
+        val ranked = (listOfNotNull(remembered?.first) + bayes + byUse).distinct().filter(::ok).take(limit)
         val pick = remembered?.takeIf { it.second >= PICK_SHARE }?.first
         return CategoryGuess(ranked, pick)
     }
@@ -82,8 +90,12 @@ class CategoryGuesser(history: List<PastExpense>) {
         }.sortedWith(compareBy({ -it.second }, { it.first })).map { it.first }
     }
 
-    /** Weights grow by 2 every half-life instead of old ones decaying, so adding is one pass; [bayes] rescales. */
-    private fun growth(date: LocalDate) = 2.0.pow((date.toEpochDays() - origin) / HALF_LIFE_DAYS)
+    /**
+     * An expense's weight, halving every half-life back from the newest one; [bayes] rescales to the query's date.
+     * Clamped, so a mistyped year can neither overflow nor wipe out the rest.
+     */
+    private fun growth(date: LocalDate) =
+        2.0.pow(((date.toEpochDays() - newest) / HALF_LIFE_DAYS).coerceIn(-1000.0, 20.0))
 
     companion object {
         const val MIN_HISTORY = 30
@@ -97,8 +109,10 @@ class CategoryGuesser(history: List<PastExpense>) {
                 "o ho euro eur"
             ).split(' ').toSet()
 
+        private val WORD = Regex("[a-z]+")
+
         private fun words(note: String) =
-            Regex("[a-z]+").findAll(note.searchKey()).map { it.value }.filter { it.length > 1 && it !in STOP }.toList()
+            WORD.findAll(note.searchKey()).map { it.value }.filter { it.length > 1 && it !in STOP }.toList()
 
         /** The note as memory compares it: lowercase, no accents, numbers or little words. */
         fun noteKey(note: String) = words(note).joinToString(" ")

@@ -40,6 +40,43 @@ class CategoryGuessTest {
         assertEquals(fun_, g.ranked.first(), "on a tie the latest category comes first")
     }
 
+    @Test fun aTieAmongCategoriesGoesToTheLatestOfThem() {
+        val notes = listOf(groceries, fun_, groceries, fun_, transport)
+        val history = notes.mapIndexed { i, c -> PastExpense("Amazon", 2000, day(i), c) }
+        assertEquals(listOf(fun_, groceries, transport), CategoryGuesser(history).guess("amazon", 2000, day(9)).ranked)
+    }
+
+    @Test fun onlyAllowedCategoriesAreSuggested() {
+        val history = listOf(PastExpense("spesa", 3000, day(0), groceries), PastExpense("bus", 200, day(1), transport))
+        val g = CategoryGuesser(history).guess("spesa", 3000, day(2), allowed = setOf(transport))
+        assertEquals(listOf(transport), g.ranked)
+        assertNull(g.pick)
+    }
+
+    @Test fun aMistypedYearDoesNotBreakTheModel() {
+        val history = (0 until 40).map { PastExpense(if (it % 2 == 0) "spesa" else "benzina", 3000, day(it), if (it % 2 == 0) groceries else transport) } +
+            PastExpense("x", 100, LocalDate(1, 1, 1), fun_)
+        assertEquals(transport, CategoryGuesser(history).guess("benzna", 3000, LocalDate(9999, 1, 1)).ranked.first())
+    }
+
+    @Test fun anEmptyNoteIsNeverPicked() {
+        val history = (0 until 40).map { PastExpense("", 150, day(it), coffee) }
+        val guesser = CategoryGuesser(history)
+        for (note in listOf("", "12", "di")) {
+            val g = guesser.guess(note, 150, day(41))
+            assertNull(g.pick, note)
+            assertEquals(coffee, g.ranked.first(), note)
+        }
+    }
+
+    @Test fun naiveBayesStartsAtThirtyExpenses() {
+        fun history(n: Int) = (0 until n).map { i ->
+            if (i < n - 2) PastExpense("benzina", 5000, day(i), transport) else PastExpense("Esselunga", 4000, day(i), groceries)
+        }
+        assertEquals(transport, CategoryGuesser(history(CategoryGuesser.MIN_HISTORY - 1)).guess("eselunga", 4000, day(50)).ranked.first())
+        assertEquals(groceries, CategoryGuesser(history(CategoryGuesser.MIN_HISTORY)).guess("eselunga", 4000, day(50)).ranked.first())
+    }
+
     @Test fun aMisspeltNoteFindsItsCategoryOnceThereIsEnoughHistory() {
         val history = (0 until 40).map { i ->
             when (i % 3) {
