@@ -180,7 +180,7 @@ private class Status(
 )
 
 /**
- * The category is the chip tapped ([chosen]), else the one a word names, else the guesser's pick for a note it knows
+ * The category is the chip tapped ([chosen]) since the text last changed, else the one a word names, else the guesser's pick for a note it knows
  * well, else the one a word hints at, else Altro.
  */
 private fun status(text: String, choices: Choices?, today: LocalDate, chosen: Long?): Status {
@@ -245,7 +245,7 @@ private fun TypingSheet(choices: Choices?, onSend: (Status) -> Unit, onDismiss: 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = text,
-                        onValueChange = { text = it },
+                        onValueChange = { if (it != text) chosen = null; text = it },
                         modifier = Modifier.weight(1f).focusRequester(focus),
                         placeholder = { Text("3,20 caffè cornetto") },
                         singleLine = true,

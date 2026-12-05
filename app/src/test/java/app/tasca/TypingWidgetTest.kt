@@ -103,6 +103,10 @@ class TypingWidgetTest {
             compose.waitUntilAtLeastOneExists(hasText("${Money.format(1_200)} · Trasporti · esselunga"), 10_000)
             compose.onNode(hasText("Trasporti") and hasClickAction()).performClick()
             compose.waitUntilAtLeastOneExists(hasText("${Money.format(1_200)} · Alimentari · esselunga"), 10_000)
+
+            compose.onNode(hasText("Trasporti") and hasClickAction()).performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement("3 caffè")
+            compose.waitUntilAtLeastOneExists(hasText("${Money.format(300)} · Caffè"), 10_000)
         }
     }
 
