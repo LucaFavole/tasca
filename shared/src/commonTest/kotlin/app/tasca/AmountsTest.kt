@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 
 /** How a hidden amount is written and read aloud. */
 class AmountsTest {
-    private val hiddenAmount = "$MASK €"
+    private val hiddenAmount = "$MASK\u00A0€"
 
     @Test fun aShownAmountIsWrittenAsMoneyWritesIt() {
         assertEquals(Money.format(123_456), amountText(123_456, hidden = false))
@@ -35,8 +35,8 @@ class AmountsTest {
     @Test fun aHiddenAmountUsesTheAppCurrency() {
         try {
             Money.currency = "USD"
-            assertEquals("$MASK ${Money.symbol()}", amountText(123_456, hidden = true))
-            assertEquals(Money.format(123_456).substringAfter(' '), Money.symbol())
+            assertEquals("$MASK\u00A0${Money.symbol()}", amountText(123_456, hidden = true))
+            assertEquals(Money.format(123_456).substringAfter('\u00A0'), Money.symbol())
         } finally {
             Money.currency = "EUR"
         }
