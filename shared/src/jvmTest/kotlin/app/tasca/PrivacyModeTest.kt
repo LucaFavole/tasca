@@ -155,6 +155,22 @@ class PrivacyModeTest {
         waitFor("Rent")
         png("privacy-plan")
         assertShows("Plan", shown = listOf(rent, budget), hidden = emptyList())
+
+        // Stats always shows its figures, the month's spending among them, which Home hides.
+        vm.setAmountsHidden(false)
+        vm.setAmountsHidden(true)
+    }
+
+    @Test fun statsShowsItsFiguresWhileAmountsAreHidden() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledger(), tempSettings())
+        vm.setAmountsHidden(true)
+        showApp(vm)
+        waitFor("Amount hidden")
+        openTab("Stats")
+        waitFor(Money.format(coffee + lunch))
+        png("privacy-stats")
+        waitForIdle()
+        assertTrue(words().none { MASK in it || "hidden" in it }, "Stats hides or masks a figure")
     }
 
     /** Home, Accounts and Investments with amounts shown and hidden, light and dark: pictures only. */

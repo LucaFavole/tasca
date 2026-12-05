@@ -59,6 +59,7 @@ import app.tasca.domain.Sector
 import app.tasca.io.Http
 import app.tasca.io.HttpResponse
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.OTHER_OR_NO_DATA
 import app.tasca.ui.Settings
 import app.tasca.ui.fundRefreshMessage
@@ -286,6 +287,25 @@ class InvestmentScreensTest {
         val y = { text: String -> onAllNodes(hasText(text) and inSheet, useUnmergedTree = true).fetchSemanticsNodes().single().positionInRoot.y }
         assertTrue(y("Countries") < y("Italy") && y("Italy") < y("Germany") && y("Germany") < y("Held through") && y("Held through") < y("Acme") && y("Acme") < y("World ETF"))
         onNode(hasText("Tap one to open it.") and inSheet).assertDoesNotExist()
+    }
+
+    /** With amounts hidden, the breakdown, its details, a part's sheet and the large chart show shares only, and the switch can't bring amounts back. */
+    @Test fun withAmountsHiddenTheBreakdownShowsPercentsOnly() = runDesktopComposeUiTest(822, 6400) {
+        show { CompositionLocalProvider(LocalAmountsHidden provides true) { InvestmentDashboard(holdings, quotes, funds, updating = false, onUpdate = {}, onEdit = {}) } }
+        val euro = Money.symbol()
+        fun amounts() = onAllNodes(anywhere, useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+            // The switch's own label is the currency symbol alone.
+            .filter { euro in it && it != euro }
+        onNodeWithContentDescription("Show amounts").assertIsNotEnabled()
+        onNodeWithText("More details").performClick()
+        waitForIdle()
+        onNodeWithText("Your funds cost 0,19% a year on average, about hidden amount.").assertExists()
+        assertEquals(emptyList(), amounts().filter { "hidden amount" !in it }, "the breakdown and its details")
+        onNodeWithText("Europe").performClick()
+        waitForIdle()
+        assertTrue(onAllNodes(hasText("of your stocks", substring = true) and inSheet).fetchSemanticsNodes().isNotEmpty(), "the sheet is open")
+        assertEquals(emptyList(), amounts().filter { "hidden amount" !in it }, "a part's sheet")
     }
 
     @Test fun theSheetFollowsTheSwitchAndCloses() = runDesktopComposeUiTest(822, 6400) {

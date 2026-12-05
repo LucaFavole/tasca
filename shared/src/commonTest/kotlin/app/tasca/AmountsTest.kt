@@ -3,7 +3,7 @@ package app.tasca
 import app.tasca.domain.Money
 import app.tasca.ui.MASK
 import app.tasca.ui.amountText
-import app.tasca.ui.masked
+import app.tasca.ui.signedAmountText
 import app.tasca.ui.spokenAmounts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,12 +25,11 @@ class AmountsTest {
         }
     }
 
-    @Test fun aMaskedFigureKeepsItsSignAndCurrencyButNoDigit() {
-        assertEquals(hiddenAmount, masked(Money.format(123_456)))
-        assertEquals("−$hiddenAmount", masked(Money.signed(-700)))
-        assertEquals("+$hiddenAmount", masked(Money.signed(1_234)))
-        assertEquals(MASK, masked("37,5"))
-        assertEquals("no figure", masked("no figure"))
+    @Test fun aHiddenSignedAmountKeepsOnlyItsSign() {
+        assertEquals(Money.signed(-700), signedAmountText(-700, hidden = false))
+        assertEquals("+$hiddenAmount", signedAmountText(1_234, hidden = true))
+        assertEquals("−$hiddenAmount", signedAmountText(-700, hidden = true))
+        assertEquals(hiddenAmount, signedAmountText(0, hidden = true))
     }
 
     @Test fun aHiddenAmountUsesTheAppCurrency() {
