@@ -31,6 +31,8 @@ import app.tasca.ui.screens.HomeScreen
 import app.tasca.ui.screens.SettingsScreen
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.TascaTheme
+import app.tasca.ui.theme.expenseColor
+import app.tasca.ui.theme.incomeColor
 import app.tasca.ui.theme.look
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
@@ -113,8 +115,8 @@ class LookTest {
     }
 
     /**
-     * Secondary text, text on the accent colour, the accent as text on dialogs and the tabs' labels all meet WCAG's 4.5:1
-     * for body text.
+     * Secondary text, text on the accent colour, the accent as text on dialogs, the tabs' labels, and income, expense and
+     * error text on the ground, on cards and, for errors, on dialogs and the keypad all meet WCAG's 4.5:1 for body text.
      */
     @Test fun everyThemeKeepsItsTextReadable() {
         fun contrast(a: Color, b: Color): Float {
@@ -129,6 +131,18 @@ class LookTest {
             assertTrue(contrast(scheme.primary, scheme.surfaceContainerHigh) >= 4.5f, "$where: the accent on a dialog")
             assertTrue(contrast(scheme.onSurfaceVariant, scheme.surfaceContainer) >= 4.5f, "$where: a tab's label")
             assertTrue(contrast(scheme.onSecondaryContainer, scheme.secondaryContainer) >= 4.5f, "$where: the selected tab's label")
+            val darkScheme = dark || theme.darkOnly
+            val amounts = listOf("income" to incomeColor(darkScheme), "expense" to expenseColor(darkScheme))
+            for ((name, color) in amounts + ("an error" to scheme.error)) {
+                assertTrue(contrast(color, scheme.background) >= 4.5f, "$where: $name on the ground")
+                assertTrue(contrast(color, scheme.surfaceContainer) >= 4.5f, "$where: $name on a card")
+            }
+            assertTrue(contrast(scheme.error, scheme.surfaceContainerHigh) >= 4.5f, "$where: Delete on a dialog")
+            assertTrue(contrast(scheme.error, scheme.surfaceContainerLow) >= 4.5f, "$where: an error on the keypad")
+            // Only Home's large expenses and income figures sit on the selected segment, and at their full size they need 3:1.
+            for ((name, color) in amounts) {
+                assertTrue(contrast(color, scheme.secondaryContainer) >= 3f, "$where: $name on the selected segment")
+            }
         }
     }
 

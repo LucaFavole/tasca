@@ -13,10 +13,13 @@ import app.tasca.data.FundProfile
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.data.LookThrough
+import app.tasca.data.Txn
+import app.tasca.data.TxnKind
 import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Money
 import app.tasca.domain.Sector
+import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -51,6 +54,11 @@ class LargeTextTest {
             val main = ledger.dao.accounts().first()
             ledger.dao.upsertAccount(main.copy(initialCents = 25_000_000))
             val savings = ledger.dao.upsertAccount(main.copy(id = 0, name = "Savings", code = "", initialCents = 1_250_000))
+            // An income and an expense of the same amount this month give Stats figures to show and leave every balance as it is.
+            for (kind in listOf(TxnKind.INCOME, TxnKind.EXPENSE)) {
+                val category = ledger.dao.categories().first { it.kind.name == kind.name }
+                ledger.dao.upsertTxn(Txn(kind = kind, amountCents = 480_050, date = today(), accountId = main.id, categoryId = category.id))
+            }
             ledger.dao.upsertHolding(Holding(accountId = main.id, symbol = "WORLD.MI", name = "FTSE All-World ETF", quantity = 1500.0, investedCents = 14_000_000))
             ledger.dao.upsertHolding(Holding(accountId = main.id, symbol = "BOND.MI", name = "Euro Government Bond ETF", quantity = 600.0, investedCents = 6_000_000))
             ledger.dao.upsertHolding(Holding(accountId = savings, symbol = "ACME.MI", name = "Acme", quantity = 400.0, investedCents = 800_000))
@@ -120,6 +128,19 @@ class LargeTextTest {
         for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
             investments(scale)
             assertWhole(hasText(total), "Investments' total at ${(scale * 100).toInt()} %")
+        }
+    }
+
+    /** Stats breaks no word and keeps its account picker and every range whole; at the usual text size they share one line with Settings. */
+    @Test fun statsKeepsItsAccountPickerAndRangesWhole() {
+        for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            investments(scale)
+            openTab("Stats")
+            waitFor("This month")
+            assertEquals(emptyList(), brokenWords(), "Stats at ${(scale * 100).toInt()} %")
+            for (label in listOf("Total", "3M", "6M", "1Y", "Custom")) assertWhole(hasText(label), "Stats' $label at ${(scale * 100).toInt()} %")
+            if (scale == 1f) assertEquals(middle("Total"), middle("Custom"), "Stats' top row")
+            if (scale == 2f) png("stats-top-row-200")
         }
     }
 

@@ -11,6 +11,8 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - The Tasca colour theme by albemiglio: brass on paper in light mode, brass on denim in dark mode. Violet stays the default. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 
 ### Changed
+- Stats can be explored: tapping a month in the income and expenses chart shows what was earned, spent and saved in it and what each category cost, beside what that category costs in a usual month. Tapping a category opens its history month by month and the transactions of the month picked there. At large text sizes the ranges go on a line of their own, so the account picker stays in view. ([#19](https://github.com/LucaFavole/tasca/pull/19)) The list of what each category weighs against income is gone.
+- In light mode, income green, expense red, error messages and the red Delete buttons are darker, so they are easier to read on the background, on cards and on dialogs. The Android widgets use the darker colours too. Dark mode and the iPhone widgets are unchanged. ([#20](https://github.com/LucaFavole/tasca/pull/20))
 - Investments has its own tab in place of Plan, and the investment charts are only there. Plan opens from Home, and Stats shows only spending. Accounts shows each account's cash beside its investments, and once you own investments its headline figure is the Net worth, with the cash and the investments under it.
 - Home shows the total as large as Accounts does, and the month's expenses and income larger too. Each figure stays on one line and shrinks for a long amount or large text. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 - Faster screens ([#3](https://github.com/LucaFavole/tasca/pull/3)):
@@ -20,8 +22,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
   - a baseline profile lets the phone compile Tasca's own screens ahead of time.
 - Voice entry reads amounts the way the typing widget does, and three-letter keywords such as "car" or "bar" match only whole words. ([#2](https://github.com/LucaFavole/tasca/pull/2))
 - The Android icon is albemiglio's pocket and coin, with a themed layer for Android 13 and later ([#4](https://github.com/LucaFavole/tasca/pull/4)). The reminder's status-bar icon is the same pocket and coin, as one flat white shape ([#6](https://github.com/LucaFavole/tasca/pull/6)).
-- The widget picker describes the regions, sectors and company size widgets as "as in Investments › Breakdown". ([#11](https://github.com/LucaFavole/tasca/pull/11))
-- The tab bar floats on a rounded pill clear of the screen's edges, with the selected tab on a pill of its own, and the screens scroll on behind it. Its labels stay on one line at large text sizes. ([#17](https://github.com/LucaFavole/tasca/pull/17))
+- The widget picker describes the regions, sectors and company size widgets as "as in Investments › Breakdown". ([#11](https://github.com/LucaFavole/tasca/pull/11))- The tab bar floats on a rounded pill clear of the screen's edges, with the selected tab on a pill of its own, and the screens scroll on behind it. Its labels stay on one line at large text sizes. ([#17](https://github.com/LucaFavole/tasca/pull/17))
 
 ### Fixed
 - At large text sizes, an account's name on Investments no longer breaks one letter per line, and its total stays on one line. On Investments and Accounts, a pair of figures that doesn't fit beside the account's name goes one above the other instead of breaking a word. ([#18](https://github.com/LucaFavole/tasca/pull/18))
