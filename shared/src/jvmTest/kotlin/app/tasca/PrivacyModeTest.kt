@@ -156,11 +156,9 @@ class PrivacyModeTest {
         png("privacy-plan")
         assertShows("Plan", shown = listOf(rent, budget), hidden = emptyList())
 
-        // Stats always shows its figures, the month's spending among them, which Home hides.
-        vm.setAmountsHidden(false)
-        vm.setAmountsHidden(true)
     }
 
+    /** Stats always shows its figures, the month's spending among them, which Home hides. */
     @Test fun statsShowsItsFiguresWhileAmountsAreHidden() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
         vm.setAmountsHidden(true)
