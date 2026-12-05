@@ -23,11 +23,11 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** With Hide amounts on, a balance widget shows the mask in a plain colour, and shows the balance again once it is off. */
+/** With Hide amounts on, a balance widget shows the mask in a plain colour for the Total and the balance of one account, and shows the Total again once it is off. */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34])
 class HiddenAmountsWidgetTest {
-    @Test fun aBalanceWidgetHidesItsAmountWithTheApp() = runBlocking {
+    @Test fun aBalanceWidgetHidesTheTotalWithTheAppAndNeverOneAccount() = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
         val ledger = Ledger.get(context)
         ledger.ensureSeeded()
@@ -41,18 +41,27 @@ class HiddenAmountsWidgetTest {
         // Placing a widget draws it in the background; wait for that before drawing it again from here.
         val deadline = System.currentTimeMillis() + 10_000
         while (title() == "Account" && System.currentTimeMillis() < deadline) Thread.sleep(20)
-        LeftWidget.setFigure(context, id, WidgetFigure.Account(card))
+        LeftWidget.setFigure(context, id, WidgetFigure.Total)
         LeftWidget.refresh(context)
 
-        assertEquals("Carta", title())
+        assertEquals("Total", title())
         assertEquals("****\u00A0€", amount().text.toString())
         assertEquals("Amount hidden", amount().contentDescription?.toString())
         val masked = amount().currentTextColor
 
-        settings.update { it.copy(hideAmounts = false) }
+        LeftWidget.setFigure(context, id, WidgetFigure.Account(card))
         LeftWidget.refresh(context)
+        assertEquals("Carta", title())
         assertEquals(Money.format(-1_250), amount().text.toString())
         assertEquals(null, amount().contentDescription)
         assertNotEquals("a hidden debt is not drawn in the expense red", amount().currentTextColor, masked)
+
+        settings.update { it.copy(hideAmounts = false) }
+        LeftWidget.setFigure(context, id, WidgetFigure.Total)
+        LeftWidget.refresh(context)
+        assertEquals("Total", title())
+        assertEquals(Money.format(-1_250), amount().text.toString())
+        assertEquals(null, amount().contentDescription)
+        assertNotEquals(amount().currentTextColor, masked)
     }
 }

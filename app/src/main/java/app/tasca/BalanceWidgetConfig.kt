@@ -60,7 +60,7 @@ class BalanceWidgetConfig : ComponentActivity() {
                             items(choices, key = { it.first.encode() }) { (figure, shown) ->
                                 ListItem(
                                     headlineContent = { Text(shown.first) },
-                                    trailingContent = { Text(amountText(shown.second, prefs.widgetsHideAmounts)) },
+                                    trailingContent = { Text(amountText(shown.second, prefs.widgetHides(figure))) },
                                     modifier = Modifier.clickable {
                                         lifecycleScope.launch {
                                             LeftWidget.setFigure(this@BalanceWidgetConfig, widgetId, figure)

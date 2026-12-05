@@ -6,6 +6,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Changed
+- With Hide amounts on, Home's balance at the top is `**** €` while it shows the Total, and stays visible once you pick one account. The balance widget does the same on Android and on iPhone: one account shows its balance, the Total and the Net worth are `**** €`.
+
 ## 1.2 - 2026-12-05
 
 ### Added

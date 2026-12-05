@@ -37,9 +37,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Hide amounts: with it on, no screen shows or reads aloud what you have or earn (the Net worth, the balances on
- * Accounts, the month's expenses and income, investments, numbers of shares), while Home's own balance, single
- * transactions, budgets and regular payments still show; the eye brings everything back; and the choice is kept.
+ * Hide amounts: with it on, no screen shows or reads aloud what you have or earn (the Net worth, the Total, the balances
+ * on Accounts, the month's expenses and income, investments, numbers of shares), while one account's balance on Home,
+ * single transactions, budgets and regular payments still show; the eye brings everything back; and the choice is kept.
  *
  * A screen added later is covered only once it is visited here.
  */
@@ -57,11 +57,13 @@ class PrivacyModeTest {
     private val price = 71.5
 
     private var coffeeId = 0L
+    private var mainId = 0L
 
     private fun ledger(): Ledger = inMemoryLedger { _, _ -> error("offline") }.also { ledger ->
         runBlocking {
             ledger.ensureSeeded()
             val main = ledger.dao.accounts().first()
+            mainId = main.id
             ledger.dao.upsertAccount(main.copy(initialCents = opening))
             val categories = ledger.dao.categories()
             val expense = categories.first { it.kind == CategoryKind.EXPENSE }.id
@@ -129,11 +131,17 @@ class PrivacyModeTest {
         vm.setAmountsHidden(true)
         waitFor("Amount hidden")
         png("privacy-home")
-        assertShows("Home", shown = listOf(total), hidden = listOf(coffee + lunch, pay + gift))
+        assertShows("Home", shown = emptyList(), hidden = listOf(total, coffee + lunch, pay + gift))
+        // Main is the only account, so its balance is the Total: the same figure shows once Main is picked.
+        vm.selectedAccount.value = mainId
+        waitFor(Money.format(total))
+        png("privacy-home-one-account")
+        assertShows("Home with one account picked", shown = listOf(total), hidden = listOf(coffee + lunch, pay + gift))
+        vm.selectedAccount.value = null
         vm.homeView.value = HomeView.TRANSACTIONS
         waitFor("cornetto", substring = true)
         png("privacy-home-transactions")
-        assertShows("Home's transactions", shown = listOf(total, coffee, lunch, pay, gift), hidden = listOf(coffee + lunch, pay + gift))
+        assertShows("Home's transactions", shown = listOf(coffee, lunch, pay, gift), hidden = listOf(total, coffee + lunch, pay + gift))
 
         openTab("Accounts")
         waitFor("Net worth")
@@ -205,7 +213,7 @@ class PrivacyModeTest {
             waitForIdle()
             tap("Hide amounts")
             waitUntil(timeoutMillis = 10_000) { vm.amountsHidden.value }
-            if (tab == "Home") assertShows(tab, shown = listOf(opening - coffee - lunch + pay + gift), hidden = listOf(coffee + lunch, pay + gift))
+            if (tab == "Home") assertShows(tab, shown = emptyList(), hidden = listOf(opening - coffee - lunch + pay + gift, coffee + lunch, pay + gift))
             else assertNoAmounts(tab)
             tap("Hide amounts")
             waitUntil(timeoutMillis = 10_000) { !vm.amountsHidden.value }

@@ -35,8 +35,11 @@ data class Prefs(
     /** Whether what you have and earn is hidden: balances, the month's totals and investments. */
     val hideAmounts: Boolean = false,
 ) {
-    /** Whether the balance widget hides its amount. */
+    /** Whether the balance widget hides the Total and the Net worth. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
+
+    /** Whether a balance widget hides [figure]: the Total and the Net worth while amounts are hidden, never one account. */
+    fun widgetHides(figure: WidgetFigure): Boolean = widgetsHideAmounts && figure !is WidgetFigure.Account
 }
 
 /** The accounts picked in Settings › Default accounts; null where none was picked. Transfers use the expense one. */

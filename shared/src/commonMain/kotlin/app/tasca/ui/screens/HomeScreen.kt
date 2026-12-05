@@ -260,8 +260,8 @@ fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: 
                     Text(current?.name ?: "Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // Home's own balance shows even while amounts are hidden: it is what the screen is opened for.
-                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface, alwaysShown = true)
+                // One account's balance shows even while amounts are hidden; the Total is hidden with them.
+                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface, alwaysShown = current != null)
             }
         }
         DropdownMenu(open, { open = false }) {
