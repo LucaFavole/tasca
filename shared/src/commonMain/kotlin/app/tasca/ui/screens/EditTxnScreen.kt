@@ -94,6 +94,8 @@ class TxnDraft(kind: TxnKind) {
     var autoAccount by mutableStateOf(false)
     var toAccountId by mutableStateOf<Long?>(null)
     var categoryId by mutableStateOf<Long?>(null)
+    /** [categoryId] was filled in by the guess, not picked, so a better guess may still replace it. */
+    var guessed by mutableStateOf(false)
     var date by mutableStateOf(today())
     var note by mutableStateOf("")
 
@@ -291,7 +293,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer").forEachIndexed { i, (k, label) ->
             SegmentedButton(draft.kind == k, {
-                if (draft.kind != k) draft.categoryId = null
+                if (draft.kind != k) { draft.categoryId = null; draft.guessed = false }
                 draft.kind = k
             }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
         }
@@ -318,11 +320,28 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         Label("To account")
         ChipRow(accounts.map { it.id to it.name }, draft.toAccountId, disabled = draft.accountId) { draft.toAccountId = it }
     } else {
-        Label("Category")
         val kind = if (draft.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
+        val guesser by vm.categoryGuesser.collectAsStateWithLifecycle()
+        val ofKind = categories.filter { it.kind == kind }
+        val guess = remember(guesser, ofKind, draft.note, draft.amount, draft.date) {
+            guesser.guess(draft.note, draft.amount ?: 0, draft.date, ofKind.map { it.id }.toSet())
+        }
+        LaunchedEffect(guess) {
+            if (draft.categoryId == null || draft.guessed) {
+                draft.categoryId = guess.pick
+                draft.guessed = guess.pick != null
+            }
+        }
+        Label(if (draft.guessed) "Category · suggested" else "Category")
+        if (guess.ranked.isNotEmpty()) {
+            SuggestedCategories(guess.ranked.mapNotNull { id -> ofKind.firstOrNull { it.id == id } }, draft.categoryId) {
+                draft.categoryId = it
+                draft.guessed = false
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             categories.filter { it.kind == kind }.forEach { c ->
-                CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id }
+                CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id; draft.guessed = false }
             }
             Column(
                 Modifier.width(76.dp).clickable { newCategory = true }.padding(4.dp),
@@ -399,6 +418,20 @@ fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = 
         items(items.size) { i ->
             val (id, name) = items[i]
             FilterChip(selected == id && id != disabled, { onSelect(id) }, label = { Text(name) }, enabled = id != disabled)
+        }
+    }
+}
+
+/** The categories the guess ranks first, one tap each, above the full grid. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SuggestedCategories(suggested: List<Category>, selected: Long?, onSelect: (Long) -> Unit) {
+    FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        suggested.forEach { c ->
+            FilterChip(
+                selected == c.id, { onSelect(c.id) }, label = { Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { IconBubble(c.icon, Color(c.color), 20.dp, selected == c.id) },
+            )
         }
     }
 }

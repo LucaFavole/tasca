@@ -17,7 +17,9 @@ import app.tasca.data.Recurring
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.TypedDetails
+import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.InsightsCalc
+import app.tasca.domain.PastExpense
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
 import app.tasca.domain.Spoken
@@ -43,6 +45,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -81,6 +85,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val categories = dao.categoriesFlow().state(emptyList())
     val recurring = dao.recurringFlow().state(emptyList())
     val budgets = dao.budgetsFlow().state(emptyList())
+
+    /** Suggests a new transaction's category from the ones already saved; rebuilt in the background on each change. */
+    val categoryGuesser = dao.categorizedFlow()
+        .map { txns -> CategoryGuesser(txns.map { PastExpense(it.note, it.amountCents, it.date, it.categoryId!!) }) }
+        .flowOn(Dispatchers.Default)
+        .state(CategoryGuesser(emptyList()))
 
     /** Home and Stats look at one account or, when null, the total of all accounts counted in the total. */
     val selectedAccount = MutableStateFlow<Long?>(null)
