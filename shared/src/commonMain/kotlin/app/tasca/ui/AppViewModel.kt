@@ -88,7 +88,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Suggests a new transaction's category from the ones already saved; rebuilt in the background on each change. */
     val categoryGuesser = dao.categorizedFlow()
-        .map { txns -> CategoryGuesser(txns.map { PastExpense(it.note, it.amountCents, it.date, it.categoryId!!) }) }
+        .map { txns -> CategoryGuesser(txns.mapNotNull { t -> t.categoryId?.let { PastExpense(t.note, t.amountCents, t.date, it) } }) }
         .flowOn(Dispatchers.Default)
         .state(CategoryGuesser(emptyList()))
 

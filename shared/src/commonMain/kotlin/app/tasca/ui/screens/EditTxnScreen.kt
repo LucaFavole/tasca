@@ -116,17 +116,17 @@ class TxnDraft(kind: TxnKind) {
 
     fun load(t: Txn) {
         kind = t.kind; expr = Money.plain(t.amountCents).replace('.', ','); accountId = t.accountId; autoAccount = false
-        toAccountId = t.toAccountId; categoryId = t.categoryId; date = t.date; note = t.note
+        toAccountId = t.toAccountId; categoryId = t.categoryId; guessed = false; date = t.date; note = t.note
     }
 
     fun load(r: Recurring) {
         kind = r.kind; expr = Money.plain(r.amountCents).replace('.', ','); accountId = r.accountId; autoAccount = false
-        toAccountId = r.toAccountId; categoryId = r.categoryId; date = r.startDate; note = r.name
+        toAccountId = r.toAccountId; categoryId = r.categoryId; guessed = false; date = r.startDate; note = r.name
     }
 
     fun load(s: Spoken) {
         kind = s.kind; expr = s.amountCents?.let { Money.plain(it).replace('.', ',') }.orEmpty()
-        categoryId = s.categoryId; date = s.date; note = s.note
+        categoryId = s.categoryId; guessed = false; date = s.date; note = s.note
     }
 
     /** Fills what the receipt showed and keeps the rest; returns what to double-check, or null. */
@@ -135,7 +135,7 @@ class TxnDraft(kind: TxnKind) {
         r.amountCents?.let { expr = Money.plain(it).replace('.', ',') }
         r.date?.let { date = it }
         r.store?.let { note = it }
-        r.categoryIn(categories)?.let { categoryId = it }
+        r.categoryIn(categories)?.let { categoryId = it; guessed = false }
         return when {
             r.amountCents == null -> "Couldn't find the total: type it in"
             !r.confident -> "Check the total: the receipt was hard to read"
@@ -152,7 +152,7 @@ class TxnDraft(kind: TxnKind) {
 
     companion object {
         val Saver = listSaver<TxnDraft, Any?>(
-            save = { listOf(it.kind.name, it.expr, it.accountId, it.toAccountId, it.categoryId, it.date.toEpochDays(), it.note, it.autoAccount) },
+            save = { listOf(it.kind.name, it.expr, it.accountId, it.toAccountId, it.categoryId, it.date.toEpochDays(), it.note, it.autoAccount, it.guessed) },
             restore = {
                 TxnDraft(TxnKind.valueOf(it[0] as String)).apply {
                     expr = it[1] as String
@@ -162,6 +162,7 @@ class TxnDraft(kind: TxnKind) {
                     date = LocalDate.fromEpochDays(it[5] as Long)
                     note = it[6] as String
                     autoAccount = it[7] as Boolean
+                    guessed = it.getOrNull(8) as? Boolean ?: false
                 }
             },
         )
@@ -322,14 +323,17 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     } else {
         val kind = if (draft.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
         val guesser by vm.categoryGuesser.collectAsStateWithLifecycle()
-        val ofKind = categories.filter { it.kind == kind }
-        val guess = remember(guesser, ofKind, draft.note, draft.amount, draft.date) {
-            guesser.guess(draft.note, draft.amount ?: 0, draft.date, ofKind.map { it.id }.toSet())
+        val ofKind = remember(categories, kind) { categories.filter { it.kind == kind } }
+        val allowed = remember(ofKind) { ofKind.map { it.id }.toSet() }
+        val guess = remember(guesser, allowed, draft.note, draft.amount, draft.date) {
+            guesser.guess(draft.note, draft.amount ?: 0, draft.date, allowed)
         }
         LaunchedEffect(guess) {
-            if (draft.categoryId == null || draft.guessed) {
-                draft.categoryId = guess.pick
-                draft.guessed = guess.pick != null
+            // A guess only fills an empty choice or replaces an earlier guess, and never clears one while typing.
+            val pick = guess.pick
+            if (pick != null && (draft.categoryId == null || draft.guessed)) {
+                draft.categoryId = pick
+                draft.guessed = true
             }
         }
         Label(if (draft.guessed) "Category · suggested" else "Category")
@@ -340,7 +344,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            categories.filter { it.kind == kind }.forEach { c ->
+            ofKind.forEach { c ->
                 CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id; draft.guessed = false }
             }
             Column(

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
@@ -20,7 +21,10 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
 import kotlin.test.Test
 
-/** The keypad suggests categories from a made-up history and pre-selects one only for a note it has seen. */
+/**
+ * The keypad suggests categories from a made-up history, pre-selects one only for a note it has seen, keeps that guess
+ * while the note grows, and never replaces a category picked by hand.
+ */
 @OptIn(ExperimentalTestApi::class)
 class CategoryChipsTest {
     private fun ledger(): Ledger = inMemoryLedger().also { ledger ->
@@ -37,7 +41,7 @@ class CategoryChipsTest {
         }
     }
 
-    @Test fun aKnownNoteIsPreSelectedAndANewOneOnlySuggests() = runDesktopComposeUiTest(822, 1900) {
+    @Test fun aKnownNoteIsPreSelectedAndKeptWhileTheNoteGrows() = runDesktopComposeUiTest(822, 1900) {
         showApp(AppViewModel(ledger(), tempSettings()).also { it.setTheme(ThemeMode.LIGHT) })
         onNodeWithContentDescription("Add transaction").performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
@@ -47,8 +51,18 @@ class CategoryChipsTest {
         png("category-chips-known-note")
         onNode(hasSetTextAction()).performTextInput(" via Roma")
         waitForIdle()
-        onNodeWithText("Category").performScrollTo()
+        onNodeWithText("Category · suggested").performScrollTo()
         png("category-chips-new-note")
+        onNodeWithText("Category · suggested").assertExists()
+    }
+
+    @Test fun aCategoryPickedByHandIsNeverReplaced() = runDesktopComposeUiTest(822, 1900) {
+        showApp(AppViewModel(ledger(), tempSettings()))
+        onNodeWithContentDescription("Add transaction").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onNodeWithText("Viaggi").performScrollTo().performClick()
+        onNode(hasSetTextAction()).performTextInput("esselunga")
+        waitForIdle()
         onNodeWithText("Category").assertExists()
         onNodeWithText("Category · suggested").assertDoesNotExist()
     }
