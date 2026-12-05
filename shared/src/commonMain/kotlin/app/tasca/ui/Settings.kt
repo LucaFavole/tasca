@@ -34,7 +34,10 @@ data class Prefs(
     val colors: ColorTheme = ColorTheme.VIOLET,
     /** Whether what you have and earn is hidden: balances, the month's totals and investments. */
     val hideAmounts: Boolean = false,
-)
+) {
+    /** Whether the balance widget hides its amount. */
+    val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
+}
 
 /** The accounts picked in Settings › Default accounts; null where none was picked. Transfers use the expense one. */
 data class DefaultAccounts(val expense: Long? = null, val income: Long? = null) {

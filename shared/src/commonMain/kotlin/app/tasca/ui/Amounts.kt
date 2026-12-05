@@ -28,6 +28,9 @@ internal const val REMEMBER_HIDDEN_AMOUNTS = true
 /** Whether a screen opened to change something, such as the keypad or a holding, shows its amounts while they are hidden elsewhere. */
 internal const val EDIT_SCREENS_SHOW_AMOUNTS = true
 
+/** Whether the balance widget hides its amount with the app. When false, it always shows it. */
+internal const val WIDGETS_FOLLOW_HIDDEN_AMOUNTS = true
+
 /** What stands for the digits of a hidden amount or quantity: always four asterisks, so the length never hints at the size. */
 const val MASK = "****"
 
