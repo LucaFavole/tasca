@@ -103,6 +103,21 @@ jobs:
           header=$(find shared/build/xcode-frameworks -name Shared.h | head -1)
           grep -n -B2 -A12 'swift_name("IosApp")' "$header" | tee "$OUT/IosApp-header.txt"
 
+      # Signing.xcconfig reads the Team ID from the git-ignored Team.local.xcconfig, and the build's
+      # DEVELOPMENT_TEAM= on the command line must still win over it. The project was built without that file.
+      - name: Check where the Team ID comes from
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          team() { xcodebuild -showBuildSettings -project iosApp/iosApp.xcodeproj -target "$1" "${@:2}" 2>>"$OUT/team-id-xcodebuild.log" | awk '$1 == "DEVELOPMENT_TEAM" {print $3}'; }
+          echo "DEVELOPMENT_TEAM = TEAMCHECK1" > iosApp/Team.local.xcconfig
+          trap 'rm -f iosApp/Team.local.xcconfig' EXIT
+          for target in iosApp TascaWidgets; do
+            from_file=$(team "$target")
+            overridden=$(team "$target" DEVELOPMENT_TEAM=)
+            echo "$target: from Team.local.xcconfig '$from_file', with DEVELOPMENT_TEAM= '$overridden'" | tee -a "$OUT/team-id.txt"
+            [ "$from_file" = TEAMCHECK1 ] && [ -z "$overridden" ] || exit 1
+          done
+
       - name: Install on a fresh simulator and check widget.json
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash .github/ios/simulator-checks.sh "$UDID" "$APP" "$OUT"

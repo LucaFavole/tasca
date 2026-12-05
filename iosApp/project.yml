@@ -5,11 +5,13 @@ options:
   developmentLanguage: en
   deploymentTarget:
     iOS: "18.0"
+# The Team ID comes from Signing.xcconfig, which reads it from the git-ignored Team.local.xcconfig when that exists.
+# Don't set DEVELOPMENT_TEAM here: a value in project.yml would override the xcconfig.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 settings:
   base:
-    # Your Team ID from Xcode > Settings > Accounts. Set it here, not in Xcode,
-    # because running xcodegen again overwrites changes made in Xcode.
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.1"

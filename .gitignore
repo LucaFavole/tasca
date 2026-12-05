@@ -5,3 +5,4 @@ local.properties
 *.iml
 .kotlin/
 /plans/
+/iosApp/Team.local.xcconfig

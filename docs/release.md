@@ -121,7 +121,7 @@ No workflow uploads to TestFlight. The iOS workflow builds for the simulator onl
 
 ### Once
 
-1. Find your Team ID in Xcode › Settings › Accounts. The repository leaves `DEVELOPMENT_TEAM` empty in `iosApp/project.yml`, and each archive below sets it only in your checkout.
+1. Find your Team ID in Xcode › Settings › Accounts. Write it in `iosApp/Team.local.xcconfig` as one line, `DEVELOPMENT_TEAM = ` followed by the ID. Git ignores that file, and `iosApp/Signing.xcconfig` reads it, so the ID stays out of the public repository.
 2. In the Apple Developer account, under Certificates, Identifiers & Profiles, register:
    - the bundle IDs `app.tasca` and `app.tasca.widgets`;
    - the App Group `group.app.tasca`, enabled on both bundle IDs.
@@ -131,11 +131,10 @@ No workflow uploads to TestFlight. The iOS workflow builds for the simulator onl
 
 ### For every version
 
-1. On the Mac, check out the tag. In `iosApp/project.yml`, set `DEVELOPMENT_TEAM` to your Team ID, and leave that change uncommitted. Then generate the Xcode project:
+1. On the Mac, check out the tag and generate the Xcode project. `Team.local.xcconfig` is ignored by git, so it stays across checkouts:
 
    ```sh
    git switch --detach v1.2
-   # edit DEVELOPMENT_TEAM in iosApp/project.yml
    cd iosApp
    xcodegen
    open iosApp.xcodeproj
@@ -147,10 +146,5 @@ No workflow uploads to TestFlight. The iOS workflow builds for the simulator onl
    - The export-compliance question does not come up, because `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `NO`.
    - The privacy manifest, `PrivacyInfo.xcprivacy`, is already in the app, and the iOS workflow checks it on every run.
 5. Add testers, who install the build with Apple's TestFlight app.
-6. Undo the Team ID from the repository root, so that the next `git switch` works:
-
-   ```sh
-   git restore iosApp/project.yml
-   ```
 
 Before sending the build to anyone, also try the checks that the simulator cannot do on a real iPhone: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri and the control. The "Feature checks" in `docs/ios-testing.md` list them.

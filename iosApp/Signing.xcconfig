@@ -1,0 +1,5 @@
+// Signing for whoever builds Tasca on a Mac. The repository is public, so the Team ID stays out of it:
+// put your own in iosApp/Team.local.xcconfig, which git ignores, as one line:
+//   DEVELOPMENT_TEAM = XXXXXXXXXX
+// Your Team ID is in Xcode > Settings > Accounts. Without that file the team is empty, as on GitHub's runners.
+#include? "Team.local.xcconfig"

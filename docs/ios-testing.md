@@ -15,6 +15,7 @@ To put a build on TestFlight, see `docs/release.md`.
 | Path | Contents |
 | --- | --- |
 | `iosApp/project.yml` | The XcodeGen spec. It generates `iosApp.xcodeproj`, which git ignores. |
+| `iosApp/Signing.xcconfig` | Reads your Team ID from `iosApp/Team.local.xcconfig`, which git ignores, so the Team ID never reaches the public repository. |
 | `iosApp/iosApp/` | The app target: `TascaApp.swift`, `Info.plist`, the entitlements, `Intents/TascaIntents.swift` and `it.lproj/AppShortcuts.strings`. |
 | `iosApp/TascaWidgets/` | The widget extension: the balance widget, the recent activity widget, the quick add widget and the Add expense control. |
 | `iosApp/Common/TascaLink.swift` | Built into both targets: the `tasca://` links and the `OpenTascaIntent` that the control runs. |
@@ -54,6 +55,7 @@ The repository is public, so GitHub's macOS runners cost nothing. `.github/workf
 | Kotlin tests on the iOS simulator | `commonTest` passes on Kotlin/Native: regexes, dates, `Money.format` and `widget.json`, as on the JVM. |
 | Build | The app, the widgets, the control, the Siri intents and the UI tests compile with Xcode 26, signed ad hoc as the simulator allows. |
 | Inspect the bundle | Both bundles are iPhone only, the app lists its icon, the Kotlin header names what Swift calls, and each bundle's `PrivacyInfo.xcprivacy` declares exactly the required-reason APIs its binaries import (`required-reason-apis.txt`). |
+| Team ID | With a made-up `Team.local.xcconfig`, both targets take its `DEVELOPMENT_TEAM`, and `DEVELOPMENT_TEAM=` on the command line still clears it (`team-id.txt`). The build itself ran without the file. |
 | Install on a fresh simulator | Home opens and iOS asks for notifications (screenshot). `Documents` holds the database. After one made-up 8,50 € expense, transaction 1, `widget.json` in the App Group lists it with Android's texts (`check_widget_json.py`). |
 | UI tests | `tasca://add`, `open`, `txn/1` and `voice`, with the app open and after it was closed, land on the right screen, and each tab and Settings open. Screenshots in `ui-tests/`. In Xcode, Cmd+U runs the same tests; the ones that open `txn/1` need that transaction. |
 | Render the widgets | The widgets' own views, drawn inside the simulator from that `widget.json`, in `widgets/`. The simulator has no command to put a widget on the Home Screen. |
@@ -72,14 +74,14 @@ The workflow covers the build, the launch, the links, the tabs and the widgets' 
 - [ ] The Android SDK, because Gradle configures the Android parts of the build even when it builds for iPhone. Point to it with `ANDROID_HOME`, or with `sdk.dir` in `local.properties` at the repository root. GitHub's runners have one installed.
 - [ ] XcodeGen: `brew install xcodegen`.
 - [ ] Your Apple Account added in Xcode > Settings > Accounts. A free account gives a "Personal Team".
-- [ ] Your Team ID. In Xcode > Settings > Accounts, select the team. Or find it after the first automatic signing in the generated project's build settings under `DEVELOPMENT_TEAM`.
+- [ ] Your Team ID. In Xcode > Settings > Accounts, select the team, or look under Membership on developer.apple.com.
 - [ ] An iPhone on iOS 18 or later, with Developer Mode on (Settings > Privacy & Security > Developer Mode, shown after the first install attempt from Xcode).
 
 ## Build and run
 
 1. Clone the repository on the Mac. From the repository root, run `./gradlew :shared:linkDebugFrameworkIosSimulatorArm64`. Expect `BUILD SUCCESSFUL` and a `Shared.framework` under `shared/build/bin/iosSimulatorArm64/debugFramework`. This confirms the Kotlin side builds before Xcode is involved.
 2. Run `./gradlew :shared:iosSimulatorArm64Test`. The same tests that pass on the JVM must pass, except the JVM-only ones in `jvmTest`. `ReceiptTest`, `SpokenTest` and `DomainTest` matter most, because Kotlin/Native has its own regex engine and date code. `WidgetSnapshotTest` checks that `Money.format` and the JSON come out the same on iOS.
-3. In `iosApp/project.yml`, set `DEVELOPMENT_TEAM: ""` to your Team ID. Do not commit this change: the repository is public.
+3. Create `iosApp/Team.local.xcconfig` with one line, `DEVELOPMENT_TEAM = ` followed by your Team ID. Git ignores the file, and it survives every `xcodegen` run, so you do this once. Do not put the Team ID in `project.yml`: the repository is public, and a value there would override the file.
 4. Generate the project. From `iosApp/`, run `xcodegen`.
 5. Open `iosApp/iosApp.xcodeproj` in Xcode.
 6. Check signing. For each of the targets `iosApp` and `TascaWidgets`, open Signing & Capabilities. "Automatically manage signing" is on, and the team is yours. If Xcode shows no App Groups capability, click "+ Capability", add App Groups, and tick `group.app.tasca`. Do this for both targets. The entitlements files already list the group; Xcode only needs to register it with your account.
