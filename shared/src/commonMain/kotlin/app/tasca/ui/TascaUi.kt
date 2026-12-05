@@ -70,6 +70,7 @@ import app.tasca.Features
 import app.tasca.data.TxnKind
 import app.tasca.ui.screens.AccountsScreen
 import app.tasca.ui.screens.CategoriesScreen
+import app.tasca.ui.screens.CategoryScreen
 import app.tasca.ui.screens.EditHoldingScreen
 import app.tasca.ui.screens.EditRecurringScreen
 import app.tasca.ui.screens.EditTxnScreen
@@ -184,7 +185,10 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
                 ) { e -> ShowAmounts { EditHoldingScreen(vm, e.id()) { nav.popBackStack() } } }
                 composable(Tab.STATS.route) {
-                    StatsScreen(vm, padding, onSettings = { nav.navigate("settings") })
+                    StatsScreen(vm, padding, onCategory = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") })
+                }
+                composable("category/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
+                    CategoryScreen(vm, e.id()!!, { nav.popBackStack() }) { nav.navigate("txn?id=$it") }
                 }
                 composable("plan") {
                     PlanScreen(vm, { nav.popBackStack() }) { id -> nav.navigate(if (id == null) "recurring" else "recurring?id=$id") }

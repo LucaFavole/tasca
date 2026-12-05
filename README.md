@@ -19,7 +19,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - Expenses and income with a category and a note. The keypad also works as a calculator, so it takes `12,50+3×2`.
 - Home shows the expenses and income of a month, or of a week, a year or all time, by category or as a list of transactions. You can search notes, categories and accounts. Swipe a transaction away to delete it, and Undo brings it back.
 - Plan holds your regular payments and monthly budgets. A regular payment is recorded when it falls due: when you open the app, and on Android also at 23:00.
-- Stats covers a range of months: income and expenses, saving rate, how long your cash would last, and how much each category weighs.
+- Stats covers a range of months: income and expenses, saving rate, how long your cash would last, what each category cost in the month you tap, and a category's history month by month.
 
 **Quick entry**
 - Voice entry in Italian, through the phone's speech recognizer.

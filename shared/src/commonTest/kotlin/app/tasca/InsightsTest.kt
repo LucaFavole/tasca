@@ -5,6 +5,8 @@ import app.tasca.domain.InsightsCalc
 import app.tasca.domain.Position
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Trade
+import app.tasca.domain.historyMonths
+import app.tasca.domain.usualMonths
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -43,14 +45,6 @@ class InsightsTest {
         val p = compute().pace
         assertEquals(40_000, p.spentCents)
         assertEquals((100_000 * 11.0 / 31).roundToLong(), p.usualByTodayCents)
-    }
-
-    @Test fun weightIsShareAndDaysOfIncome() {
-        val casa = compute().weights.first()
-        assertEquals("Casa", casa.name)
-        assertEquals(70_000, casa.monthlyCents)
-        assertEquals(0.2333, casa.shareOfIncome!!, 1e-3)
-        assertEquals(7.0, casa.daysOfIncome!!, 1e-9)
     }
 
     @Test fun tipsFlagACategoryAlreadyAboveAUsualMonthAndAHabit() {
@@ -107,5 +101,25 @@ class InsightsTest {
         val o = Trade.sale(Position(0.0, 0, realizedCents = -5_000), 10.0, 100.0, 100, 26.0)
         assertEquals(0, o.taxCents)
         assertEquals(99_900, o.receivedCents)
+    }
+
+    @Test fun aUsualMonthAveragesTheFinishedMonthsSinceTheFirstExpenseOfAnyCategory() {
+        val history = historyMonths(LocalDate(2026, 10, 11))
+        // The first expense of all is in July, so three finished months count: July, August and September.
+        val usual = usualMonths(history, listOf(
+            cat("2026-07", "Casa", 30_000, 1, id = 1), cat("2026-09", "Casa", 60_000, 1, id = 1), cat("2026-10", "Casa", 99_000, 1, id = 1),
+            cat("2026-09", "Viaggi", 90_000, 1, id = 2),
+            cat("2026-10", "Svago", 5_000, 1, id = 3),
+        ))
+        assertEquals(mapOf(1L to 30_000L, 2L to 30_000L), usual)
+        assertEquals(emptyMap(), usualMonths(history, listOf(cat("2026-10", "Svago", 5_000, 1, id = 3))))
+        assertEquals(emptyMap(), usualMonths(history, emptyList()))
+    }
+
+    @Test fun aCategorysHistoryIsThisMonthAndTheTwelveBeforeIt() {
+        val months = historyMonths(LocalDate(2026, 2, 3))
+        assertEquals(13, months.size)
+        assertEquals(YearMonth(2025, 2), months.first())
+        assertEquals(YearMonth(2026, 2), months.last())
     }
 }
