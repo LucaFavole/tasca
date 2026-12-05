@@ -4,9 +4,17 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Looper
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import org.junit.Assume.assumeTrue
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import android.view.View
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -85,6 +93,19 @@ class TypingWidgetTest {
         }
     }
 
+    @Test fun aKnownNoteIsGuessedAndAChipChangesTheCategory() {
+        seedFakeHistory(ledger)
+        ActivityScenario.launch<TypingActivity>(widgetTap()).use {
+            compose.waitUntilAtLeastOneExists(hasText("Amount, category and reason, in any order"), 30_000)
+            compose.onNode(hasSetTextAction()).performTextInput("12 esselunga")
+            compose.waitUntilAtLeastOneExists(hasText("${Money.format(1_200)} · Alimentari · esselunga"), 10_000)
+            compose.onNode(hasText("Trasporti") and hasClickAction()).performClick()
+            compose.waitUntilAtLeastOneExists(hasText("${Money.format(1_200)} · Trasporti · esselunga"), 10_000)
+            compose.onNode(hasText("Trasporti") and hasClickAction()).performClick()
+            compose.waitUntilAtLeastOneExists(hasText("${Money.format(1_200)} · Alimentari · esselunga"), 10_000)
+        }
+    }
+
     /** Places the widget, waits for it to become tappable and returns what a tap starts. */
     private fun widgetTap(): Intent {
         val widgets = shadowOf(AppWidgetManager.getInstance(app))
@@ -103,5 +124,45 @@ class TypingWidgetTest {
             Thread.sleep(20)
         }
         assertEquals("waited 10 s", true, done())
+    }
+}
+
+/** 36 made-up expenses, so the guesser has enough history to suggest and pre-select. */
+internal fun seedFakeHistory(ledger: Ledger) = runBlocking {
+    ledger.ensureSeeded()
+    val main = ledger.dao.accounts().first().id
+    val cats = ledger.dao.categories().associateBy { it.name }
+    val notes = listOf("Esselunga" to "Alimentari", "benzina" to "Trasporti", "cappuccino" to "Caffè")
+    ledger.dao.insertTxns((0 until 36).map { i ->
+        val (note, cat) = notes[i % 3]
+        Txn(kind = TxnKind.EXPENSE, amountCents = 1_000L + i, date = today(), accountId = main,
+            categoryId = cats.getValue(cat).id, note = note)
+    })
+}
+
+/**
+ * A PNG of the typing window with its category chips, from made-up expenses, only when asked for:
+ * ./gradlew :app:testDebugUnitTest --tests app.tasca.TypingWidgetScreenshots -Pscreenshots=<folder>
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TypingWidgetScreenshots {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun theChips() {
+        val folder = System.getProperty("tasca.screenshots")
+        assumeTrue("no screenshot folder given", folder != null)
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedFakeHistory(Ledger.get(app))
+        ActivityScenario.launch<TypingActivity>(Intent(app, TypingActivity::class.java)).use {
+            compose.waitUntilAtLeastOneExists(hasText("Amount, category and reason, in any order"), 30_000)
+            compose.onNode(hasSetTextAction()).performTextInput("12 esselunga")
+            compose.waitUntilAtLeastOneExists(hasText("${Money.format(1_200)} · Alimentari · esselunga"), 10_000)
+            val image = compose.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
+            File(folder).mkdirs()
+            File(folder, "typing-widget-chips.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 }
