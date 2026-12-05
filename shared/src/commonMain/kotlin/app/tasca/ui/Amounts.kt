@@ -45,13 +45,6 @@ val LocalAmountsHidden = staticCompositionLocalOf { false }
 fun amountText(cents: Long, hidden: Boolean, compact: Boolean = false): String =
     if (hidden) "$MASK\u00A0${Money.symbol()}" else Money.format(cents, compact)
 
-/** [written], an amount or a quantity, with its digits replaced by [MASK]; its sign and currency stay. */
-internal fun masked(written: String): String {
-    val first = written.indexOfFirst { it.isDigit() }
-    if (first < 0) return written
-    return written.substring(0, first) + MASK + written.substring(written.indexOfLast { it.isDigit() } + 1)
-}
-
 /**
  * [cents] as [Money.format] writes it, or "**** €" while amounts are hidden. A screen writes what you have or earn with
  * this and shows it with [AmountsText] or [MoneyText]; a single transaction, a budget or a regular payment uses
@@ -60,13 +53,21 @@ internal fun masked(written: String): String {
 @Composable @ReadOnlyComposable
 fun money(cents: Long, compact: Boolean = false): String = amountText(cents, LocalAmountsHidden.current, compact)
 
-/** [cents] as [Money.signed] writes it; hidden, it keeps its sign. */
+/** [cents] as [Money.signed] writes it, or "+**** €" or "−**** €" when [hidden]: the sign stays, the size doesn't. */
+fun signedAmountText(cents: Long, hidden: Boolean): String = when {
+    !hidden -> Money.signed(cents)
+    cents > 0 -> "+" + amountText(cents, hidden = true)
+    cents < 0 -> "−" + amountText(cents, hidden = true)
+    else -> amountText(cents, hidden = true)
+}
+
+/** [signedAmountText] for the screen it is called on. */
 @Composable @ReadOnlyComposable
-fun signedMoney(cents: Long): String = Money.signed(cents).let { if (LocalAmountsHidden.current) masked(it) else it }
+fun signedMoney(cents: Long): String = signedAmountText(cents, LocalAmountsHidden.current)
 
 /** A number of shares, hidden with the amounts: a quantity times a public price is the value. */
 @Composable @ReadOnlyComposable
-fun quantity(value: Double): String = formatQuantity(value).let { if (LocalAmountsHidden.current) masked(it) else it }
+fun quantity(value: Double): String = if (LocalAmountsHidden.current) MASK else formatQuantity(value)
 
 /**
  * A Text whose [text] may hold figures from [money], [signedMoney] or [quantity]. While they are hidden, a screen
