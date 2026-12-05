@@ -144,13 +144,13 @@ fun SideBySideOrStacked(
 }
 
 /**
- * [cents] in [style], bold and on one line. A long amount or the phone's large text makes it smaller instead of
+ * [cents] in [style], bold and on one line. It is hidden with the other amounts unless [alwaysShown]. A long amount or the phone's large text makes it smaller instead of
  * breaking it over two lines, where a balance is easy to misread. Only where even the smallest size is too wide, such as
  * a narrow split screen, is its end cut off.
  */
 @Composable
-fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    val text = money(cents)
+fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, alwaysShown: Boolean = false) {
+    val text = if (alwaysShown) Money.format(cents) else money(cents)
     AmountsText(
         text, modifier, color = color, fontWeight = FontWeight.Bold,
         maxLines = 1, softWrap = false,
