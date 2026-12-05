@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -100,7 +101,10 @@ const val INVESTMENTS_ROUTE = "investments/breakdown"
 fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String?>) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
-    TascaTheme(theme, colors) { AppRoot(vm, platform, openRoute) }
+    val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
+    TascaTheme(theme, colors) {
+        CompositionLocalProvider(LocalAmountsHidden provides amountsHidden) { AppRoot(vm, platform, openRoute) }
+    }
 }
 
 @Composable
@@ -179,7 +183,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                 composable(
                     "holding?id={id}",
                     arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
-                ) { e -> EditHoldingScreen(vm, e.id()) { nav.popBackStack() } }
+                ) { e -> ShowAmounts { EditHoldingScreen(vm, e.id()) { nav.popBackStack() } } }
                 composable(Tab.STATS.route) {
                     StatsScreen(vm, padding, onCategory = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") })
                 }
@@ -197,13 +201,13 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     ),
                 ) { e ->
                     val kind = TxnKind.valueOf(e.arguments!!.read { getString("kind") })
-                    EditTxnScreen(vm, platform, e.id(), kind) { nav.popBackStack() }
+                    ShowAmounts { EditTxnScreen(vm, platform, e.id(), kind) { nav.popBackStack() } }
                 }
                 composable(
                     "recurring?id={id}",
                     arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
                 ) { e ->
-                    EditRecurringScreen(vm, e.id()) { nav.popBackStack() }
+                    ShowAmounts { EditRecurringScreen(vm, e.id()) { nav.popBackStack() } }
                 }
                 composable("settings") {
                     SettingsScreen(vm, platform, { nav.popBackStack() }, { nav.navigate("categories") })

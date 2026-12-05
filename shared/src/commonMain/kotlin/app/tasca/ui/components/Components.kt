@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
+import app.tasca.ui.MoneyText
 import app.tasca.domain.Money
+import app.tasca.ui.AmountsText
+import app.tasca.ui.money
 import app.tasca.ui.AppIcons
 import app.tasca.ui.theme.LocalMoneyColors
 
@@ -141,14 +144,15 @@ fun SideBySideOrStacked(
 }
 
 /**
- * [cents] in [style], bold and on one line. A long amount or the phone's large text makes it smaller instead of
+ * [cents] in [style], bold and on one line. It is hidden with the other amounts unless [alwaysShown]. A long amount or the phone's large text makes it smaller instead of
  * breaking it over two lines, where a balance is easy to misread. Only where even the smallest size is too wide, such as
  * a narrow split screen, is its end cut off.
  */
 @Composable
-fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Text(
-        Money.format(cents), modifier, color = color, fontWeight = FontWeight.Bold,
+fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, alwaysShown: Boolean = false) {
+    val text = if (alwaysShown) Money.format(cents) else money(cents)
+    AmountsText(
+        text, modifier, color = color, fontWeight = FontWeight.Bold,
         maxLines = 1, softWrap = false,
         // The line shrinks with the text, so a smaller amount doesn't sit in a gap.
         style = style.copy(lineHeight = 1.25.em),
@@ -202,6 +206,7 @@ fun TxnItem(row: TxnRow, perspectiveAccountId: Long? = null, onClick: () -> Unit
             }
         }
         Spacer(Modifier.width(8.dp))
+        // A single transaction always shows its amount, even while totals and balances are hidden.
         Text(
             sign + Money.format(row.amountCents),
             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
@@ -301,6 +306,6 @@ fun LegendRow(icon: String?, color: Color, name: String, pct: Int?, amount: Long
         IconBubble(icon, color, 36.dp)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (pct != null) Text("$pct%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Text(Money.format(amount), fontWeight = FontWeight.SemiBold)
+        MoneyText(amount, fontWeight = FontWeight.SemiBold)
     }
 }

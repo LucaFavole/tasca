@@ -77,6 +77,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val currency = _currency.asStateFlow()
     private val _reminder = MutableStateFlow(stored.reminder)
     val reminder = _reminder.asStateFlow()
+    private val _amountsHidden = MutableStateFlow(if (REMEMBER_HIDDEN_AMOUNTS) stored.hideAmounts else true)
+    /** Whether what you have and earn is hidden; the eye in a tab's top bar and Settings switch it. */
+    val amountsHidden = _amountsHidden.asStateFlow()
     private val _defaultAccounts = MutableStateFlow(stored.defaultAccounts)
     val defaultAccounts = _defaultAccounts.asStateFlow()
 
@@ -323,6 +326,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun setReminder(on: Boolean) {
         save { it.copy(reminder = on) }
         _reminder.value = on
+    }
+
+    fun setAmountsHidden(on: Boolean) {
+        save { it.copy(hideAmounts = on) }
+        _amountsHidden.value = on
     }
 
     /** True only the first time: the launch prompt for notifications is shown once. */

@@ -7,6 +7,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
+- Hide amounts: an eye beside Settings on Home, Accounts and Investments, and a switch in Settings, show `**** €` in place of what you have and what you earn: the Net worth and every balance on Accounts, the month's expenses and income on Home, and on Investments every value, gain and number of shares. Home's balance at the top, single transactions, budgets, regular payments and Stats stay visible. Signs, colours and percents stay, the investment breakdown shows percents only, and a screen reader says "Amount hidden". A screen you open to change something, such as the keypad or a holding, still shows its amounts. The choice is kept when the app closes. The balance widget hides its amount with the app, on Android and on iPhone.
 - A home-screen widget to type an expense. A line like `3,20 caffè cornetto` becomes an amount, a category and a note, with Altro when no category fits, and it is saved at once on the default expense account. A line with two plain numbers and no € saves nothing. ([#2](https://github.com/LucaFavole/tasca/pull/2))
 - The Tasca colour theme by albemiglio: brass on paper in light mode, brass on denim in dark mode. Violet stays the default. ([#5](https://github.com/LucaFavole/tasca/pull/5))
 

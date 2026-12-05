@@ -110,6 +110,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
         TxnKind.entries.associateWith { k -> balances.firstOrNull { it.id == vm.defaultAccount(k) }?.name ?: "None" }
     }
     val reminder by vm.reminder.collectAsStateWithLifecycle()
+    val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
     val importer = platform.rememberImportPicker(vm::importExcel)
     val exporter = platform.rememberExportPicker(vm::exportExcel)
@@ -158,6 +159,16 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                     )
                     Spacer(Modifier.height(8.dp))
                     NavRow("Currency", currency) { editCurrency = true }
+                }
+            }
+            item {
+                SectionCard(title = "Privacy") {
+                    ListItem(
+                        headlineContent = { Text("Hide amounts") },
+                        supportingContent = { Text("Shows asterisks in place of your balances, the month's totals and your investments. Home's balance, single transactions, budgets and Stats stay visible.") },
+                        trailingContent = { Switch(amountsHidden, vm::setAmountsHidden) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             }
             item {

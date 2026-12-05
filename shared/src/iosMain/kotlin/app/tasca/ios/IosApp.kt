@@ -20,6 +20,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -111,6 +112,9 @@ object IosApp {
             ledger.dao.ledgerChanges().debounce(500).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
         scope.launch { settings.prefs.map { it.reminder }.distinctUntilChanged().collect { Reminder.schedule(it) } }
+        scope.launch(Dispatchers.IO) {
+            settings.prefs.map { it.widgetsHideAmounts }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
+        }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { _ ->
             scope.launch {
                 runCatching { ledger.postDueRecurring() }
