@@ -16,6 +16,7 @@ import app.tasca.data.Ledger
 import app.tasca.data.Recurring
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
+import app.tasca.data.TxnRow
 import app.tasca.data.TypedDetails
 import app.tasca.domain.InsightsCalc
 import app.tasca.domain.StatsRange
@@ -24,6 +25,7 @@ import app.tasca.domain.Spoken
 import app.tasca.domain.SpokenParser
 import app.tasca.domain.TradeSide
 import app.tasca.domain.Period
+import app.tasca.domain.historyMonths
 import app.tasca.domain.PeriodKind
 import app.tasca.domain.isoCurrency
 import app.tasca.domain.today
@@ -36,6 +38,7 @@ import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
 import kotlin.time.Clock
@@ -185,6 +189,21 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             }
         }
         .state(null)
+
+    /** The month picked in a Stats chart: Stats lists its categories, and a category's page opens on it. */
+    val statsMonth = MutableStateFlow(today().yearMonth)
+
+    /** What each category cost in each month of the Stats range and of [historyMonths]. */
+    val statsCategories = combine(selectedAccount, statsRange, ::Pair)
+        .flatMapLatest { (acc, r) ->
+            val history = historyMonths()
+            dao.categoryMonths(minOf(r.from, history.first()).firstDay, maxOf(r.to, history.last()).lastDay, acc)
+        }
+        .state(emptyList())
+
+    /** The category's transactions in [month], on the account Stats looks at. */
+    fun categoryTxns(categoryId: Long, month: YearMonth): Flow<List<TxnRow>> = selectedAccount
+        .flatMapLatest { acc -> dao.txnRows(month.firstDay, month.lastDay, acc, categoryId, "", 2000) }
 
     val holdings = dao.holdingsFlow().state(emptyList())
     val quotes = dao.quotesFlow().state(emptyList())
