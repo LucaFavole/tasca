@@ -2,11 +2,14 @@
 
 What changed in Tasca, newest first. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-1.0 and 1.1 were never published as releases. 1.1 is the git tag `v1.1`, and 1.0 is only the version name the code carried before it. Their dates are the days that code was written.
+1.0 and 1.1 were never published as releases. 1.1 is the git tag `v1.1`, and 1.0 is only the version name the code carried before it. 1.2 is the first version published on GitHub. Their dates are the days that code was written.
 
 ## Unreleased
 
+## 1.2 - 2026-12-05
+
 ### Added
+- Category suggestions learnt from your own expenses: up to three chips on the keypad and under the typing widget's field, with the category picked for you only when a note almost always went to it. They start after about 30 expenses, and a category you tap or name always wins. ([#24](https://github.com/LucaFavole/tasca/pull/24), [#25](https://github.com/LucaFavole/tasca/pull/25))
 - Hide amounts: an eye beside Settings on Home, Accounts and Investments, and a switch in Settings, show `**** €` in place of what you have and what you earn: the Net worth and every balance on Accounts, the month's expenses and income on Home, and on Investments every value, gain and number of shares. Home's balance at the top, single transactions, budgets, regular payments and Stats stay visible. Signs, colours and percents stay, the investment breakdown shows percents only, and a screen reader says "Amount hidden". A screen you open to change something, such as the keypad or a holding, still shows its amounts. The choice is kept when the app closes. The balance widget hides its amount with the app, on Android and on iPhone.
 - A home-screen widget to type an expense. A line like `3,20 caffè cornetto` becomes an amount, a category and a note, with Altro when no category fits, and it is saved at once on the default expense account. A line with two plain numbers and no € saves nothing. ([#2](https://github.com/LucaFavole/tasca/pull/2))
 - The Tasca colour theme by albemiglio: brass on paper in light mode, brass on denim in dark mode. Violet stays the default. ([#5](https://github.com/LucaFavole/tasca/pull/5))
