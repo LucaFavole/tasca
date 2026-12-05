@@ -46,7 +46,8 @@ import androidx.compose.ui.unit.em
 import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
 import app.tasca.ui.MoneyText
-import app.tasca.ui.amountsSpoken
+import app.tasca.domain.Money
+import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.AppIcons
 import app.tasca.ui.theme.LocalMoneyColors
@@ -150,8 +151,8 @@ fun SideBySideOrStacked(
 @Composable
 fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
     val text = money(cents)
-    Text(
-        text, modifier.amountsSpoken(text), color = color, fontWeight = FontWeight.Bold,
+    AmountsText(
+        text, modifier, color = color, fontWeight = FontWeight.Bold,
         maxLines = 1, softWrap = false,
         // The line shrinks with the text, so a smaller amount doesn't sit in a gap.
         style = style.copy(lineHeight = 1.25.em),
@@ -205,9 +206,9 @@ fun TxnItem(row: TxnRow, perspectiveAccountId: Long? = null, onClick: () -> Unit
             }
         }
         Spacer(Modifier.width(8.dp))
-        val amount = sign + money(row.amountCents)
+        // A single transaction always shows its amount, even while totals and balances are hidden.
         Text(
-            amount, Modifier.amountsSpoken(amount),
+            sign + Money.format(row.amountCents),
             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
             color = if (transfer) MaterialTheme.colorScheme.onSurface else kindColor(row.kind),
         )

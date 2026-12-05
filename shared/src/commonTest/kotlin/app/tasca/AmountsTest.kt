@@ -3,58 +3,44 @@ package app.tasca
 import app.tasca.domain.Money
 import app.tasca.ui.MASK
 import app.tasca.ui.amountText
-import app.tasca.ui.quantityText
-import app.tasca.ui.signedAmountText
 import app.tasca.ui.spokenAmounts
+import app.tasca.ui.veiled
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** How a hidden amount is written and read aloud. */
+/** How a hidden amount is written, where it is blurred and where it can't be, and how it is read aloud. */
 class AmountsTest {
-    private val masked = "$MASK €"
+    private val start = '\uE000'
+    private val end = '\uE001'
 
     @Test fun aShownAmountIsWrittenAsMoneyWritesIt() {
         assertEquals(Money.format(123_456), amountText(123_456, hidden = false))
         assertEquals(Money.format(123_400, compact = true), amountText(123_400, hidden = false, compact = true))
-        assertEquals(Money.signed(-700), signedAmountText(-700, hidden = false))
     }
 
-    @Test fun aHiddenAmountIsFourBulletsAndTheCurrencyWhateverItsSize() {
+    @Test fun whereNothingCanBeBlurredAHiddenAmountIsFourAsterisksWhateverItsSize() {
         for (cents in listOf(0L, 5L, 123_456L, -98_765_432_100L)) {
-            assertEquals(masked, amountText(cents, hidden = true))
-            assertEquals(masked, amountText(cents, hidden = true, compact = true))
+            assertEquals("$MASK\u00A0€", amountText(cents, hidden = true))
+            assertEquals("$MASK\u00A0€", amountText(cents, hidden = true, compact = true))
         }
     }
 
-    @Test fun aHiddenSignedAmountKeepsOnlyItsSign() {
-        assertEquals("+$masked", signedAmountText(700, hidden = true))
-        assertEquals("−$masked", signedAmountText(-700, hidden = true))
-        assertEquals(masked, signedAmountText(0, hidden = true))
+    @Test fun aVeiledAmountKeepsItsLengthSignAndCurrencyButNoneOfItsDigits() {
+        assertEquals("${start}8.888,88$end\u00A0€", veiled(Money.format(123_456)))
+        assertEquals("−${start}8,88$end\u00A0€", veiled(Money.signed(-700)))
+        assertEquals("+${start}88,88$end\u00A0€", veiled(Money.signed(1_234)))
+        assertEquals("${start}88,8$end", veiled("37,5"))
+        assertEquals("no figure", veiled("no figure"))
+        assertTrue(veiled(Money.format(123_456)).none { it in "1234567" })
     }
 
-    @Test fun aHiddenAmountUsesTheAppCurrency() {
-        try {
-            Money.currency = "USD"
-            val hidden = amountText(123_456, hidden = true)
-            assertEquals("$MASK ${Money.symbol()}", hidden)
-            assertTrue(hidden.none { it.isDigit() })
-            assertEquals(Money.format(123_456).substringAfter(' '), Money.symbol())
-        } finally {
-            Money.currency = "EUR"
-        }
-    }
-
-    @Test fun aHiddenQuantityIsTheBulletsAlone() {
-        assertEquals(MASK, quantityText(37.5, hidden = true))
-        assertTrue(quantityText(37.5, hidden = false).startsWith("37"))
-    }
-
-    @Test fun hiddenAmountsAreReadAsWords() {
-        assertEquals("Amount hidden", spokenAmounts(masked))
-        assertEquals("Amount hidden", spokenAmounts("−$masked"))
-        assertEquals("Cash hidden amount", spokenAmounts("Cash $masked"))
-        assertEquals("+hidden amount  +3,2%", spokenAmounts("+$masked  +3,2%"))
-        assertEquals("hidden × 98,76 EUR", spokenAmounts("$MASK × 98,76 EUR"))
+    @Test fun veiledAmountsAreReadAsWords() {
+        assertEquals("Amount hidden", spokenAmounts(veiled(Money.format(123_456))))
+        assertEquals("Amount hidden", spokenAmounts(veiled(Money.signed(-700))))
+        assertEquals("Cash hidden amount", spokenAmounts("Cash ${veiled(Money.format(5_000))}"))
+        assertEquals("+hidden amount  +3,2%", spokenAmounts("${veiled(Money.signed(700))}  +3,2%"))
+        assertEquals("hidden × 98,76 EUR", spokenAmounts("${veiled("37")} × 98,76 EUR"))
+        assertEquals("Nothing hidden here", spokenAmounts("Nothing hidden here"))
     }
 }
