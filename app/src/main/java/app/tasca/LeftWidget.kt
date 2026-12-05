@@ -57,18 +57,19 @@ class LeftWidget : AppWidgetProvider() {
             val accounts = ledger.dao.balances().first()
             val prefs = Settings.get(context).current()
             val paint = WidgetPaint.of(context)
-            val fallback = defaultAccount(prefs.defaultAccounts, accounts, TxnKind.EXPENSE)?.let { WidgetFigure.Account(it) }
+            val main = defaultAccount(prefs.defaultAccounts, accounts, TxnKind.EXPENSE)
+            val fallback = main?.let { WidgetFigure.Account(it) }
             for (id in ids) {
-                val chosen = prefs.widgetFigures[id]
-                val shown = chosen?.let { ledger.figureOf(it, accounts) } ?: fallback?.let { ledger.figureOf(it, accounts) }
+                val shown = listOfNotNull(prefs.widgetFigures[id], fallback).firstNotNullOfOrNull { figure -> ledger.figureOf(figure, accounts)?.let { figure to it } }
                 manager.updateAppWidget(id, RemoteViews(context.packageName, R.layout.widget_left).apply {
                     with(paint) {
                         tint(R.id.bg) { it.background }
                         text(R.id.title) { it.subtext }
                         if (shown != null) {
-                            val (name, cents) = shown
+                            val (figure, value) = shown
+                            val (name, cents) = value
                             setTextViewText(R.id.title, name)
-                            val hidden = prefs.widgetsHideAmounts
+                            val hidden = prefs.widgetHides(figure, main)
                             setTextViewText(R.id.amount, amountText(cents, hidden))
                             // A hidden balance is not green or red either: the colour would tell a debt from savings.
                             text(R.id.amount) { if (hidden) it.text else if (cents >= 0) it.income else it.expense }

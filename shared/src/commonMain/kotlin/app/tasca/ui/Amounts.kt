@@ -28,16 +28,16 @@ internal const val REMEMBER_HIDDEN_AMOUNTS = true
 /** Whether a screen opened to change something, such as the keypad or a holding, shows its amounts while they are hidden elsewhere. */
 internal const val EDIT_SCREENS_SHOW_AMOUNTS = true
 
-/** Whether the balance widget hides its amount with the app. When false, it always shows it. */
+/** Whether the balance widget hides its amount with the app, unless it shows the default expense account. When false, it always shows it. */
 internal const val WIDGETS_FOLLOW_HIDDEN_AMOUNTS = true
 
 /** What stands for the digits of a hidden amount or quantity: always four asterisks, so the length never hints at the size. */
 const val MASK = "****"
 
 /**
- * Whether what you have and what you earn is hidden: the Net worth, the balances on Accounts, the month's expenses and
- * income, and the investments. Home's own balance, single transactions, budgets, regular payments and Stats always
- * show. [TascaUi] provides it from Settings, and [ShowAmounts] turns it off for an edit screen.
+ * Whether what you have and what you earn is hidden: the Net worth, the Total, the balances on Accounts, the month's
+ * expenses and income, and the investments. The default expense account's balance, single transactions, budgets,
+ * regular payments and Stats always show. [TascaUi] provides it from Settings, and [ShowAmounts] turns it off for an edit screen.
  */
 val LocalAmountsHidden = staticCompositionLocalOf { false }
 

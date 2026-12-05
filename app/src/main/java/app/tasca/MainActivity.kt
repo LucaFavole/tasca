@@ -54,7 +54,7 @@ class TascaApp : Application() {
             }
         }
         scope.launch {
-            Settings.get(this@TascaApp).prefs.map { Triple(it.theme, it.colors, it.widgetsHideAmounts) }.distinctUntilChanged().drop(1).collect { repaintWidgets() }
+            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts) }.distinctUntilChanged().drop(1).collect { repaintWidgets() }
         }
     }
 

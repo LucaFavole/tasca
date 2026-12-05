@@ -6,6 +6,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Changed
+- With Hide amounts on, the only balance that stays visible is your default expense account's, the one picked in Settings or else Main. Home's balance at the top is `**** €` while it shows the Total or another account, Accounts shows that account's row and hides the others, and the balance widget does the same on Android and on iPhone.
+
 ## 1.2 - 2026-12-05
 
 ### Added

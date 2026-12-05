@@ -17,28 +17,29 @@ import kotlin.time.Instant
  * The widget.json the iOS widgets read, since a widget extension has no database. For the balance widget: every
  * account it can show, the Total, the Net worth and the default expense account, which a widget with no pick shows.
  * For the recent activity widget: the latest [RECENT] transactions. The texts are those of the Android widgets.
- * With [hidden], the "amount" of every account, of the Total and of the Net worth is "**** €" and "hidden" is true, so the
- * balance widget drops the colour that tells a debt from savings; "amountCents" stays real, since the file never leaves
- * the App Group. The recent transactions always show their amounts.
+ * With [hidden], the "amount" of the Total, of the Net worth and of every account but the default one is "**** €" and
+ * "hidden" is true, so the balance widget drops the colour that tells a debt from savings; "amountCents" stays real,
+ * since the file never leaves the App Group. The default account and the recent transactions always show their amounts.
  */
 suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, hidden: Boolean, updated: Instant): String {
     val accounts = ledger.dao.balances().first()
     val recent = ledger.recentRows(RECENT)
-    fun JsonObjectBuilder.amount(cents: Long) {
+    val main = defaultAccount(defaults, accounts, TxnKind.EXPENSE)
+    fun JsonObjectBuilder.amount(cents: Long, hidden: Boolean) {
         put("amount", amountText(cents, hidden))
         put("amountCents", cents)
     }
     return buildJsonObject {
-        put("defaultId", defaultAccount(defaults, accounts, TxnKind.EXPENSE))
+        put("defaultId", main)
         putJsonArray("accounts") {
             for (a in accounts.filter { !it.deleted }) addJsonObject {
                 put("id", a.id)
                 put("name", a.name)
-                amount(a.balanceCents)
+                amount(a.balanceCents, hidden && a.id != main)
             }
         }
-        ledger.figureOf(WidgetFigure.Total, accounts)?.let { (_, cents) -> putJsonObject("total") { amount(cents) } }
-        ledger.figureOf(WidgetFigure.NetWorth, accounts)?.let { (_, cents) -> putJsonObject("netWorth") { amount(cents) } }
+        ledger.figureOf(WidgetFigure.Total, accounts)?.let { (_, cents) -> putJsonObject("total") { amount(cents, hidden) } }
+        ledger.figureOf(WidgetFigure.NetWorth, accounts)?.let { (_, cents) -> putJsonObject("netWorth") { amount(cents, hidden) } }
         putJsonArray("recent") {
             for (r in recent) addJsonObject {
                 put("id", r.id)

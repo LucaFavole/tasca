@@ -24,12 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import app.tasca.data.Ledger
+import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
 import app.tasca.data.figureOf
 import app.tasca.data.get
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.Settings
 import app.tasca.ui.amountText
+import app.tasca.ui.defaultAccount
 import app.tasca.ui.get
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
@@ -60,7 +62,7 @@ class BalanceWidgetConfig : ComponentActivity() {
                             items(choices, key = { it.first.encode() }) { (figure, shown) ->
                                 ListItem(
                                     headlineContent = { Text(shown.first) },
-                                    trailingContent = { Text(amountText(shown.second, prefs.widgetsHideAmounts)) },
+                                    trailingContent = { Text(amountText(shown.second, prefs.widgetHides(figure, defaultAccount(prefs.defaultAccounts, all, TxnKind.EXPENSE)))) },
                                     modifier = Modifier.clickable {
                                         lifecycleScope.launch {
                                             LeftWidget.setFigure(this@BalanceWidgetConfig, widgetId, figure)
