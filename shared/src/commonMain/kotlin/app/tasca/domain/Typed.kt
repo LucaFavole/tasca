@@ -9,8 +9,13 @@ import kotlinx.datetime.minus
 
 /** What a typed line such as "3,20 caffè cornetto" says: an expense to save, or why there is none yet. */
 sealed interface TypedLine {
-    /** An expense; [category] is null only when no category fits and there is no Altro to fall back on. */
-    data class Expense(val amountCents: Long, val category: Category?, val note: String, val date: LocalDate) : TypedLine
+    /**
+     * An expense; [category] is null only when no category fits and there is no Altro to fall back on. [named] is true
+     * when a word names the category, rather than hinting at it or leaving it to Altro.
+     */
+    data class Expense(
+        val amountCents: Long, val category: Category?, val note: String, val date: LocalDate, val named: Boolean = false,
+    ) : TypedLine
 
     data object NoAmount : TypedLine
 
@@ -64,7 +69,7 @@ object TypedParser {
         val category = category(tokens, words, categories.filter { it.kind == CategoryKind.EXPENSE })
         val nameAt = category?.let { nameOf(tokens, words, it) }.orEmpty()
         val note = note(text, (taken + nameAt).map { tokens[it].range })
-        return TypedLine.Expense(amount.cents, category, note, today.minus(days, DateTimeUnit.DAY))
+        return TypedLine.Expense(amount.cents, category, note, today.minus(days, DateTimeUnit.DAY), nameAt.isNotEmpty())
     }
 
     /** Numbers keep "," and "." between digits, or before them as in ",50"; words keep an apostrophe between letters. */

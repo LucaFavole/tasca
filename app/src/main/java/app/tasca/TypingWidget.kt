@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -53,17 +54,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.tasca.data.Category
+import app.tasca.data.CategoryKind
 import app.tasca.data.Ledger
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.get
+import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.Money
+import app.tasca.domain.PastExpense
 import app.tasca.domain.TypedLine
 import app.tasca.domain.TypedParser
 import app.tasca.domain.today
 import app.tasca.ui.Settings
 import app.tasca.ui.defaultAccount
 import app.tasca.ui.get
+import app.tasca.ui.screens.SuggestedCategories
 import app.tasca.ui.theme.TascaTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,7 +131,12 @@ class TypingActivity : ComponentActivity() {
             val choices by produceState<Choices?>(null) {
                 ledger.ensureSeeded()
                 val account = defaultAccount(prefs.defaultAccounts, ledger.dao.balances().first(), TxnKind.EXPENSE)
-                value = Choices(ledger.dao.categories(), account)
+                val guesser = withContext(Dispatchers.Default) {
+                    CategoryGuesser(ledger.dao.categorizedFlow().first().mapNotNull { t ->
+                        t.categoryId?.let { PastExpense(t.note, t.amountCents, t.date, it) }
+                    })
+                }
+                value = Choices(ledger.dao.categories(), account, guesser)
             }
             TascaTheme(prefs.theme, prefs.colors) {
                 TypingSheet(choices, onSend = { status -> send(ledger, status) }, onDismiss = ::finish)
@@ -158,13 +168,22 @@ class TypingActivity : ComponentActivity() {
     }
 }
 
-/** What a typed line is read against: the categories, and the account an expense goes on when there is one. */
-private class Choices(val categories: List<Category>, val accountId: Long?)
+/**
+ * What a typed line is read against: the categories, the account an expense goes on when there is one, and the
+ * guesser built from the expenses already saved.
+ */
+private class Choices(val categories: List<Category>, val accountId: Long?, val guesser: CategoryGuesser)
 
-/** The line under the field; [txn] is what Send saves, null while it can't. */
-private class Status(val message: String, val error: Boolean, val txn: Txn? = null)
+/** The line under the field; [txn] is what Send saves, null while it can't; [suggested] are the category chips. */
+private class Status(
+    val message: String, val error: Boolean, val txn: Txn? = null, val suggested: List<Category> = emptyList(),
+)
 
-private fun status(text: String, choices: Choices?, today: LocalDate): Status {
+/**
+ * The category is the chip tapped ([chosen]) since the text last changed, else the one a word names, else the guesser's pick for a note it knows
+ * well, else the one a word hints at, else Altro.
+ */
+private fun status(text: String, choices: Choices?, today: LocalDate, chosen: Long?): Status {
     if (text.isBlank()) return Status("Amount, category and reason, in any order", error = false)
     if (choices == null) return Status("Loading…", error = false)
     val accountId = choices.accountId ?: return Status("Add an account in Tasca first", error = true)
@@ -172,12 +191,19 @@ private fun status(text: String, choices: Choices?, today: LocalDate): Status {
         TypedLine.NoAmount -> Status("Add an amount", error = true)
         TypedLine.UnclearAmount -> Status("Which number is the amount? Put € next to it", error = true)
         is TypedLine.Expense -> {
-            val category = line.category ?: return Status("No category fits and there is no Altro", error = true)
+            val expense = choices.categories.filter { it.kind == CategoryKind.EXPENSE }.associateBy { it.id }
+            val guess = choices.guesser.guess(line.note, line.amountCents, line.date, allowed = expense.keys)
+            val suggested = guess.ranked.mapNotNull { expense[it] }
+            val category = chosen?.let { expense[it] }
+                ?: line.category?.takeIf { line.named }
+                ?: guess.pick?.let { expense[it] }
+                ?: line.category
+                ?: return Status("No category fits and there is no Altro", error = true, suggested = suggested)
             val txn = Txn(
                 kind = TxnKind.EXPENSE, amountCents = line.amountCents, date = line.date, accountId = accountId,
                 categoryId = category.id, note = line.note,
             )
-            Status(summary(line, category, today), error = false, txn)
+            Status(summary(line, category, today), error = false, txn, suggested)
         }
     }
 }
@@ -197,10 +223,11 @@ private fun summary(line: TypedLine.Expense, category: Category, today: LocalDat
 @Composable
 private fun TypingSheet(choices: Choices?, onSend: (Status) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
     val today = remember { today() }
-    val shown = remember(text, choices) { status(text, choices, today) }
+    val shown = remember(text, choices, chosen) { status(text, choices, today, chosen) }
     // Read the text again on Send: the keyboard may commit a correction and Send in the same frame.
-    val send = { onSend(status(text, choices, today)) }
+    val send = { onSend(status(text, choices, today, chosen)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Box(Modifier.fillMaxSize()) {
@@ -218,7 +245,7 @@ private fun TypingSheet(choices: Choices?, onSend: (Status) -> Unit, onDismiss: 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = text,
-                        onValueChange = { text = it },
+                        onValueChange = { if (it != text) chosen = null; text = it },
                         modifier = Modifier.weight(1f).focusRequester(focus),
                         placeholder = { Text("3,20 caffè cornetto") },
                         singleLine = true,
@@ -228,6 +255,12 @@ private fun TypingSheet(choices: Choices?, onSend: (Status) -> Unit, onDismiss: 
                     Spacer(Modifier.width(8.dp))
                     FilledIconButton(onClick = send, enabled = shown.txn != null) {
                         Icon(painterResource(R.drawable.ic_send), contentDescription = "Save")
+                    }
+                }
+                if (shown.suggested.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    SuggestedCategories(shown.suggested, shown.txn?.categoryId) { id ->
+                        chosen = id.takeIf { it != chosen }
                     }
                 }
                 Text(

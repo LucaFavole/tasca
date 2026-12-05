@@ -21,7 +21,7 @@ class TypedTest {
     private fun parse(text: String, among: List<Category> = categories) = TypedParser.parse(text, among, today)
     private fun expect(text: String, cents: Long, category: String, note: String, among: List<Category> = categories) {
         val expected = among.single { it.kind == CategoryKind.EXPENSE && it.name == category }
-        assertEquals(TypedLine.Expense(cents, expected, note, today), parse(text, among), text)
+        assertEquals(TypedLine.Expense(cents, expected, note, today), (parse(text, among) as? TypedLine.Expense)?.copy(named = false), text)
     }
 
     @Test fun amountCategoryAndReasonInAnyOrder() {
@@ -99,6 +99,14 @@ class TypedTest {
         assertEquals(TypedLine.Expense(500, null, "mancia", today), parse("5 mancia", none))
     }
 
+    @Test fun onlyAWordNamingTheCategoryCountsAsNamed() {
+        fun named(text: String) = (parse(text) as TypedLine.Expense).named
+        assertEquals(true, named("3,20 caffè cornetto"))
+        assertEquals(true, named("5 altro mancia"))
+        assertEquals(false, named("2 cornetto"))
+        assertEquals(false, named("5 mancia"))
+    }
+
     @Test fun shortWordsDoNotPassForCategories() {
         expect("20 cena tra amici", 2_000, "Ristoranti", "cena tra amici")
         expect("5 cosa", 500, "Altro", "cosa")
@@ -120,7 +128,7 @@ class TypedTest {
     }
 
     @Test fun yesterdayAndTheDayBefore() {
-        fun daysAgo(n: Int) = TypedLine.Expense(2_800, category("Ristoranti"), "", today.minus(n, DateTimeUnit.DAY))
+        fun daysAgo(n: Int) = TypedLine.Expense(2_800, category("Ristoranti"), "", today.minus(n, DateTimeUnit.DAY), named = true)
         assertEquals(daysAgo(1), parse("ieri 28 ristoranti"))
         assertEquals(daysAgo(2), parse("28 ristoranti l'altro ieri"))
         assertEquals(daysAgo(2), parse("altroieri 28 ristoranti"))
