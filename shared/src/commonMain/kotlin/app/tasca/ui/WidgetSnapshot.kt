@@ -17,7 +17,7 @@ import kotlin.time.Instant
  * The widget.json the iOS widgets read, since a widget extension has no database. For the balance widget: every
  * account it can show, the Total, the Net worth and the default expense account, which a widget with no pick shows.
  * For the recent activity widget: the latest [RECENT] transactions. The texts are those of the Android widgets.
- * With [hidden], the "amount" of every account, of the Total and of the Net worth is "∗∗∗∗ €" and "hidden" is true, so the
+ * With [hidden], the "amount" of every account, of the Total and of the Net worth is "**** €" and "hidden" is true, so the
  * balance widget drops the colour that tells a debt from savings; "amountCents" stays real, since the file never leaves
  * the App Group. The recent transactions always show their amounts.
  */

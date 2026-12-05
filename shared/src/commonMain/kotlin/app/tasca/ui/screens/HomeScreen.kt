@@ -260,7 +260,8 @@ fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: 
                     Text(current?.name ?: "Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
+                // Home's own balance shows even while amounts are hidden: it is what the screen is opened for.
+                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface, alwaysShown = true)
             }
         }
         DropdownMenu(open, { open = false }) {

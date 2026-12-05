@@ -1,6 +1,7 @@
 import XCTest
 
-/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, then opens each tab.
+/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, opens each tab, then
+/// hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 final class TascaUITests: XCTestCase {
@@ -59,6 +60,18 @@ final class TascaUITests: XCTestCase {
         }
         open("Settings", showing: "Default accounts")
         shot("14-settings")
+    }
+
+    /// Runs last, by its name: it leaves Hide amounts on, and the workflow then checks the widget.json the app wrote.
+    func testZHideAmounts() {
+        app.launch()
+        allow()
+        open("Hide amounts", showing: "Amount hidden")
+        shot("20-home-amounts-hidden")
+        open("Accounts", showing: "Amount hidden")
+        shot("21-accounts-amounts-hidden")
+        // The app writes widget.json half a second after the setting changes.
+        sleep(4)
     }
 
     /// Opens [link] as another app would, and confirms iOS's "Open in Tasca?".

@@ -4,7 +4,7 @@ import WidgetKit
 
 /// Draws the widgets' SwiftUI views to PNGs from a widget.json, because the simulator offers no command to add a widget
 /// to the Home Screen. It fails if the widgets' Decodable types cannot read the file the app wrote. It runs inside the
-/// iOS simulator: on macOS, ImageRenderer draws SwiftUI's Link as a placeholder. Usage: render-widgets <widget.json> <folder>
+/// iOS simulator: on macOS, ImageRenderer draws SwiftUI's Link as a placeholder. Usage: render-widgets <widget.json> <folder> [<widget.json written with amounts hidden>]
 @main
 struct RenderWidgets {
     static let small = CGSize(width: 170, height: 170)
@@ -45,16 +45,16 @@ struct RenderWidgets {
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")
         try save(QuickAddView(), small, "quick-add")
 
-        // The balance widget as the app writes it while amounts are hidden.
-        let masked = "∗∗∗∗\u{00A0}€"
-        let hiddenBalance = BalanceSnapshot(
-            defaultId: balance.defaultId,
-            accounts: balance.accounts.map { .init(id: $0.id, name: $0.name, amount: masked, amountCents: $0.amountCents) },
-            total: .init(amount: masked, amountCents: balance.total.amountCents),
-            netWorth: .init(amount: masked, amountCents: balance.netWorth.amountCents),
-            hidden: true
-        )
-        try save(BalanceView(entry: BalanceEntry(date: .now, snapshot: hiddenBalance, account: nil)), small, "balance-hidden-small")
+        // The balance widget from the file the app wrote while amounts were hidden, when there is one.
+        if CommandLine.arguments.count > 3 {
+            let hiddenData = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
+            let hidden = try JSONDecoder().decode(BalanceSnapshot.self, from: hiddenData)
+            let rows = try JSONDecoder().decode(RecentSnapshot.self, from: hiddenData)
+            for (name, figure) in figures {
+                try save(BalanceView(entry: BalanceEntry(date: .now, snapshot: hidden, account: figure)), small, "balance-hidden-\(name)-small")
+            }
+            try save(RecentView(entry: RecentEntry(date: .now, snapshot: rows)), medium, "recent-with-amounts-hidden-medium")
+        }
     }
 }
 

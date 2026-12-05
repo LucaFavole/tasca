@@ -124,6 +124,14 @@ jobs:
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui-tests.xcresult" --output-path "$RUNNER_TEMP/attachments"
           python3 .github/ios/name_attachments.py "$RUNNER_TEMP/attachments" "$OUT/ui-tests"
 
+      # The last UI test turned Hide amounts on, so the file the app wrote then has the masked balances.
+      - name: Check the widget.json written with amounts hidden
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          group=$(xcrun simctl get_app_container "$UDID" app.tasca group.app.tasca)
+          cp "$group/widget.json" "$OUT/widget-hidden.json"
+          python3 .github/ios/check_widget_json.py "$OUT" --hidden | tee "$OUT/widget-hidden-checks.txt"
+
       - name: Render the widgets from the simulator's widget.json
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -131,7 +139,8 @@ jobs:
           xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios18.0-simulator \
             -o "$RUNNER_TEMP/render-widgets" $sources .github/ios/RenderWidgets.swift
           mkdir -p "$OUT/widgets"
-          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets"
+          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets" \
+            $([ -f "$OUT/widget-hidden.json" ] && echo "$OUT/widget-hidden.json")
 
       - uses: actions/upload-artifact@v5
         if: always()

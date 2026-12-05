@@ -26,6 +26,7 @@ import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HomeView
+import app.tasca.ui.MASK
 import app.tasca.ui.TascaUi
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
@@ -36,9 +37,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Hide amounts: with it on, no screen shows or reads aloud what you have or earn (totals, balances, the month's
- * expenses and income, investments, numbers of shares), while single transactions, budgets and regular payments still
- * show; the eye brings everything back; and the choice is kept.
+ * Hide amounts: with it on, no screen shows or reads aloud what you have or earn (the Net worth, the balances on
+ * Accounts, the month's expenses and income, investments, numbers of shares), while Home's own balance, single
+ * transactions, budgets and regular payments still show; the eye brings everything back; and the choice is kept.
  *
  * A screen added later is covered only once it is visited here.
  */
@@ -92,9 +93,6 @@ class PrivacyModeTest {
 
     private val anAmount = Regex("""\d[\d.]*(,\d{1,2})?[  ]€""")
 
-    /** A hidden figure is drawn as blurred 8s between two private-use characters; none of it may be read aloud. */
-    private val drawnOnly = Regex("[\\uE000\\uE001]|8[.,]?8")
-
     /** Nothing on [screen] is an amount or the seeded number of shares, and what is drawn for a hidden one is never read. */
     private fun ComposeUiTest.assertNoAmounts(screen: String) {
         waitForIdle()
@@ -102,7 +100,7 @@ class PrivacyModeTest {
         assertTrue(words.isNotEmpty(), "$screen is empty")
         for (word in words) {
             assertTrue(anAmount.find(word) == null, "$screen shows an amount: $word")
-            assertTrue(drawnOnly.find(word) == null, "$screen reads a hidden figure's placeholder aloud: $word")
+            assertTrue(MASK !in word, "$screen reads the asterisks aloud: $word")
             assertTrue("37 ×" !in word, "$screen shows the number of shares: $word")
         }
     }
@@ -115,7 +113,7 @@ class PrivacyModeTest {
         for (cents in hidden) for (form in listOf(Money.format(cents), Money.format(cents, compact = true))) {
             assertTrue(words.none { form in it }, "$screen shows $form")
         }
-        for (word in words) assertTrue(drawnOnly.find(word) == null, "$screen reads a hidden figure's placeholder aloud: $word")
+        for (word in words) assertTrue(MASK !in word, "$screen reads the asterisks aloud: $word")
     }
 
     /** Taps on the UI thread, where Navigation can start a screen. */
@@ -131,11 +129,11 @@ class PrivacyModeTest {
         vm.setAmountsHidden(true)
         waitFor("Amount hidden")
         png("privacy-home")
-        assertNoAmounts("Home")
+        assertShows("Home", shown = listOf(total), hidden = listOf(coffee + lunch, pay + gift))
         vm.homeView.value = HomeView.TRANSACTIONS
         waitFor("cornetto", substring = true)
         png("privacy-home-transactions")
-        assertShows("Home's transactions", shown = listOf(coffee, lunch, pay, gift), hidden = listOf(total, coffee + lunch, pay + gift))
+        assertShows("Home's transactions", shown = listOf(total, coffee, lunch, pay, gift), hidden = listOf(coffee + lunch, pay + gift))
 
         openTab("Accounts")
         waitFor("Net worth")
@@ -156,7 +154,7 @@ class PrivacyModeTest {
         tap("Plan")
         waitFor("Rent")
         png("privacy-plan")
-        assertShows("Plan", shown = listOf(rent, budget), hidden = listOf(total))
+        assertShows("Plan", shown = listOf(rent, budget), hidden = emptyList())
     }
 
     /** Home, Accounts and Investments with amounts shown and hidden, light and dark: pictures only. */
@@ -193,7 +191,8 @@ class PrivacyModeTest {
             waitForIdle()
             tap("Hide amounts")
             waitUntil(timeoutMillis = 10_000) { vm.amountsHidden.value }
-            assertNoAmounts(tab)
+            if (tab == "Home") assertShows(tab, shown = listOf(opening - coffee - lunch + pay + gift), hidden = listOf(coffee + lunch, pay + gift))
+            else assertNoAmounts(tab)
             tap("Hide amounts")
             waitUntil(timeoutMillis = 10_000) { !vm.amountsHidden.value }
         }

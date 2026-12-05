@@ -17,6 +17,28 @@ def load(name):
 
 
 KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "hidden", "updated"]
+PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "−8,50 €", "kind": "EXPENSE"}
+
+if "--hidden" in sys.argv:
+    # Balances are masked and keep their cents; the transaction still shows its amount.
+    hidden = load("widget-hidden.json")
+    if hidden is not None:
+        masked = "****\u00a0€"
+        if list(hidden) != KEYS:
+            problems.append(f"hidden: keys {list(hidden)}, expected {KEYS}")
+        else:
+            if hidden["hidden"] is not True:
+                problems.append(f"hidden: hidden is {hidden['hidden']!r}, expected true")
+            figures = [("Main", hidden["accounts"][0] if hidden["accounts"] else {}), ("total", hidden["total"]), ("netWorth", hidden["netWorth"])]
+            for name, figure in figures:
+                if figure.get("amount") != masked or figure.get("amountCents") != -850:
+                    problems.append(f"hidden: {name} is {figure}, expected {masked!r} and -850 cents")
+            got = hidden["recent"][0] if hidden["recent"] else None
+            if got != PIZZA:
+                problems.append(f"hidden: recent[0] is {got!r}, expected {PIZZA!r}, since single transactions always show")
+    print("\n".join(problems) or "the widget.json written with amounts hidden passed")
+    sys.exit(1 if problems else 0)
+
 fresh, seeded = load("widget-fresh.json"), load("widget-seeded.json")
 
 for name, snapshot in [("fresh", fresh), ("seeded", seeded)]:
