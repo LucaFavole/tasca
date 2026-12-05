@@ -20,7 +20,7 @@ struct BalanceSnapshot: Decodable {
     let accounts: [Account]
     let total: Amount
     let netWorth: Amount
-    /// True while the app hides amounts: the `amount` of `total` and of `netWorth` is then "**** €". Missing in a file written before the app could hide them.
+    /// True while the app hides amounts: the `amount` of `total`, of `netWorth` and of every account but the default one is then "**** €". Missing in a file written before the app could hide them.
     let hidden: Bool?
 
     static let sample = BalanceSnapshot(
@@ -33,7 +33,7 @@ struct BalanceSnapshot: Decodable {
 
     static func load() -> BalanceSnapshot? { WidgetFile.decode(BalanceSnapshot.self) }
 
-    /// The name and amount for a picked figure. While amounts are hidden, the Total and the Net worth are; one account never is. An account that is gone, or no pick, shows the default account, as on Android.
+    /// The name and amount for a picked figure. While amounts are hidden, only the default account is not. An account that is gone, or no pick, shows the default account, as on Android.
     func shown(_ figure: BalanceFigure?) -> Shown? {
         switch figure?.id {
         case BalanceFigure.total.id:
@@ -42,7 +42,7 @@ struct BalanceSnapshot: Decodable {
             return Shown(name: BalanceFigure.netWorth.name, amount: netWorth.amount, cents: netWorth.amountCents, hidden: hidden == true)
         default:
             let account = accounts.first { String($0.id) == figure?.id } ?? accounts.first { $0.id == defaultId }
-            return account.map { Shown(name: $0.name, amount: $0.amount, cents: $0.amountCents, hidden: false) }
+            return account.map { Shown(name: $0.name, amount: $0.amount, cents: $0.amountCents, hidden: hidden == true && $0.id != defaultId) }
         }
     }
 }
@@ -126,7 +126,7 @@ struct BalanceView: View {
                 Text(shown?.name ?? "Account")
                     .font(.caption)
                     .foregroundStyle(Color.tascaMuted)
-                // A hidden total is not green or red either: the colour would tell a debt from savings.
+                // A hidden balance is not green or red either: the colour would tell a debt from savings.
                 let hidden = shown?.hidden == true
                 Text(shown?.amount ?? "—")
                     .font(.title2.bold())

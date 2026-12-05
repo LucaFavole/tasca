@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
+import app.tasca.data.Account
 import app.tasca.data.Budget
 import app.tasca.data.CategoryKind
 import app.tasca.data.Holding
@@ -38,14 +39,15 @@ import kotlin.test.assertTrue
 
 /**
  * Hide amounts: with it on, no screen shows or reads aloud what you have or earn (the Net worth, the Total, the balances
- * on Accounts, the month's expenses and income, investments, numbers of shares), while one account's balance on Home,
- * single transactions, budgets and regular payments still show; the eye brings everything back; and the choice is kept.
+ * on Accounts, the month's expenses and income, investments, numbers of shares), while the default expense account's
+ * balance on Home and on Accounts, single transactions, budgets and regular payments still show; the eye brings everything back; and the choice is kept.
  *
  * A screen added later is covered only once it is visited here.
  */
 @OptIn(ExperimentalTestApi::class)
 class PrivacyModeTest {
     private val opening = 1_234_567L
+    private val card = 55_500L
     private val coffee = 4_321L
     private val lunch = 1_150L
     private val pay = 765_432L
@@ -55,15 +57,22 @@ class PrivacyModeTest {
     private val shares = 37.0
     private val paid = 222_200L
     private val price = 71.5
+    private val worth = 264_550L
 
     private var coffeeId = 0L
     private var mainId = 0L
+    private var cardId = 0L
+
+    /** Main's balance, and the Total with the card. */
+    private val mainBalance = opening - coffee - lunch + pay + gift
+    private val total = mainBalance + card
 
     private fun ledger(): Ledger = inMemoryLedger { _, _ -> error("offline") }.also { ledger ->
         runBlocking {
             ledger.ensureSeeded()
             val main = ledger.dao.accounts().first()
             mainId = main.id
+            cardId = ledger.saveAccount(Account(name = "Card", color = 0, initialCents = card))
             ledger.dao.upsertAccount(main.copy(initialCents = opening))
             val categories = ledger.dao.categories()
             val expense = categories.first { it.kind == CategoryKind.EXPENSE }.id
@@ -123,7 +132,6 @@ class PrivacyModeTest {
 
     @Test fun noScreenShowsOrReadsAnAmountWhileTheyAreHidden() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
-        val total = opening - coffee - lunch + pay + gift
         showApp(vm)
         waitFor(Money.format(total))
         assertTrue(words().any { anAmount.containsMatchIn(it) }, "the check finds amounts while they show")
@@ -132,11 +140,14 @@ class PrivacyModeTest {
         waitFor("Amount hidden")
         png("privacy-home")
         assertShows("Home", shown = emptyList(), hidden = listOf(total, coffee + lunch, pay + gift))
-        // Main is the only account, so its balance is the Total: the same figure shows once Main is picked.
+        // Main is the default expense account, the only figure of what you have that shows.
         vm.selectedAccount.value = mainId
-        waitFor(Money.format(total))
-        png("privacy-home-one-account")
-        assertShows("Home with one account picked", shown = listOf(total), hidden = listOf(coffee + lunch, pay + gift))
+        waitFor(Money.format(mainBalance))
+        png("privacy-home-main")
+        assertShows("Home with Main picked", shown = listOf(mainBalance), hidden = listOf(total, coffee + lunch, pay + gift))
+        vm.selectedAccount.value = cardId
+        waitFor("Card")
+        assertShows("Home with the card picked", shown = emptyList(), hidden = listOf(card, total))
         vm.selectedAccount.value = null
         vm.homeView.value = HomeView.TRANSACTIONS
         waitFor("cornetto", substring = true)
@@ -146,7 +157,8 @@ class PrivacyModeTest {
         openTab("Accounts")
         waitFor("Net worth")
         png("privacy-accounts")
-        assertNoAmounts("Accounts")
+        // Main's row shows its cash and its investments; the card, the Net worth and its two parts are hidden.
+        assertShows("Accounts", shown = listOf(mainBalance - paid, worth), hidden = listOf(card, total, total + worth - paid, total - paid))
 
         openTab("Investments")
         waitFor("Value now")
@@ -205,21 +217,23 @@ class PrivacyModeTest {
 
     @Test fun theEyeShowsTheAmountsAgain() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
-        val total = Money.format(opening - coffee - lunch + pay + gift)
         showApp(vm)
-        waitFor(total)
+        waitFor(Money.format(total))
         for (tab in listOf("Home", "Accounts", "Investments")) {
             openTab(tab)
             waitForIdle()
             tap("Hide amounts")
             waitUntil(timeoutMillis = 10_000) { vm.amountsHidden.value }
-            if (tab == "Home") assertShows(tab, shown = emptyList(), hidden = listOf(opening - coffee - lunch + pay + gift, coffee + lunch, pay + gift))
-            else assertNoAmounts(tab)
+            when (tab) {
+                "Home" -> assertShows(tab, shown = emptyList(), hidden = listOf(total, coffee + lunch, pay + gift))
+                "Accounts" -> assertShows(tab, shown = listOf(mainBalance - paid), hidden = listOf(card, total))
+                else -> assertNoAmounts(tab)
+            }
             tap("Hide amounts")
             waitUntil(timeoutMillis = 10_000) { !vm.amountsHidden.value }
         }
         openTab("Home")
-        waitFor(total)
+        waitFor(Money.format(total))
     }
 
     @Test fun aTransactionOpenedToBeChangedShowsItsAmount() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

@@ -21,7 +21,7 @@ PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "\u22128
 MAIN = "-8,50\u00a0€"
 
 if "--hidden" in sys.argv:
-    # The Total and the Net worth are masked and keep their cents; Main and the transaction still show their amounts.
+    # The Total and the Net worth are masked and keep their cents; Main, the default account, and the transaction still show their amounts.
     hidden = load("widget-hidden.json")
     if hidden is not None:
         masked = "****\u00a0€"
@@ -32,7 +32,7 @@ if "--hidden" in sys.argv:
                 problems.append(f"hidden: hidden is {hidden['hidden']!r}, expected true")
             main = hidden["accounts"][0] if hidden["accounts"] else {}
             if main.get("amount") != MAIN or main.get("amountCents") != -850:
-                problems.append(f"hidden: Main is {main}, expected {MAIN!r} and -850 cents, since one account always shows")
+                problems.append(f"hidden: Main is {main}, expected {MAIN!r} and -850 cents, since the default account always shows")
             for name, figure in [("total", hidden["total"]), ("netWorth", hidden["netWorth"])]:
                 if figure.get("amount") != masked or figure.get("amountCents") != -850:
                     problems.append(f"hidden: {name} is {figure}, expected {masked!r} and -850 cents")

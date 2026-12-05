@@ -23,14 +23,15 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** With Hide amounts on, a balance widget shows the mask in a plain colour for the Total and the balance of one account, and shows the Total again once it is off. */
+/** With Hide amounts on, a balance widget shows the mask in a plain colour unless it shows the default expense account, and shows its balance again once it is off. */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34])
 class HiddenAmountsWidgetTest {
-    @Test fun aBalanceWidgetHidesTheTotalWithTheAppAndNeverOneAccount() = runBlocking {
+    @Test fun aBalanceWidgetHidesItsAmountWithTheAppUnlessItShowsTheDefaultAccount() = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
         val ledger = Ledger.get(context)
         ledger.ensureSeeded()
+        val main = ledger.dao.accounts().first { it.name == "Main" }.id
         val card = ledger.saveAccount(Account(name = "Carta", color = 0, initialCents = -1_250))
         val settings = Settings.get(context)
         settings.update { it.copy(theme = ThemeMode.LIGHT, colors = ColorTheme.GRAPHITE, hideAmounts = true) }
@@ -47,19 +48,27 @@ class HiddenAmountsWidgetTest {
         assertEquals("Total", title())
         assertEquals("****\u00A0€", amount().text.toString())
         assertEquals("Amount hidden", amount().contentDescription?.toString())
+        val mask = amount().text.toString()
         val masked = amount().currentTextColor
 
         LeftWidget.setFigure(context, id, WidgetFigure.Account(card))
         LeftWidget.refresh(context)
         assertEquals("Carta", title())
-        assertEquals(Money.format(-1_250), amount().text.toString())
+        assertEquals(mask, amount().text.toString())
+        assertEquals("Amount hidden", amount().contentDescription?.toString())
+        assertEquals("a hidden debt is not drawn in the expense red", masked, amount().currentTextColor)
+
+        LeftWidget.setFigure(context, id, WidgetFigure.Account(main))
+        LeftWidget.refresh(context)
+        assertEquals("Main", title())
+        assertEquals(Money.format(0), amount().text.toString())
         assertEquals(null, amount().contentDescription)
-        assertNotEquals("a hidden debt is not drawn in the expense red", amount().currentTextColor, masked)
+        assertNotEquals(amount().currentTextColor, masked)
 
         settings.update { it.copy(hideAmounts = false) }
-        LeftWidget.setFigure(context, id, WidgetFigure.Total)
+        LeftWidget.setFigure(context, id, WidgetFigure.Account(card))
         LeftWidget.refresh(context)
-        assertEquals("Total", title())
+        assertEquals("Carta", title())
         assertEquals(Money.format(-1_250), amount().text.toString())
         assertEquals(null, amount().contentDescription)
         assertNotEquals(amount().currentTextColor, masked)

@@ -113,7 +113,7 @@ object IosApp {
         }
         scope.launch { settings.prefs.map { it.reminder }.distinctUntilChanged().collect { Reminder.schedule(it) } }
         scope.launch(Dispatchers.IO) {
-            settings.prefs.map { it.widgetsHideAmounts }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
+            settings.prefs.map { it.widgetsHideAmounts to it.defaultAccounts }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { _ ->
             scope.launch {

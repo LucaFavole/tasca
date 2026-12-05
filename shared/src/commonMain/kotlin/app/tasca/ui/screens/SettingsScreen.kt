@@ -165,7 +165,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                 SectionCard(title = "Privacy") {
                     ListItem(
                         headlineContent = { Text("Hide amounts") },
-                        supportingContent = { Text("Shows asterisks in place of your total, your balances, the month's totals and your investments. One account's balance on Home, single transactions, budgets and Stats stay visible.") },
+                        supportingContent = { Text("Shows asterisks in place of your total, your balances, the month's totals and your investments. Your default expense account's balance, single transactions, budgets and Stats stay visible.") },
                         trailingContent = { Switch(amountsHidden, vm::setAmountsHidden) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )

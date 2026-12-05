@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,9 @@ import app.tasca.domain.Money
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.MoneyText
+import app.tasca.ui.defaultAccount
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.AmountsText
 import app.tasca.ui.money
@@ -81,6 +84,8 @@ fun AccountsScreen(
     val balances by vm.balances.collectAsStateWithLifecycle()
     val holdings by vm.holdings.collectAsStateWithLifecycle()
     val quotes by vm.quotes.collectAsStateWithLifecycle()
+    val defaults by vm.defaultAccounts.collectAsStateWithLifecycle()
+    val main = defaultAccount(defaults, balances, TxnKind.EXPENSE)
     var editing by remember { mutableStateOf<AccountBalance?>(null) }
     var creating by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf<AccountBalance?>(null) }
@@ -133,29 +138,32 @@ fun AccountsScreen(
                 }
             }
             items(visible, key = { it.id }) { a ->
-                Row(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editing = a }.padding(vertical = 12.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconBubble(a.icon, Color(a.color))
-                    Spacer(Modifier.width(12.dp))
-                    val p = invested[a.id]
-                    val cash = a.balanceCents - (p?.investedCents ?: 0)
-                    SideBySideOrStacked(
-                        lead = {
-                            Text(a.name, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        first = {
-                            MoneyText(
-                                cash, fontWeight = FontWeight.SemiBold,
-                                color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
-                            )
-                        },
-                        separator = { if (p != null) Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant) },
-                        second = { if (p != null) MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
-                        stackedAlignment = Alignment.End,
-                        modifier = Modifier.weight(1f),
-                    )
+                // The default expense account shows its figures even while amounts are hidden.
+                CompositionLocalProvider(LocalAmountsHidden provides (LocalAmountsHidden.current && a.id != main)) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editing = a }.padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconBubble(a.icon, Color(a.color))
+                        Spacer(Modifier.width(12.dp))
+                        val p = invested[a.id]
+                        val cash = a.balanceCents - (p?.investedCents ?: 0)
+                        SideBySideOrStacked(
+                            lead = {
+                                Text(a.name, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            first = {
+                                MoneyText(
+                                    cash, fontWeight = FontWeight.SemiBold,
+                                    color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
+                                )
+                            },
+                            separator = { if (p != null) Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant) },
+                            second = { if (p != null) MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                            stackedAlignment = Alignment.End,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
             if (stuck.isNotEmpty()) item {

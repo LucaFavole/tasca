@@ -86,8 +86,9 @@ class WidgetSnapshotTest {
         )
     }
 
-    @Test fun withAmountsHiddenTheTotalAndTheNetWorthAreTheMaskWhileAnAccountAndTransactionsStillShow() = runTest {
+    @Test fun withAmountsHiddenOnlyTheDefaultAccountAndTransactionsStillShow() = runTest {
         val main = ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 10_000))
+        val card = ledger.saveAccount(Account(name = "Carta", color = 0, initialCents = -1_250))
         val food = ledger.dao.upsertCategory(Category(name = "Cibo", kind = CategoryKind.EXPENSE, color = 0, icon = "cart"))
         ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 700, date = today(), accountId = main, categoryId = food))
         val masked = amountText(0, hidden = true)
@@ -97,9 +98,14 @@ class WidgetSnapshotTest {
         assertEquals(JsonPrimitive(true), json["hidden"])
         for (figure in listOf(json["total"]!!, json["netWorth"]!!)) {
             assertEquals(JsonPrimitive(masked), figure.jsonObject["amount"])
-            assertEquals(9_300, figure.jsonObject["amountCents"]!!.jsonPrimitive.long)
+            assertEquals(8_050, figure.jsonObject["amountCents"]!!.jsonPrimitive.long)
         }
-        assertEquals(buildJsonArray { add(account(main, "Main", 9_300)) }, json["accounts"])
+        val hiddenCard = buildJsonObject { put("id", card); put("name", "Carta"); put("amount", masked); put("amountCents", -1_250) }
+        assertEquals(buildJsonArray { add(account(main, "Main", 9_300)); add(hiddenCard) }, json["accounts"])
+        // The default account is the one picked in Settings: with the card picked, Main is hidden and the card shows.
+        val picked = snapshot(DefaultAccounts(expense = card), hidden = true)
+        val hiddenMain = buildJsonObject { put("id", main); put("name", "Main"); put("amount", masked); put("amountCents", 9_300) }
+        assertEquals(buildJsonArray { add(hiddenMain); add(account(card, "Carta", -1_250)) }, picked["accounts"])
         assertEquals(JsonPrimitive("−" + Money.format(700)), json["recent"]!!.jsonArray.single().jsonObject["amount"])
     }
 

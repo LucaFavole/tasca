@@ -67,6 +67,7 @@ import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
 import app.tasca.ui.MoneyText
+import app.tasca.ui.defaultAccount
 import app.tasca.ui.HomeView
 import app.tasca.ui.formatDate
 import app.tasca.ui.components.Donut
@@ -92,6 +93,7 @@ import kotlin.math.roundToLong
 fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long) -> Unit, onPlan: () -> Unit, onSettings: () -> Unit) {
     val balances by vm.balances.collectAsStateWithLifecycle()
     val selected by vm.selectedAccount.collectAsStateWithLifecycle()
+    val defaults by vm.defaultAccounts.collectAsStateWithLifecycle()
     val period by vm.homePeriod.collectAsStateWithLifecycle()
     val kind by vm.homeKind.collectAsStateWithLifecycle()
     val totals by vm.homeTotals.collectAsStateWithLifecycle()
@@ -117,7 +119,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
 
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
-            Box(Modifier.weight(1f)) { AccountPicker(balances, selected) { vm.selectedAccount.value = it } }
+            Box(Modifier.weight(1f)) { AccountPicker(balances, selected, alwaysShown = defaultAccount(defaults, balances, TxnKind.EXPENSE)) { vm.selectedAccount.value = it } }
             IconButton(onClick = {
                 searching = !searching
                 if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.homeQuery.value = ""
@@ -245,9 +247,9 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
     }
 }
 
-/** Title-bar dropdown: Total or one account, with its balance. */
+/** Title-bar dropdown: Total or one account, with its balance, which is hidden with the other amounts unless the account is [alwaysShown]. */
 @Composable
-fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: Boolean = true, onSelect: (Long?) -> Unit) {
+fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: Boolean = true, alwaysShown: Long? = null, onSelect: (Long?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val visible = balances.filter { !it.deleted }
     val current = balances.firstOrNull { it.id == selected }
@@ -260,8 +262,8 @@ fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: 
                     Text(current?.name ?: "Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // One account's balance shows even while amounts are hidden; the Total is hidden with them.
-                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface, alwaysShown = current != null)
+                // The default expense account's balance shows even while amounts are hidden; the Total and the other accounts are hidden with them.
+                if (showBalance) Amount(cents, MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface, alwaysShown = current != null && current.id == alwaysShown)
             }
         }
         DropdownMenu(open, { open = false }) {
