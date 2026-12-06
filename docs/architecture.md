@@ -58,7 +58,7 @@ flowchart TD
 
 ### The daily job
 
-On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Reminder time (23:00 unless changed): it shows the reminder unless it is turned off, and books its next run. Changing the time books the reminder again and leaves the 23:00 job alone. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
+On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Daily reminder (23:00 unless changed) and only while the reminder is on: it shows the reminder and books its next run. Changing the time books the reminder again, turning the reminder off removes its job, and neither touches the 23:00 job. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
 
 ### Market data
 

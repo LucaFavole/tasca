@@ -44,19 +44,23 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     }
 }
 
-/** Once a day at the time picked in Settings: reminds to log the day's expenses, unless the reminder is off. Each run books the next one. */
+/** Once a day at the time picked in Settings: reminds to log the day's expenses. Each run books the next one, while the reminder is on. */
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = try {
-        if (Reminder.isOn(applicationContext)) Reminder.show(applicationContext)
-        Result.success()
-    } catch (e: Exception) {
-        if (e is CancellationException) throw e
-        // A failure would also fail the next run, which is chained after this one.
-        Log.w("ReminderWorker", "Reminder failed", e)
-        Result.success()
-    } finally {
-        // A stopped run is retried by WorkManager, and that retry books the next one.
-        if (!isStopped) Reminder.schedule(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    override suspend fun doWork(): Result {
+        // Turning the reminder off cancels this job, so this is only for a run that had already started.
+        if (!Reminder.isOn(applicationContext)) return Result.success()
+        return try {
+            Reminder.show(applicationContext)
+            Result.success()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            // A failure would also fail the next run, which is chained after this one.
+            Log.w("ReminderWorker", "Reminder failed", e)
+            Result.success()
+        } finally {
+            // A stopped run is retried by WorkManager, and that retry books the next one.
+            if (!isStopped) Reminder.schedule(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        }
     }
 }
 
@@ -80,19 +84,27 @@ object Daily {
 object Reminder {
     const val ID = 1
     private const val CHANNEL = "reminder"
+    /** The name of the job that shows the reminder. */
+    const val WORK = "reminder"
 
     suspend fun isOn(context: Context) = Settings.get(context).current().reminder
 
     /**
-     * Books the next reminder for the time picked in Settings. [ExistingWorkPolicy.KEEP] leaves one that is already booked
-     * alone, so calling it on every launch is safe; [ExistingWorkPolicy.REPLACE] moves it after the time was changed.
+     * Books the next reminder for the time picked in Settings, or removes the one booked when the reminder is off.
+     * [ExistingWorkPolicy.KEEP] leaves one that is already booked alone, so calling it on every launch is safe;
+     * [ExistingWorkPolicy.REPLACE] moves it after the time was changed.
      */
     suspend fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
-        val minutes = Settings.get(context).current().reminderMinutes
+        val prefs = Settings.get(context).current()
+        val work = WorkManager.getInstance(context)
+        if (!prefs.reminder) {
+            work.cancelUniqueWork(WORK)
+            return
+        }
         val now = ZonedDateTime.now()
-        val next = nextAt(now, LocalTime.of(minutes / 60, minutes % 60))
+        val next = nextAt(now, LocalTime.of(prefs.reminderMinutes / 60, prefs.reminderMinutes % 60))
         val run = OneTimeWorkRequestBuilder<ReminderWorker>().setInitialDelay(Duration.between(now, next)).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("reminder", policy, run)
+        work.enqueueUniqueWork(WORK, policy, run)
     }
 
     fun allowed(context: Context) = android.os.Build.VERSION.SDK_INT < 33 ||

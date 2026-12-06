@@ -82,7 +82,7 @@ class TabsAndSettingsTest {
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Daily reminder"))
         compose.onNodeWithText("Daily reminder").assertExists()
-        // The list is lazy, and the reminder card is tall enough now to leave the Excel rows uncomposed above it.
+        // The list is lazy, and scrolling down to the reminder can leave the Excel rows uncomposed above it.
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Import from Excel"))
         compose.onNodeWithText("Import from Excel").assertExists()
         compose.onNodeWithText("Export to Excel").assertExists()

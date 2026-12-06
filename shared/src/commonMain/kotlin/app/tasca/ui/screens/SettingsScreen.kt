@@ -56,6 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -179,19 +181,31 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
             }
             item {
                 SectionCard {
+                    // One row: the switch turns the reminder on and off, and a tap anywhere else on it, while it is on, changes the time.
                     ListItem(
                         headlineContent = { Text("Daily reminder") },
-                        supportingContent = { Text("Asks if you recorded the day's expenses") },
+                        supportingContent = {
+                            Text(
+                                if (reminder) "Asks every day at ${clockText(reminderMinutes)} if you recorded the day's expenses. Tap to change the time."
+                                else "Off",
+                            )
+                        },
                         trailingContent = {
-                            Switch(reminder, { on ->
-                                vm.setReminder(on)
-                                // Undispatched, so Android asks within the tap as before; iOS has to wait for the answer.
-                                if (on) scope.launch(start = CoroutineStart.UNDISPATCHED) { if (!notifications.allowed()) notifications.ask() }
-                            })
+                            Switch(
+                                reminder,
+                                { on ->
+                                    vm.setReminder(on)
+                                    // Undispatched, so Android asks within the tap as before; iOS has to wait for the answer.
+                                    if (on) scope.launch(start = CoroutineStart.UNDISPATCHED) { if (!notifications.allowed()) notifications.ask() }
+                                },
+                                // The row around it is a button of its own, so a screen reader needs the switch named.
+                                modifier = Modifier.semantics { contentDescription = "Daily reminder" },
+                            )
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clip(MaterialTheme.shapes.medium)
+                            .clickable(enabled = reminder, onClickLabel = "Change the time") { pickReminderTime = true },
                     )
-                    NavRow("Reminder time", clockText(reminderMinutes)) { pickReminderTime = true }
                 }
             }
             item {

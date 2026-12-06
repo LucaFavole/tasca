@@ -159,8 +159,8 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 ### Reminder and notifications
 
 - [ ] **Launch prompt.** On a fresh install the reminder is on, so the first launch asks for notifications, once. Refuse: Settings shows Daily reminder off. Launch again: no second prompt.
-- [ ] **Switch.** Turn Daily reminder on in Settings. If notifications are not allowed yet, iOS asks. Refusing turns the switch off again.
-- [ ] **The notification.** For a quick test, set Settings › Reminder time to two minutes from now and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the time back afterwards.
+- [ ] **Switch.** Turn Daily reminder on in Settings. If notifications are not allowed yet, iOS asks. Refusing turns the switch off again. While it is on, the row shows the time and a tap on it opens the time; while it is off, the row reads "Off" and a tap on it does nothing.
+- [ ] **The notification.** For a quick test, tap Settings › Daily reminder and set the time to two minutes from now and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the time back afterwards.
 - [ ] **Tap and action.** A tap on the notification opens Tasca. Long-press it and pick "Add expense": the keypad opens. Repeat both with the app force-quit first: the same screens open.
 - [ ] **In the foreground.** With Tasca open when the reminder fires, it still shows as a banner, as on Android.
 - [ ] **Off.** Turn the reminder off. In the debugger, `UNUserNotificationCenter.current().getPendingNotificationRequests` no longer lists `reminder`.
