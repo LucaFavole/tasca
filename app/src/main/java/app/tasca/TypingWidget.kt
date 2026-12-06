@@ -54,7 +54,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.tasca.data.Category
-import app.tasca.data.CategoryKind
 import app.tasca.data.Ledger
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
@@ -64,6 +63,7 @@ import app.tasca.domain.Money
 import app.tasca.domain.PastExpense
 import app.tasca.domain.TypedLine
 import app.tasca.domain.TypedParser
+import app.tasca.domain.guessTyped
 import app.tasca.domain.today
 import app.tasca.ui.Settings
 import app.tasca.ui.defaultAccount
@@ -180,8 +180,8 @@ private class Status(
 )
 
 /**
- * The category is the chip tapped ([chosen]) since the text last changed, else the one a word names, else the guesser's pick for a note it knows
- * well, else the one a word hints at, else Altro.
+ * The category is the chip tapped ([chosen]) since the text last changed, else the one [guessTyped] settles on from
+ * the words and the history.
  */
 private fun status(text: String, choices: Choices?, today: LocalDate, chosen: Long?): Status {
     if (text.isBlank()) return Status("Amount, category and reason, in any order", error = false)
@@ -191,19 +191,16 @@ private fun status(text: String, choices: Choices?, today: LocalDate, chosen: Lo
         TypedLine.NoAmount -> Status("Add an amount", error = true)
         TypedLine.UnclearAmount -> Status("Which number is the amount? Put € next to it", error = true)
         is TypedLine.Expense -> {
-            val expense = choices.categories.filter { it.kind == CategoryKind.EXPENSE }.associateBy { it.id }
-            val guess = choices.guesser.guess(line.note, line.amountCents, line.date, allowed = expense.keys)
-            val suggested = guess.ranked.mapNotNull { expense[it] }
-            val category = chosen?.let { expense[it] }
-                ?: line.category?.takeIf { line.named }
-                ?: guess.pick?.let { expense[it] }
-                ?: line.category
+            val read = guessTyped(text, line, choices.categories, today, choices.guesser)
+            val suggested = read.suggested
+            val category = chosen?.let { id -> choices.categories.firstOrNull { it.id == id } }
+                ?: read.category
                 ?: return Status("No category fits and there is no Altro", error = true, suggested = suggested)
             val txn = Txn(
                 kind = TxnKind.EXPENSE, amountCents = line.amountCents, date = line.date, accountId = accountId,
-                categoryId = category.id, note = line.note,
+                categoryId = category.id, note = read.line.note,
             )
-            Status(summary(line, category, today), error = false, txn, suggested)
+            Status(summary(read.line, category, today), error = false, txn, suggested)
         }
     }
 }
