@@ -24,15 +24,14 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /**
- * Once a day at 23:00: records the regular payments due today, then reminds to log the day's expenses.
- * Each run books the next one for the following 23:00, so the time never drifts.
+ * Once a day at 23:00: records the regular payments due today. Each run books the next one for the following 23:00,
+ * so the time never drifts. The reminder has a job of its own, [ReminderWorker], so the time picked for it never moves this one.
  */
 class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         Ledger.get(applicationContext).postDueRecurring()
         LeftWidget.refresh(applicationContext)
         RecentWidget.refresh(applicationContext)
-        if (Reminder.isOn(applicationContext)) Reminder.show(applicationContext)
         Result.success()
     } catch (e: Exception) {
         if (e is CancellationException) throw e
@@ -45,15 +44,35 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     }
 }
 
+/** Once a day at the time picked in Settings: reminds to log the day's expenses, unless the reminder is off. Each run books the next one. */
+class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = try {
+        if (Reminder.isOn(applicationContext)) Reminder.show(applicationContext)
+        Result.success()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        // A failure would also fail the next run, which is chained after this one.
+        Log.w("ReminderWorker", "Reminder failed", e)
+        Result.success()
+    } finally {
+        // A stopped run is retried by WorkManager, and that retry books the next one.
+        if (!isStopped) Reminder.schedule(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+}
+
+/** The next time the clock shows [at] after [now]: later today, or tomorrow when today's has come. */
+internal fun nextAt(now: ZonedDateTime, at: LocalTime): ZonedDateTime {
+    val today = now.with(at)
+    return if (today.isAfter(now)) today else today.plusDays(1)
+}
+
 object Daily {
     private val AT: LocalTime = LocalTime.of(23, 0)
 
     /** [ExistingWorkPolicy.KEEP] leaves a run that is already booked alone, so calling it on every launch is safe. */
     fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val now = ZonedDateTime.now()
-        val today = now.with(AT)
-        val next = if (today.isAfter(now)) today else today.plusDays(1)
-        val run = OneTimeWorkRequestBuilder<DailyWorker>().setInitialDelay(Duration.between(now, next)).build()
+        val run = OneTimeWorkRequestBuilder<DailyWorker>().setInitialDelay(Duration.between(now, nextAt(now, AT))).build()
         WorkManager.getInstance(context).enqueueUniqueWork("daily", policy, run)
     }
 }
@@ -63,6 +82,18 @@ object Reminder {
     private const val CHANNEL = "reminder"
 
     suspend fun isOn(context: Context) = Settings.get(context).current().reminder
+
+    /**
+     * Books the next reminder for the time picked in Settings. [ExistingWorkPolicy.KEEP] leaves one that is already booked
+     * alone, so calling it on every launch is safe; [ExistingWorkPolicy.REPLACE] moves it after the time was changed.
+     */
+    suspend fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+        val minutes = Settings.get(context).current().reminderMinutes
+        val now = ZonedDateTime.now()
+        val next = nextAt(now, LocalTime.of(minutes / 60, minutes % 60))
+        val run = OneTimeWorkRequestBuilder<ReminderWorker>().setInitialDelay(Duration.between(now, next)).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("reminder", policy, run)
+    }
 
     fun allowed(context: Context) = android.os.Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

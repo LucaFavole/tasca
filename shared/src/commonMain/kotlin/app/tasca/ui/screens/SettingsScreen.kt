@@ -42,8 +42,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ import app.tasca.ui.AppIcons
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.CategoryUsage
 import app.tasca.ui.Platform
+import app.tasca.ui.clockText
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.theme.ColorTheme
@@ -96,6 +99,7 @@ fun SubScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit) {
     val theme by vm.theme.collectAsStateWithLifecycle()
@@ -103,6 +107,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val currency by vm.currency.collectAsStateWithLifecycle()
     var confirmErase by remember { mutableStateOf(false) }
     var editCurrency by remember { mutableStateOf(false) }
+    var pickReminderTime by remember { mutableStateOf(false) }
     var pickDefault by remember { mutableStateOf<TxnKind?>(null) }
     val balances by vm.balances.collectAsStateWithLifecycle()
     val defaults by vm.defaultAccounts.collectAsStateWithLifecycle()
@@ -110,6 +115,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
         TxnKind.entries.associateWith { k -> balances.firstOrNull { it.id == vm.defaultAccount(k) }?.name ?: "None" }
     }
     val reminder by vm.reminder.collectAsStateWithLifecycle()
+    val reminderMinutes by vm.reminderMinutes.collectAsStateWithLifecycle()
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
     val importer = platform.rememberImportPicker(vm::importExcel)
@@ -175,7 +181,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                 SectionCard {
                     ListItem(
                         headlineContent = { Text("Daily reminder") },
-                        supportingContent = { Text("At 23:00, asks if you recorded the day's expenses") },
+                        supportingContent = { Text("Asks if you recorded the day's expenses") },
                         trailingContent = {
                             Switch(reminder, { on ->
                                 vm.setReminder(on)
@@ -185,6 +191,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
+                    NavRow("Reminder time", clockText(reminderMinutes)) { pickReminderTime = true }
                 }
             }
             item {
@@ -234,6 +241,16 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
         )
     }
 
+    if (pickReminderTime) {
+        val time = rememberTimePickerState(initialHour = reminderMinutes / 60, initialMinute = reminderMinutes % 60, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { pickReminderTime = false },
+            title = { Text("Reminder time") },
+            text = { TimeInput(time) },
+            confirmButton = { TextButton(onClick = { vm.setReminderMinutes(time.hour * 60 + time.minute); pickReminderTime = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { pickReminderTime = false }) { Text("Cancel") } },
+        )
+    }
     if (editCurrency) {
         var code by remember { mutableStateOf(currency) }
         AlertDialog(

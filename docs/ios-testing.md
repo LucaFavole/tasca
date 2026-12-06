@@ -30,7 +30,7 @@ Every function there that has not been tried on an iPhone carries a `// To verif
 | `ios/IosApp.kt` | The entry points Swift calls: `mainViewController()`, `open(url)` and `reloadWidgets`. It opens `tasca.db` and `settings.preferences_pb` in the app's Documents folder, keeps links that arrive before the UI exists, records due payments when the app returns to the foreground, and keeps the reminder and the widget snapshot up to date. |
 | `ios/IosPlatform.kt` | The iOS side of the `Platform` interface the screens use: the receipt camera with Vision, the Files pickers for import and export, and the notification permission. |
 | `ios/Voice.kt` | Voice entry with `SFSpeechRecognizer` in Italian, and a "Listening…" dialog. |
-| `ios/Reminder.kt` | The repeating 23:00 notification, its "Add expense" action and the notification delegate. |
+| `ios/Reminder.kt` | The repeating daily notification, at the time picked in Settings, its "Add expense" action and the notification delegate. |
 | `ios/WidgetSnapshot.kt` | Writes `widget.json` to the App Group `group.app.tasca`, then calls `reloadWidgets`. The shared `widgetSnapshot` in `shared/src/commonMain/kotlin/app/tasca/ui/WidgetSnapshot.kt` builds the file, and `WidgetSnapshotTest` pins its format. |
 | `ui/Format.ios.kt`, `domain/Locale.ios.kt` | Dates, quantities, decimals and currency codes, through `NSDateFormatter`, `NSNumberFormatter` and `NSLocale`. |
 | `ui/Ime.ios.kt` | Tells the keypad whether the keyboard is up. |
@@ -160,7 +160,7 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 
 - [ ] **Launch prompt.** On a fresh install the reminder is on, so the first launch asks for notifications, once. Refuse: Settings shows Daily reminder off. Launch again: no second prompt.
 - [ ] **Switch.** Turn Daily reminder on in Settings. If notifications are not allowed yet, iOS asks. Refusing turns the switch off again.
-- [ ] **The 23:00 notification.** For a quick test, change `hour = 23` and `minute = 0` in `Reminder.schedule` to two minutes from now, run the app, and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the values back afterwards.
+- [ ] **The notification.** For a quick test, set Settings › Reminder time to two minutes from now and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the time back afterwards.
 - [ ] **Tap and action.** A tap on the notification opens Tasca. Long-press it and pick "Add expense": the keypad opens. Repeat both with the app force-quit first: the same screens open.
 - [ ] **In the foreground.** With Tasca open when the reminder fires, it still shows as a banner, as on Android.
 - [ ] **Off.** Turn the reminder off. In the debugger, `UNUserNotificationCenter.current().getPendingNotificationRequests` no longer lists `reminder`.

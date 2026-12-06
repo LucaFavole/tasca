@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import app.tasca.data.Ledger
 import app.tasca.domain.CategoryGuesser
@@ -51,6 +52,12 @@ class TascaApp : Application() {
         }
         WorkManager.getInstance(this).cancelUniqueWork("recurring")
         Daily.schedule(this)
+        scope.launch {
+            runCatching { Reminder.schedule(this@TascaApp) }
+            Settings.get(this@TascaApp).prefs.map { it.reminderMinutes }.distinctUntilChanged().drop(1).collect {
+                runCatching { Reminder.schedule(this@TascaApp, ExistingWorkPolicy.REPLACE) }
+            }
+        }
         scope.launch {
             Ledger.get(this@TascaApp).dao.ledgerChanges().debounce(500).collect {
                 runCatching { LeftWidget.refresh(this@TascaApp) }
