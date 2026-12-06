@@ -63,7 +63,7 @@ The repository is public, so GitHub's macOS runners cost nothing. `.github/workf
 
 The workflow covers the build, the launch, the links, the tabs and the widgets' look, in the simulator only. Every item in "Feature checks" is still to verify on an iPhone:
 - Most can be tried in the simulator first, on a Mac, to find problems early. That includes the screens and their data, the keyboard, Back, the links, Excel import and export, the reminder switch, `widget.json` after a change, and the fund data from Yahoo.
-- Some can only be tried on an iPhone: the receipt camera, the microphone and voice entry, the 23:00 notification, the widgets on the Home Screen, the control, Siri, and App Groups on a free account.
+- Some can only be tried on an iPhone: the receipt camera, the microphone and voice entry, the daily notification, the widgets on the Home Screen, the control, Siri, and App Groups on a free account.
 
 ## Prerequisites
 
