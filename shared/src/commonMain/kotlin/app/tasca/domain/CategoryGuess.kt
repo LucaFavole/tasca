@@ -37,6 +37,9 @@ class CategoryGuesser(history: List<PastExpense>) {
     private val vocabulary = HashSet<String>()
     private val size = history.size
 
+    /** Whether there is enough history for naive Bayes, which before [MIN_HISTORY] expenses guesses worse than nothing. */
+    val learned: Boolean get() = size >= MIN_HISTORY
+
     init {
         for ((i, e) in history.sortedBy { it.date }.withIndex()) {
             val key = noteKey(e.note)
@@ -70,7 +73,7 @@ class CategoryGuesser(history: List<PastExpense>) {
                 .maxWithOrNull(compareBy({ it.value[0] }, { it.value[1] }))
                 ?.let { it.key to it.value[0].toDouble() / total }
         }
-        val bayes = if (size >= MIN_HISTORY) bayes(features(note, amountCents, date), date) else emptyList()
+        val bayes = if (learned) bayes(features(note, amountCents, date), date) else emptyList()
         val ranked = (listOfNotNull(remembered?.first) + bayes + byUse).distinct().filter(::ok).take(limit)
         val pick = remembered?.takeIf { it.second >= PICK_SHARE }?.first
         return CategoryGuess(ranked, pick)
@@ -100,7 +103,7 @@ class CategoryGuesser(history: List<PastExpense>) {
     companion object {
         const val MIN_HISTORY = 30
         const val PICK_SHARE = 0.7
-        private const val ALPHA = 0.1
+        private const val ALPHA = 0.3
         private const val HALF_LIFE_DAYS = 180.0
 
         private val STOP = (
