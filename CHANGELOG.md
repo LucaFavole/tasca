@@ -8,6 +8,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Changed
 - In the typing widget, a word in your comment that happens to name a category ("cena famiglia", "aperitivo vicino casa") no longer takes over the expense unless your history agrees, and the whole comment is kept as the note. A comment that names nothing goes to the category your history makes likeliest instead of Altro, and the suggestions learn a little more boldly from your past expenses.
+- Category suggestions are more accurate: a second small model that learns from every expense you save now works alongside the old one. The suggestions update after each save instead of being rebuilt, and an expense is pre-selected only when the guess is very likely right.
 
 ## 1.2.1 - 2026-12-05
 

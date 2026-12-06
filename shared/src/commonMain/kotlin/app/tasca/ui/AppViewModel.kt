@@ -41,6 +41,8 @@ import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,7 +130,28 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
                     }
                     known = now
                     _categoryGuesser.value = LearnedGuesser(guesser, current.version + 1)
+                    if (guesser.needsRefit) refitSoon()
                 }
+        }
+    }
+
+    private var refit: Job? = null
+
+    /**
+     * After an edit or a delete, trains the guesser's softmax again from scratch in the background, once changes stop
+     * for a moment; guesses keep using the old weights until the new ones are handed over on the main thread.
+     */
+    private fun refitSoon() {
+        refit?.cancel()
+        refit = viewModelScope.launch {
+            delay(REFIT_DELAY_MS)
+            val guesser = _categoryGuesser.value.guesser
+            val input = guesser.refitInput()
+            val trained = withContext(Dispatchers.Default) { CategoryGuesser.trainSoftmax(input) }
+            guesser.refitted(input, trained)
+            val now = _categoryGuesser.value
+            if (now.guesser === guesser) _categoryGuesser.value = now.copy(version = now.version + 1)
+            if (guesser.needsRefit) refitSoon()
         }
     }
 
@@ -532,3 +555,6 @@ class Message(val text: String, val actionLabel: String? = null, val long: Boole
 
 /** More changed expenses than this at once (the first load, an import) build the guesser afresh off the main thread. */
 private const val REBUILD_AFTER = 200
+
+/** How long changes must pause before the guesser's softmax is trained again. */
+private const val REFIT_DELAY_MS = 2_000L

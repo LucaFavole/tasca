@@ -29,6 +29,9 @@ class CategoryGuessIncrementalTest {
             val sa = a.scores(query, q.amountCents, q.date)
             val sb = b.scores(query, q.amountCents, q.date)
             assertEquals(sb.keys, sa.keys)
+            val pa = a.probabilities(query, q.amountCents, q.date)
+            val pb = b.probabilities(query, q.amountCents, q.date)
+            for (c in pb.keys) assertTrue(abs(pa.getValue(c) - pb.getValue(c)) <= 1e-9, "$query, category $c")
             for (c in sa.keys) {
                 val x = sa.getValue(c); val y = sb.getValue(c)
                 assertTrue(abs(x - y) <= 1e-6 * maxOf(1.0, abs(y)), "$query, category $c: $x vs $y")
@@ -58,7 +61,31 @@ class CategoryGuessIncrementalTest {
             }
         }
         val rebuilt = CategoryGuesser(live.values.sortedWith(compareBy({ it.date }, { it.id })))
+        assertTrue(guesser.needsRefit)
+        // Guesses keep working on the old softmax weights while a refit is pending.
+        assertTrue(guesser.guess("Esselunga", 3_000, start).ranked.isNotEmpty())
+        refit(guesser)
         assertSame(guesser, rebuilt, Random(3))
+    }
+
+    @Test fun aRefitIsDroppedWhenTheGuesserChangedMeanwhile() {
+        val r = Random(2)
+        val all = (1L..60L).map { expense(r, it) }
+        val g = CategoryGuesser(all)
+        g.remove(all[0])
+        val input = g.refitInput()
+        val trained = CategoryGuesser.trainSoftmax(input)
+        g.remove(all[1])
+        g.refitted(input, trained)
+        assertTrue(g.needsRefit)
+        refit(g)
+        assertSame(g, CategoryGuesser(all.drop(2).sortedWith(compareBy({ it.date }, { it.id }))), Random(6))
+    }
+
+    private fun refit(g: CategoryGuesser) {
+        val input = g.refitInput()
+        g.refitted(input, CategoryGuesser.trainSoftmax(input))
+        assertEquals(false, g.needsRefit)
     }
 
     @Test fun removingEverythingForgetsEverything() {
@@ -75,6 +102,8 @@ class CategoryGuessIncrementalTest {
             PastExpense(notes[r.nextInt(notes.size)], 1_000, start.plus(r.nextInt(365 * 30), DateTimeUnit.DAY), 1L + r.nextInt(3), i)
         }
         val incremental = CategoryGuesser().also { g -> all.forEach { g.add(it) } }
+        // The softmax learns in the order it is given; a refit trains it in date order, as a fresh build does.
+        refit(incremental)
         assertSame(incremental, CategoryGuesser(all.sortedWith(compareBy({ it.date }, { it.id }))), Random(4))
     }
 }

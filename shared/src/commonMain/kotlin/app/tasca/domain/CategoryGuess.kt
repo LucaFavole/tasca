@@ -13,8 +13,9 @@ data class PastExpense(
 )
 
 /**
- * Up to three categories, most likely first, and [pick], the one safe to choose without asking:
- * set only when the same note went to that category at least [PICK_SHARE] of the time.
+ * Up to three categories, most likely first, and [pick], the one safe to choose without asking: before
+ * [CategoryGuesser.MIN_HISTORY] expenses, when the same note went to it at least [CategoryGuesser.PICK_SHARE] of the
+ * time; after, when the guesser is at least [CategoryGuesser.PICK_CONFIDENCE] sure.
  */
 data class CategoryGuess(val ranked: List<Long>, val pick: Long?)
 // ranked holds only categories the history used, so a new user gets fewer than three: fill the rest from defaults.
@@ -57,20 +58,66 @@ class CategoryGuesser(history: List<PastExpense> = emptyList()) {
     /** How many categories use each feature; the vocabulary is the features still used by one. */
     private val vocabulary = HashMap<String, Int>()
     private var size = 0
+
+    /** Every expense learned, counted, so the softmax can be trained again from them after an edit or a delete. */
+    private val learnedExpenses = HashMap<PastExpense, Int>()
+    private var softmax = Softmax()
+
+    /** Changes since the softmax last matched the expenses exactly; [refitted] clears it. */
+    private var changesSinceFit = 0
+
+    /** Whether an edit or delete left the softmax knowing an expense that is gone: [trainSoftmax] then [refitted]. */
+    var needsRefit = false
+        private set
     private var cachedByUse: List<Long>? = null
 
     /** Whether there is enough history for naive Bayes, which before [MIN_HISTORY] expenses guesses worse than nothing. */
     val learned: Boolean get() = size >= MIN_HISTORY
 
     init {
-        for (e in history) add(e)
+        if (history.isNotEmpty()) timed("build ${history.size}") { for (e in history) addUntimed(e) }
     }
 
     /** Learns [e]. */
-    fun add(e: PastExpense) = learn(e, +1)
+    fun add(e: PastExpense) = timed("add") { addUntimed(e) }
 
-    /** Forgets [e], which must equal an expense added before. */
-    fun remove(e: PastExpense) = learn(e, -1)
+    private fun addUntimed(e: PastExpense) {
+        learn(e, +1)
+        learnedExpenses.bump(e, 1)
+        softmax.learn(features(e.note, e.amountCents, e.date), e.categoryId)
+        changesSinceFit++
+    }
+
+    /**
+     * Forgets [e], which must equal an expense added before. Naive Bayes forgets it at once; the softmax cannot
+     * unlearn a step, so it keeps its weights until [refitted] hands it ones trained without [e].
+     */
+    fun remove(e: PastExpense) = timed("remove") {
+        learn(e, -1)
+        learnedExpenses.bump(e, -1)
+        if (learnedExpenses[e] == 0) learnedExpenses.remove(e)
+        changesSinceFit++
+        needsRefit = true
+    }
+
+    /** What [trainSoftmax] needs, taken on the thread that changes this guesser. */
+    fun refitInput(): RefitInput = RefitInput(
+        learnedExpenses.flatMap { (e, n) -> List(n) { e } }.sortedWith(compareBy({ it.date }, { it.id })), changesSinceFit,
+    )
+
+    /** Hands over weights trained from [input]; any change since then keeps [needsRefit] set for another round. */
+    fun refitted(input: RefitInput, trained: TrainedSoftmax) {
+        if (input.changes != changesSinceFit) return
+        softmax = trained.model
+        changesSinceFit = 0
+        needsRefit = false
+    }
+
+    /** The expenses to train on, oldest first, and how many changes the guesser had seen. */
+    class RefitInput internal constructor(internal val expenses: List<PastExpense>, internal val changes: Int)
+
+    /** Softmax weights trained off the guesser's thread. */
+    class TrainedSoftmax internal constructor(internal val model: Softmax)
 
     private fun learn(e: PastExpense, sign: Int) {
         val day = e.date.toEpochDays()
@@ -143,7 +190,9 @@ class CategoryGuesser(history: List<PastExpense> = emptyList()) {
     /** The best [limit] categories for this expense among [allowed] (all of them when null). */
     fun guess(
         note: String, amountCents: Long, date: LocalDate, allowed: Set<Long>? = null, limit: Int = 3,
-    ): CategoryGuess {
+    ): CategoryGuess = timed("guess") { guessUntimed(note, amountCents, date, allowed, limit) }
+
+    private fun guessUntimed(note: String, amountCents: Long, date: LocalDate, allowed: Set<Long>?, limit: Int): CategoryGuess {
         fun ok(c: Long) = allowed == null || c in allowed
         val remembered = memory[noteKey(note)]?.let { byCat ->
             val total = byCat.values.sumOf { it.size }
@@ -153,15 +202,40 @@ class CategoryGuesser(history: List<PastExpense> = emptyList()) {
                     .thenComparator { a, b -> latest.compare(a.value.maxWith(latest), b.value.maxWith(latest)) })
                 ?.let { it.key to it.value.size.toDouble() / total }
         }
-        val bayes = if (learned) bayes(features(note, amountCents, date), date) else emptyList()
-        val ranked = (listOfNotNull(remembered?.first) + bayes + byUse).distinct().filter(::ok).take(limit)
-        val pick = remembered?.takeIf { it.second >= PICK_SHARE }?.first
+        if (!learned) {
+            val ranked = (listOfNotNull(remembered?.first) + byUse).distinct().filter(::ok).take(limit)
+            return CategoryGuess(ranked, remembered?.takeIf { it.second >= PICK_SHARE }?.first)
+        }
+        val p = probabilities(note, amountCents, date).filterKeys(::ok)
+        val byModel = p.entries.sortedWith(compareBy({ -it.value }, { it.key })).map { it.key }
+        val ranked = (listOfNotNull(remembered?.first) + byModel + byUse).distinct().filter(::ok).take(limit)
+        // A note with no words leaves only the amount and the weekday, never enough to choose without asking.
+        val pick = if (noteKey(note).isEmpty()) null else best(note, p, ::ok)?.takeIf { it.second >= PICK_CONFIDENCE }?.first
         return CategoryGuess(ranked, pick)
     }
 
-    /** Categories by naive Bayes posterior, best first. */
-    private fun bayes(feats: List<Pair<String, Double>>, date: LocalDate): List<Long> =
-        scores(feats, date).sortedWith(compareBy({ -it.second }, { it.first })).map { it.first }
+    /** The likeliest category and how sure the guesser is of it, for tests measuring when to pick. */
+    internal fun best(note: String, amountCents: Long, date: LocalDate): Pair<Long, Double>? =
+        if (learned) best(note, probabilities(note, amountCents, date)) { true } else null
+
+    /** The model's probability, leaning on how often this very note went to each category. */
+    private fun best(note: String, p: Map<Long, Double>, ok: (Long) -> Boolean): Pair<Long, Double>? {
+        val shares = memory[noteKey(note)]?.let { byCat ->
+            val total = byCat.values.sumOf { it.size }.toDouble()
+            byCat.mapValues { it.value.size / total }
+        }
+        val confidence = if (shares == null) p else (p.keys + shares.keys).filter(ok)
+            .associateWith { c -> MODEL_SHARE * (p[c] ?: 0.0) + (1 - MODEL_SHARE) * (shares[c] ?: 0.0) }
+        return confidence.entries.maxWithOrNull(compareBy({ it.value }, { -it.key }))?.let { it.key to it.value }
+    }
+
+    /** Naive Bayes' and the softmax's probabilities, averaged, for the categories the history used. */
+    internal fun probabilities(note: String, amountCents: Long, date: LocalDate): Map<Long, Double> {
+        val feats = features(note, amountCents, date)
+        val nb = normalised(scores(feats, date))
+        val sm = softmax.probabilities(feats, nb.keys)
+        return nb.mapValues { (c, v) -> (v + (sm[c] ?: 0.0)) / 2 }
+    }
 
     /** Each category's log posterior, up to a constant; for tests comparing two guessers. */
     internal fun scores(note: String, amountCents: Long, date: LocalDate): Map<Long, Double> =
@@ -188,9 +262,32 @@ class CategoryGuesser(history: List<PastExpense> = emptyList()) {
         weight(newest) * 2.0.pow(((date.toEpochDays() - newest) / HALF_LIFE_DAYS).coerceIn(-1000.0, 20.0))
 
     companion object {
+        /**
+         * Receives how long a guess, an add, a remove or a refit took, in nanoseconds; null, the default, costs
+         * nothing. The Android app sets it only when `log.tag.TascaGuess` is set to DEBUG.
+         */
+        var timing: ((what: String, nanos: Long) -> Unit)? = null
+
+        internal inline fun <T> timed(what: String, block: () -> T): T {
+            val t = timing ?: return block()
+            val start = kotlin.time.TimeSource.Monotonic.markNow()
+            return block().also { t(what, start.elapsedNow().inWholeNanoseconds) }
+        }
+
+        /** Trains softmax weights from [input] alone, as a guesser built from those expenses would have them. */
+        fun trainSoftmax(input: RefitInput): TrainedSoftmax = timed("refit") {
+            TrainedSoftmax(Softmax().apply {
+                for (e in input.expenses) learn(features(e.note, e.amountCents, e.date), e.categoryId)
+            })
+        }
+
         const val MIN_HISTORY = 30
         const val PICK_SHARE = 0.7
-        private const val ALPHA = 0.3
+        /** How sure a guess must be to be picked without asking. */
+        const val PICK_CONFIDENCE = 0.8
+        /** In that confidence, the model's weight against the note's own history. */
+        private const val MODEL_SHARE = 0.3
+        private const val ALPHA = 0.1
         private const val HALF_LIFE_DAYS = 180.0
         /** How many half-lives the newest day may drift from the anchor before every weight is rescaled. */
         private const val RESCALE_AFTER = 30.0
@@ -231,3 +328,53 @@ private fun <K> MutableMap<K, Double>.add(k: K, v: Double) { this[k] = (this[k] 
 
 /** A guesser and how many changes it has learned: a new value after each, so a screen guesses again. */
 data class LearnedGuesser(val guesser: CategoryGuesser, val version: Int)
+
+/** Log probabilities, up to a constant, turned into probabilities. */
+private fun normalised(scores: List<Pair<Long, Double>>): Map<Long, Double> {
+    if (scores.isEmpty()) return emptyMap()
+    val top = scores.maxOf { it.second }
+    val e = scores.associate { (c, s) -> c to kotlin.math.exp(s - top) }
+    val sum = e.values.sum()
+    return e.mapValues { it.value / sum }
+}
+
+/**
+ * Softmax regression over the guesser's features, learning one stochastic gradient step per expense. It cannot
+ * forget an expense, so after an edit or a delete the guesser trains a new one in the background.
+ */
+internal class Softmax {
+    private val weights = HashMap<String, HashMap<Long, Double>>()
+    private val bias = HashMap<Long, Double>()
+
+    fun probabilities(feats: List<Pair<String, Double>>, categories: Collection<Long>): Map<Long, Double> {
+        if (categories.isEmpty()) return emptyMap()
+        val z = categories.associateWith { c ->
+            var s = bias[c] ?: 0.0
+            for ((f, v) in feats) s += v * (weights[f]?.get(c) ?: 0.0)
+            s
+        }
+        val top = z.values.max()
+        val e = z.mapValues { kotlin.math.exp(it.value - top) }
+        val sum = e.values.sum()
+        return e.mapValues { it.value / sum }
+    }
+
+    fun learn(feats: List<Pair<String, Double>>, y: Long) {
+        bias.getOrPut(y) { 0.0 }
+        val p = probabilities(feats, bias.keys)
+        for ((c, pc) in p) {
+            val g = pc - if (c == y) 1.0 else 0.0
+            for ((f, v) in feats) {
+                val row = weights.getOrPut(f) { HashMap() }
+                val w = row[c] ?: 0.0
+                row[c] = w - LEARNING_RATE * (v * g + L2 * w)
+            }
+            bias[c] = bias.getValue(c) - LEARNING_RATE * g
+        }
+    }
+
+    private companion object {
+        const val LEARNING_RATE = 0.5
+        const val L2 = 1e-4
+    }
+}
