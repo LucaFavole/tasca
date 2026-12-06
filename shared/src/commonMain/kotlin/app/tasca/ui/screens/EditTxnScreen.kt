@@ -326,7 +326,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         val ofKind = remember(categories, kind) { categories.filter { it.kind == kind } }
         val allowed = remember(ofKind) { ofKind.map { it.id }.toSet() }
         val guess = remember(guesser, allowed, draft.note, draft.amount, draft.date) {
-            guesser.guess(draft.note, draft.amount ?: 0, draft.date, allowed)
+            guesser.guesser.guess(draft.note, draft.amount ?: 0, draft.date, allowed)
         }
         LaunchedEffect(guess) {
             // A guess only fills an empty choice or replaces an earlier guess, and never clears one while typing.

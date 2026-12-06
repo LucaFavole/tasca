@@ -19,6 +19,7 @@ import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
 import app.tasca.data.TypedDetails
 import app.tasca.domain.CategoryGuesser
+import app.tasca.domain.LearnedGuesser
 import app.tasca.domain.InsightsCalc
 import app.tasca.domain.PastExpense
 import app.tasca.domain.StatsRange
@@ -93,11 +94,43 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val recurring = dao.recurringFlow().state(emptyList())
     val budgets = dao.budgetsFlow().state(emptyList())
 
-    /** Suggests a new transaction's category from the ones already saved; rebuilt in the background on each change. */
-    val categoryGuesser = dao.categorizedFlow()
-        .map { txns -> CategoryGuesser(txns.mapNotNull { t -> t.categoryId?.let { PastExpense(t.note, t.amountCents, t.date, it) } }) }
-        .flowOn(Dispatchers.Default)
-        .state(CategoryGuesser(emptyList()))
+    private val _categoryGuesser = MutableStateFlow(LearnedGuesser(CategoryGuesser(), 0))
+
+    /**
+     * Suggests a new transaction's category from the ones already saved. It learns each change on its own; only the
+     * first load, or a change of many expenses at once such as an import, builds it afresh in the background.
+     */
+    val categoryGuesser = _categoryGuesser.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            var known = emptyMap<Long, PastExpense>()
+            dao.categorizedFlow()
+                .map { txns ->
+                    txns.mapNotNull { t -> t.categoryId?.let { PastExpense(t.note, t.amountCents, t.date, it, t.id) } }
+                        .associateBy { it.id }
+                }
+                .flowOn(Dispatchers.Default)
+                .collect { now ->
+                    val gone = known.filter { (id, e) -> now[id] != e }.values
+                    val new = now.filter { (id, e) -> known[id] != e }.values
+                    val current = _categoryGuesser.value
+                    val guesser = if (gone.size + new.size > REBUILD_AFTER) {
+                        // Built off the main thread, and only read once handed over.
+                        withContext(Dispatchers.Default) {
+                            CategoryGuesser(now.values.sortedWith(compareBy({ it.date }, { it.id })))
+                        }
+                    } else {
+                        current.guesser.also { g ->
+                            gone.forEach(g::remove)
+                            new.sortedWith(compareBy({ it.date }, { it.id })).forEach(g::add)
+                        }
+                    }
+                    known = now
+                    _categoryGuesser.value = LearnedGuesser(guesser, current.version + 1)
+                }
+        }
+    }
 
     /** Home and Stats look at one account or, when null, the total of all accounts counted in the total. */
     val selectedAccount = MutableStateFlow<Long?>(null)
@@ -496,3 +529,6 @@ private fun andList(items: List<String>): String =
 
 /** A snackbar line, shown longer when [long]; [action] runs when its [actionLabel] is tapped. */
 class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null)
+
+/** More changed expenses than this at once (the first load, an import) build the guesser afresh off the main thread. */
+private const val REBUILD_AFTER = 200

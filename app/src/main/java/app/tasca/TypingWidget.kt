@@ -133,7 +133,7 @@ class TypingActivity : ComponentActivity() {
                 val account = defaultAccount(prefs.defaultAccounts, ledger.dao.balances().first(), TxnKind.EXPENSE)
                 val guesser = withContext(Dispatchers.Default) {
                     CategoryGuesser(ledger.dao.categorizedFlow().first().mapNotNull { t ->
-                        t.categoryId?.let { PastExpense(t.note, t.amountCents, t.date, it) }
+                        t.categoryId?.let { PastExpense(t.note, t.amountCents, t.date, it, t.id) }
                     })
                 }
                 value = Choices(ledger.dao.categories(), account, guesser)
