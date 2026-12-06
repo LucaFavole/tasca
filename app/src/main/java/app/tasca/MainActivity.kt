@@ -19,6 +19,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.work.WorkManager
 import app.tasca.data.Ledger
+import app.tasca.domain.CategoryGuesser
 import app.tasca.data.get
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
@@ -44,6 +45,10 @@ class TascaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         useStoredCurrency(this)
+        // Off unless asked for with `adb shell setprop log.tag.TascaGuess DEBUG`, so it costs nothing otherwise.
+        if (android.util.Log.isLoggable("TascaGuess", android.util.Log.DEBUG)) {
+            CategoryGuesser.timing = { what, nanos -> android.util.Log.d("TascaGuess", "$what ${nanos / 1_000} µs") }
+        }
         WorkManager.getInstance(this).cancelUniqueWork("recurring")
         Daily.schedule(this)
         scope.launch {
