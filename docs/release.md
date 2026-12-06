@@ -153,4 +153,4 @@ No workflow uploads to TestFlight. The iOS workflow builds for the simulator onl
    git restore iosApp/project.yml
    ```
 
-Before sending the build to anyone, also try the checks that the simulator cannot do on a real iPhone: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri and the control. The "Feature checks" in `docs/ios-testing.md` list them.
+Before sending the build to anyone, also try the checks that the simulator cannot do on a real iPhone: the camera, the microphone, the daily notification, the widgets on the Home Screen, Siri and the control. The "Feature checks" in `docs/ios-testing.md` list them.

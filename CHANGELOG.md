@@ -6,6 +6,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Added
+- Settings › Reminder time picks when the daily reminder arrives, on Android and on iPhone. It stays at 23:00 until you change it. Regular payments are still recorded at 23:00 on Android, whatever time the reminder has.
+
 ## 1.2.2 - 2026-12-06
 
 ### Changed

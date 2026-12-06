@@ -78,6 +78,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val currency = _currency.asStateFlow()
     private val _reminder = MutableStateFlow(stored.reminder)
     val reminder = _reminder.asStateFlow()
+    private val _reminderMinutes = MutableStateFlow(stored.reminderMinutes)
+    /** When the daily reminder arrives, in minutes after midnight. */
+    val reminderMinutes = _reminderMinutes.asStateFlow()
     private val _amountsHidden = MutableStateFlow(if (REMEMBER_HIDDEN_AMOUNTS) stored.hideAmounts else true)
     /** Whether what you have and earn is hidden; the eye in a tab's top bar and Settings switch it. */
     val amountsHidden = _amountsHidden.asStateFlow()
@@ -361,6 +364,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _reminder.value = on
     }
 
+    fun setReminderMinutes(minutes: Int) {
+        save { it.copy(reminderMinutes = minutes) }
+        _reminderMinutes.value = minutes
+    }
+
     fun setAmountsHidden(on: Boolean) {
         save { it.copy(hideAmounts = on) }
         _amountsHidden.value = on
@@ -450,7 +458,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun exportExcel(write: suspend (ByteArray) -> Boolean) = io {
         val settings = mapOf(
             "currency" to _currency.value, "theme" to _theme.value.name, "colors" to _colors.value.name, "taxRate" to taxRatePct.toString(),
-            "reminder" to _reminder.value.toString(),
+            "reminder" to _reminder.value.toString(), "reminderMinutes" to _reminderMinutes.value.toString(),
         )
         val book = ledger.exportBook(_currency.value, settings)
         if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets and settings")
@@ -463,6 +471,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         settings["colors"]?.let { t -> ColorTheme.entries.firstOrNull { it.name == t } }?.let(::setColors)
         settings["taxRate"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }?.let { taxRatePct = it }
         settings["reminder"]?.toBooleanStrictOrNull()?.let(::setReminder)
+        settings["reminderMinutes"]?.toIntOrNull()?.takeIf { it in 0 until 24 * 60 }?.let(::setReminderMinutes)
     }
 
     fun exportFileName(): String = "tasca_${today()}.xlsx"
