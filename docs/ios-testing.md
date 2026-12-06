@@ -1,6 +1,6 @@
 # Testing Tasca on iPhone
 
-Status: **built and run in the iOS simulator, not yet on an iPhone.** The iPhone code was written on Windows in October 2026, without Xcode; Windows compiles the Kotlin side but cannot link it. Since December 2026, `.github/workflows/ios.yml` builds it on GitHub's macOS runners and tries it in the simulator. What needs a real iPhone is still to verify: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri, the control, and App Groups on a free Apple account.
+Status: **built and run in the iOS simulator, not yet on an iPhone.** The iPhone code was written on Windows in October 2026, without Xcode; Windows compiles the Kotlin side but cannot link it. Since December 2026, `.github/workflows/ios.yml` builds it on GitHub's macOS runners and tries it in the simulator. What needs a real iPhone is still to verify: the camera, the microphone, the daily notification, the widgets on the Home Screen, Siri, the control, and App Groups on a free Apple account.
 
 This guide covers both sides of the iPhone app:
 - the Swift side, under `iosApp/`: the Xcode project, the app shell, the widgets, the control and the Siri shortcuts;
