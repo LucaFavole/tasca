@@ -307,7 +307,8 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
 @Composable
 private fun TypedAmount(draft: TxnDraft) {
     val text = Money.format(draft.amount ?: 0)
-    val style = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    // The line keeps the full size's height whatever size the amount is shown at, so nothing under it moves while typing.
+    val style = LocalTextStyle.current.copy(fontSize = TYPED_AMOUNT_SIZE, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
     val scale = remember { Animatable(1f) }
     val spring = motionSpring<Float>()
     val still = LocalReduceMotion.current
@@ -322,9 +323,14 @@ private fun TypedAmount(draft: TxnDraft) {
         val room = constraints.maxWidth
         // The two sizes are set in sp and worked out here, as a text that sizes itself gives a smaller part the wrong size.
         val shown = remember(text, style, room, LocalDensity.current) {
-            val full = measurer.measure(typedAmount(text, TYPED_AMOUNT_SIZE), style, softWrap = false, maxLines = 1).size.width
-            // Glyph widths don't shrink exactly with the size, hence the margin.
-            typedAmount(text, if (full <= room) TYPED_AMOUNT_SIZE else TYPED_AMOUNT_SIZE * (room * 0.97f / full))
+            // Glyph widths don't shrink exactly with the size, so a size worked out from the width is measured again.
+            var size = TYPED_AMOUNT_SIZE
+            repeat(4) {
+                val width = measurer.measure(typedAmount(text, size), style, softWrap = false, maxLines = 1).size.width
+                if (width <= room || room <= 0) return@remember typedAmount(text, size)
+                size *= room * 0.98f / width
+            }
+            typedAmount(text, size)
         }
         Text(
             shown, Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
@@ -570,9 +576,8 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
     }
     fun press(k: String) {
         haptics.keyTap()
-        draft.keyPressed(erasing = k == "⌫")
         val e = draft.expr
-        draft.expr = when (k) {
+        val typed = when (k) {
             "⌫" -> e.dropLast(1)
             "," -> {
                 val lastNumber = e.takeLastWhile { !Calc.isOperator(it) }
@@ -588,6 +593,9 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
                 if (e.takeLastWhile { !Calc.isOperator(it) }.contains(',') && decimals.length >= 2) e else e + k
             }
         }
+        // A key that changes nothing, such as a third decimal, is felt but moves nothing.
+        if (typed != e) draft.keyPressed(erasing = k == "⌫")
+        draft.expr = typed
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
         Column(Modifier.navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
