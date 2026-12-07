@@ -1,5 +1,6 @@
 package app.tasca.ui
 
+import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tasca.Features
@@ -560,7 +561,13 @@ private fun andList(items: List<String>): String =
     if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
 /** A snackbar line, shown longer when [long]; [action] runs when its [actionLabel] is tapped. */
-class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null)
+class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null) {
+    /**
+     * How long the line stays: about 4 seconds, or about 10 when [long]. One with an action, such as Undo, stays the 4
+     * seconds too; a phone set to give more time to act, as with a screen reader, stretches it by itself.
+     */
+    val duration: SnackbarDuration get() = if (long) SnackbarDuration.Long else SnackbarDuration.Short
+}
 
 /** More changed expenses than this at once (the first load, an import) build the guesser afresh off the main thread. */
 private const val REBUILD_AFTER = 200

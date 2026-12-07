@@ -36,7 +36,6 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -147,8 +146,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.messages.collect { m ->
-            val duration = if (m.action != null || m.long) SnackbarDuration.Long else SnackbarDuration.Short
-            if (snackbar.showSnackbar(m.text, m.actionLabel, duration = duration) == SnackbarResult.ActionPerformed) m.action?.invoke()
+            if (snackbar.showSnackbar(m.text, m.actionLabel, duration = m.duration) == SnackbarResult.ActionPerformed) m.action?.invoke()
         }
     }
 
