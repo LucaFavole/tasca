@@ -56,6 +56,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -64,7 +65,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import app.tasca.ui.motionSpring
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,6 +114,19 @@ class TxnDraft(kind: TxnKind) {
     var guessed by mutableStateOf(false)
     var date by mutableStateOf(today())
     var note by mutableStateOf("")
+
+    /** How many keys of the keypad were pressed; the amount pops at each one. Filling [expr] any other way leaves it alone. */
+    var keys by mutableIntStateOf(0)
+        private set
+    /** Whether the last key pressed was backspace. */
+    var erasing = false
+        private set
+
+    /** Counts a key of the keypad, [erasing] when it is backspace. */
+    fun keyPressed(erasing: Boolean) {
+        this.erasing = erasing
+        keys++
+    }
 
     val amount: Long? get() = Calc.evaluate(expr)
 
@@ -276,6 +298,61 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
     }
 }
 
+/**
+ * The amount being typed, large, with its cents and currency sign smaller, like a price tag. It always shows, also
+ * while amounts are hidden elsewhere: nobody can type a figure blind. A long amount or the phone's large text makes it
+ * smaller instead of cutting it off. Each key of the keypad makes it pop: it dips and springs back for a digit, and
+ * settles from slightly larger for backspace. An amount filled in any other way, as when a transaction opens, doesn't.
+ */
+@Composable
+private fun TypedAmount(draft: TxnDraft) {
+    val text = Money.format(draft.amount ?: 0)
+    // The line keeps the full size's height whatever size the amount is shown at, so nothing under it moves while typing.
+    val style = LocalTextStyle.current.copy(fontSize = TYPED_AMOUNT_SIZE, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val scale = remember { Animatable(1f) }
+    val spring = motionSpring<Float>()
+    val still = LocalReduceMotion.current
+    val keysAtFirst = remember { draft.keys }
+    LaunchedEffect(draft.keys) {
+        if (draft.keys == keysAtFirst || still) return@LaunchedEffect
+        scale.snapTo(if (draft.erasing) 1.05f else 0.94f)
+        scale.animateTo(1f, spring)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val measurer = rememberTextMeasurer()
+        val room = constraints.maxWidth
+        // The two sizes are set in sp and worked out here, as a text that sizes itself gives a smaller part the wrong size.
+        val shown = remember(text, style, room, LocalDensity.current) {
+            // Glyph widths don't shrink exactly with the size, so a size worked out from the width is measured again.
+            var size = TYPED_AMOUNT_SIZE
+            repeat(4) {
+                val width = measurer.measure(typedAmount(text, size), style, softWrap = false, maxLines = 1).size.width
+                if (width <= room || room <= 0) return@remember typedAmount(text, size)
+                size *= room * 0.98f / width
+            }
+            typedAmount(text, size)
+        }
+        Text(
+            shown, Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+            color = kindColor(draft.kind), maxLines = 1, softWrap = false, style = style,
+        )
+    }
+}
+
+/** [text] with its euros at [size] and, from the decimal comma on, its cents and currency sign at [CENTS_SHARE] of it. */
+private fun typedAmount(text: String, size: TextUnit) = buildAnnotatedString {
+    append(text)
+    val cents = text.lastIndexOf(',').let { if (it < 0) text.length else it }
+    addStyle(SpanStyle(fontSize = size), 0, cents)
+    addStyle(SpanStyle(fontSize = size * CENTS_SHARE), cents, text.length)
+}
+
+/** The size of the amount being typed, when it fits. */
+private val TYPED_AMOUNT_SIZE = 40.sp
+
+/** The size of the cents and the currency sign of the amount being typed, as a share of its euros'. */
+private const val CENTS_SHARE = 0.6f
+
 @Composable
 fun Label(text: String) {
     Text(
@@ -308,12 +385,8 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         }
     }
 
-    val value = draft.amount
     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            if (value != null) Money.format(value) else Money.format(0),
-            fontSize = 40.sp, fontWeight = FontWeight.Bold, color = kindColor(draft.kind), maxLines = 1,
-        )
+        TypedAmount(draft)
         if (draft.expr.any(Calc::isOperator)) {
             Text(draft.expr, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -504,7 +577,7 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
     fun press(k: String) {
         haptics.keyTap()
         val e = draft.expr
-        draft.expr = when (k) {
+        val typed = when (k) {
             "⌫" -> e.dropLast(1)
             "," -> {
                 val lastNumber = e.takeLastWhile { !Calc.isOperator(it) }
@@ -520,6 +593,9 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
                 if (e.takeLastWhile { !Calc.isOperator(it) }.contains(',') && decimals.length >= 2) e else e + k
             }
         }
+        // A key that changes nothing, such as a third decimal, is felt but moves nothing.
+        if (typed != e) draft.keyPressed(erasing = k == "⌫")
+        draft.expr = typed
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
         Column(Modifier.navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
