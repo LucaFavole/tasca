@@ -192,9 +192,9 @@ class MotionTest {
         waitForIdle()
         mainClock.autoAdvance = false
         onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
-        // The save itself runs off the clock: step frame by frame until its row is on Home.
+        // The save itself runs off the clock: step frame by frame until its row and the new total are on Home.
         val deadline = System.currentTimeMillis() + 10_000
-        while (onAllNodesWithText("Today").fetchSemanticsNodes().isEmpty()) {
+        while (onAllNodesWithText("Today").fetchSemanticsNodes().isEmpty() || onAllNodesWithText(Money.format(1_200)).fetchSemanticsNodes().isEmpty()) {
             check(System.currentTimeMillis() < deadline) { "the saved row never came" }
             Thread.sleep(20)
             mainClock.advanceTimeByFrame()
