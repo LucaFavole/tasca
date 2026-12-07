@@ -6,6 +6,8 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+## 1.2.4 - 2026-12-07
+
 ### Fixed
 - On the keypad, a long amount or the phone's large text no longer cuts the amount off: it gets smaller to fit, for a transaction and for a regular payment. ([#38](https://github.com/LucaFavole/tasca/pull/38))
 
