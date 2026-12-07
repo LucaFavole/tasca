@@ -6,6 +6,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Added
+- On iPhone, "Type an expense" saves a line like "3,20 caffè cornetto" without opening Tasca, from Siri ("Scrivi una spesa con Tasca"), the Shortcuts app, Spotlight or the Action button. It reads the line as Android's typing widget does and says what it saved. When it isn't sure of the category, it asks among its suggestions and Altro. It works only once the iPhone is unlocked.
+
 ## 1.2.3 - 2026-12-07
 
 ### Added

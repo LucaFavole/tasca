@@ -7,12 +7,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
+import app.tasca.data.Category
+import app.tasca.data.CategoryKind
 import app.tasca.data.Ledger
 import app.tasca.data.open
 import app.tasca.domain.Money
+import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
+import app.tasca.ui.TypedEntry
 import app.tasca.ui.theme.TascaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -123,6 +127,28 @@ object IosApp {
             }
         }
         return model
+    }
+
+    // To verify on a Mac: Siri's or Shortcuts' "Type an expense" saves "3,20 caffè" with Tasca closed, and the widgets show it.
+    /**
+     * The "Type an expense" shortcut: reads [text] as the typing widget does and saves it, with [category] when the user
+     * picked one after a [TypedEntry.Choose]. It may run with no screen, in a launch the shortcut started, so it sets
+     * the currency and writes widget.json itself rather than waiting for [start].
+     */
+    @Throws(Throwable::class)
+    suspend fun typeExpense(text: String, category: Long?): TypedEntry {
+        val prefs = settings.current()
+        Money.currency = prefs.currency
+        val entry = app.tasca.ui.typeExpense(ledger, prefs.defaultAccounts, text, today(), category)
+        if (entry is TypedEntry.Saved) runCatching { WidgetSnapshot.write(ledger, settings) }
+        return entry
+    }
+
+    /** The expense categories, for the shortcut's category picker. */
+    @Throws(Throwable::class)
+    suspend fun expenseCategories(): List<Category> {
+        ledger.ensureSeeded()
+        return ledger.dao.categories().filter { it.kind == CategoryKind.EXPENSE }
     }
 
     internal fun widgetsChanged() = reloadWidgets?.invoke()
