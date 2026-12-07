@@ -6,6 +6,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Added
+- iPhone: an Investment breakdown widget shows the Regions, Sectors or Company size donut, as Android's breakdown widgets do: percents only, with a legend in the medium size. A tap opens Investments › Breakdown with that donut large.
+
 ## 1.2.3 - 2026-12-07
 
 ### Added

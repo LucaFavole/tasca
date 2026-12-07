@@ -11,6 +11,7 @@ import app.tasca.data.Ledger
 import app.tasca.data.open
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.INVESTMENTS_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.theme.TascaTheme
@@ -77,7 +78,7 @@ object IosApp {
         return controller
     }
 
-    // To verify on a Mac: tasca://add opens the keypad, tasca://txn/<id> that transaction and tasca://voice listens, also on a cold launch.
+    // To verify on a Mac: tasca://add opens the keypad, tasca://txn/<id> that transaction and tasca://voice listens, and tasca://breakdown/sectors opens Investments › Breakdown, also on a cold launch.
     fun open(url: String) {
         if (!NSThread.isMainThread) return dispatch_async(dispatch_get_main_queue()) { open(url) }
         val model = vm
@@ -89,6 +90,8 @@ object IosApp {
         when (path.first()) {
             "add" -> openRoute.value = "txn"
             "txn" -> path.getOrNull(1)?.toLongOrNull()?.let { openRoute.value = "txn?id=$it" }
+            // The breakdown widget: Investments › Breakdown with that donut large, as on Android.
+            "breakdown" -> openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, path.getOrNull(1)?.uppercase()).joinToString("/")
             "voice" -> Voice.listen(
                 onHeard = { text ->
                     scope.launch {
@@ -113,7 +116,7 @@ object IosApp {
         }
         scope.launch { settings.prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().collect { (on, minutes) -> Reminder.schedule(on, minutes) } }
         scope.launch(Dispatchers.IO) {
-            settings.prefs.map { it.widgetsHideAmounts to it.defaultAccounts }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
+            settings.prefs.map { Triple(it.widgetsHideAmounts, it.defaultAccounts, it.colors) }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { _ ->
             scope.launch {

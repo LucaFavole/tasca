@@ -6,6 +6,7 @@ struct TascaWidgets: WidgetBundle {
     var body: some Widget {
         BalanceWidget()
         RecentWidget()
+        BreakdownWidget()
         QuickAddWidget()
         AddExpenseControl()
     }

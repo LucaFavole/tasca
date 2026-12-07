@@ -28,6 +28,10 @@ final class TascaUITests: XCTestCase {
         follow("tasca://txn/1")
         expect("Edit transaction", "tasca://txn/1 with the app open")
         shot("04-warm-txn")
+
+        follow("tasca://breakdown/sectors")
+        expect("Value now", "tasca://breakdown/sectors with the app open shows Investments")
+        shot("04b-warm-breakdown")
     }
 
     func testLinksFromAClosedApp() {
@@ -40,6 +44,11 @@ final class TascaUITests: XCTestCase {
         follow("tasca://txn/1")
         expect("Edit transaction", "tasca://txn/1 after the app was closed")
         shot("06-cold-txn")
+
+        app.terminate()
+        follow("tasca://breakdown/regions")
+        expect("Value now", "tasca://breakdown/regions after the app was closed shows Investments")
+        shot("06b-cold-breakdown")
 
         // The simulator has no microphone, so after the permissions the app may fall back to the keypad, as on refusal.
         app.terminate()
