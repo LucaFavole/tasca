@@ -7,10 +7,10 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Fixed
-- On the keypad, a long amount or the phone's large text no longer cuts the amount off: it gets smaller to fit, for a transaction and for a regular payment.
+- On the keypad, a long amount or the phone's large text no longer cuts the amount off: it gets smaller to fit, for a transaction and for a regular payment. ([#38](https://github.com/LucaFavole/tasca/pull/38))
 
 ### Changed
-- The amount you type on the keypad shows its cents and the currency sign smaller than its euros, like a price tag, and pops lightly at each key. It doesn't move with "Remove animations" on Android or Reduce Motion on iPhone.
+- The amount you type on the keypad shows its cents and the currency sign smaller than its euros, like a price tag, and pops lightly at each key. It doesn't move with "Remove animations" on Android or Reduce Motion on iPhone. ([#38](https://github.com/LucaFavole/tasca/pull/38))
 - "Deleted · Undo" leaves after about 4 seconds instead of 10, and one swipe no longer shows it twice in a row now and then. ([#36](https://github.com/LucaFavole/tasca/pull/36))
 
 ### Added
