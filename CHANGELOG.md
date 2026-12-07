@@ -12,6 +12,10 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - Charts move to new values instead of jumping: the slices of Home's and the investments' donuts, the bars of Stats and of a category's history, the pace bar and the share bars, in under half a second. ([#36](https://github.com/LucaFavole/tasca/pull/36))
 - When a balance or a total changes, only the digits that differ roll to their new value, on Home, Accounts and Investments. A hidden amount stays `**** €` and never moves. ([#36](https://github.com/LucaFavole/tasca/pull/36))
 - None of this moves while the screen is left alone, and with "Remove animations" on Android or Reduce Motion on iPhone everything changes at once. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+
+## 1.2.3 - 2026-12-07
+
+### Added
 - Settings › Daily reminder shows when the reminder arrives, and a tap on it picks another time, on Android and on iPhone. It stays at 23:00 until you change it, and its switch still turns it off. Regular payments are still recorded at 23:00 on Android, whatever time the reminder has.
 
 ## 1.2.2 - 2026-12-06
