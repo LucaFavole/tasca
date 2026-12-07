@@ -223,7 +223,8 @@ data class Slice(val value: Long, val color: Color, val key: Any? = null)
 
 /**
  * A ring of [slices] around [center]. When the slices change, each one grows or shrinks to its new share instead of
- * jumping there, a new one opens from nothing and one that is gone closes.
+ * jumping there, a new one opens from nothing and one that is gone closes. Slices whose order changed take their new
+ * places at once and then change size.
  */
 @Composable
 fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22.dp, center: @Composable () -> Unit) {

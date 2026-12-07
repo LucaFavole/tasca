@@ -233,14 +233,15 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                         )
                     }
                 }
-                val shown = (if (listKind == null) rows else rows.filter { it.kind == listKind }).filter { landed || it.id != saved }
-                if (shown.isEmpty()) item { EmptyHint("No transactions match") }
+                val matching = if (listKind == null) rows else rows.filter { it.kind == listKind }
+                if (matching.isEmpty()) item { EmptyHint("No transactions match") }
+                val shown = matching.filter { landed || it.id != saved }
                 shown.groupBy { it.date }.forEach { (date, dayRows) ->
                     item(key = "d$date", contentType = "day") {
                         val net = dayRows.sumOf {
                             when (it.kind) { TxnKind.INCOME -> it.amountCents; TxnKind.EXPENSE -> -it.amountCents; else -> 0 }
                         }
-                        Row(Modifier.fillMaxWidth().then(landing()).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().then(landing(saved != null)).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(relativeDay(date), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             if (net != 0L) Text(Money.signed(net), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -259,7 +260,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                             false
                         })
                         SwipeToDismissBox(
-                            swipe, modifier = landing(), enableDismissFromStartToEnd = false,
+                            swipe, modifier = landing(saved != null), enableDismissFromStartToEnd = false,
                             backgroundContent = {
                                 // Only while the row moves: at rest the row hides it, and building it for every row slows scrolling.
                                 if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
@@ -281,9 +282,14 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
     }
 }
 
-/** How a row or a day's header of the list comes, moves and goes when the list changes. */
+/**
+ * How the rows and the days' headers of the list make room while a row was [justSaved]: that row fades in and the
+ * ones below it slide down. At any other time the list changes at once, as when a period or a search replaces it or a
+ * swipe deletes a row.
+ */
 @Composable
-private fun LazyItemScope.landing(): Modifier = Modifier.animateItem(fadeInSpec = motion(250), placementSpec = motion(300), fadeOutSpec = motion(200))
+private fun LazyItemScope.landing(justSaved: Boolean): Modifier =
+    if (justSaved) Modifier.animateItem(fadeInSpec = motion(250), placementSpec = motion(300), fadeOutSpec = null) else Modifier
 
 /** The colour a transaction's row is known by: its category's, or the transfers' own. */
 @Composable

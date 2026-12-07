@@ -8,7 +8,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Added
 - The app can be felt: a light tap under each key of the keypad, a confirmation when a transaction or a regular payment is saved, a refusal while the reason shakes once when Save can't go ahead, and a light tick when you change Expenses and Income, the period, a range or a month in Stats, or swipe a row away. Settings › Vibration turns all of it off, and the phone's own switch for touch feedback silences it too.
-- A transaction you just added slides into Home's list and glows once in its category's colour, so you see where it landed. Deleting a row closes the gap, and Undo opens it again.
+- A transaction you just added slides into Home's list and glows once in its category's colour, so you see where it landed.
 - Charts move to new values instead of jumping: the slices of Home's and the investments' donuts, the bars of Stats and of a category's history, the pace bar and the share bars, in under half a second.
 - When a balance or a total changes, only the digits that differ roll to their new value, on Home, Accounts and Investments. A hidden amount stays `**** €` and never moves.
 - None of this moves while the screen is left alone, and with "Remove animations" on Android or Reduce Motion on iPhone everything changes at once.

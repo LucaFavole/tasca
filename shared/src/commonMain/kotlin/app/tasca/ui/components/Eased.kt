@@ -24,11 +24,13 @@ internal class Eased<T>(initial: T, private val mix: (from: T, to: T, t: Float) 
     val value: T get() = if (t.value >= 1f) to else mix(from, to, t.value)
 
     suspend fun moveTo(target: T, spec: AnimationSpec<Float>) {
-        if (target == to) return
-        from = value
-        to = target
-        t.snapTo(0f)
-        t.animateTo(1f, spec)
+        if (target != to) {
+            from = value
+            to = target
+            t.snapTo(0f)
+        }
+        // Also when the target is the one already headed for: a move that was cut short goes on to its end.
+        if (t.value < 1f) t.animateTo(1f, spec)
     }
 }
 
