@@ -6,7 +6,20 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
+import app.tasca.data.TxnRow
+import app.tasca.ui.LocalReduceMotion
+import app.tasca.ui.components.rememberHaptics
+import app.tasca.ui.motion
+import app.tasca.ui.theme.LocalMoneyColors
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +119,15 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
     val categories by vm.categories.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val narrowed by vm.homeNarrowed.collectAsStateWithLifecycle()
+    val haptics = rememberHaptics()
+    val saved by vm.savedTxn.collectAsStateWithLifecycle()
+    // The row just saved joins the list one frame after the rest, so that it slides in among them instead of being
+    // there already when Home comes back.
+    var landed by remember(saved) { mutableStateOf(saved == null) }
+    LaunchedEffect(saved) {
+        withFrameNanos { }
+        landed = true
+    }
     // Deprecated for NavigationEventHandler, but on Android this one is androidx.activity's BackHandler, and the app's
     // activity 1.9 does not dispatch navigation events.
     @OptIn(ExperimentalComposeUiApi::class)
@@ -154,7 +176,10 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                             HomeView.CATEGORIES to Icons.Outlined.DonutLarge,
                             HomeView.TRANSACTIONS to Icons.AutoMirrored.Outlined.ViewList,
                         ).forEachIndexed { i, (v, icon) ->
-                            SegmentedButton(view == v, { vm.homeView.value = v }, SegmentedButtonDefaults.itemShape(i, 2), icon = {}) {
+                            SegmentedButton(view == v, {
+                                if (view != v) haptics.tick()
+                                vm.homeView.value = v
+                            }, SegmentedButtonDefaults.itemShape(i, 2), icon = {}) {
                                 Icon(icon, if (v == HomeView.CATEGORIES) "Categories" else "Transactions", Modifier.size(20.dp))
                             }
                         }
@@ -168,6 +193,8 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                     listOf(TxnKind.EXPENSE to spent, TxnKind.INCOME to earned).forEachIndexed { i, (k, cents) ->
                         val on = if (view == HomeView.CATEGORIES) kind == k else listKind == k
                         SegmentedButton(on, {
+                            // In the list a second tap on a kind shows both again, which is a change too.
+                            if (!on || view == HomeView.TRANSACTIONS) haptics.tick()
                             if (view == HomeView.CATEGORIES) vm.homeKind.value = k
                             else vm.homeListKind.value = if (listKind == k) null else k
                         }, SegmentedButtonDefaults.itemShape(i, 2), icon = {}) {
@@ -183,8 +210,8 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                 val sum = totals.sumOf { it.totalCents }
                 if (totals.isEmpty()) item { EmptyHint("Nothing in this period") }
                 else item {
-                    Donut(totals.map { Slice(it.totalCents, Color(it.color)) }, Modifier.fillMaxWidth().height(170.dp)) {
-                        MoneyText(sum, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, compact = true)
+                    Donut(totals.map { Slice(it.totalCents, Color(it.color), it.categoryId) }, Modifier.fillMaxWidth().height(170.dp)) {
+                        MoneyText(sum, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, compact = true, rolling = true)
                     }
                 }
                 totals.forEach { t ->
@@ -206,14 +233,14 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                         )
                     }
                 }
-                val shown = if (listKind == null) rows else rows.filter { it.kind == listKind }
+                val shown = (if (listKind == null) rows else rows.filter { it.kind == listKind }).filter { landed || it.id != saved }
                 if (shown.isEmpty()) item { EmptyHint("No transactions match") }
                 shown.groupBy { it.date }.forEach { (date, dayRows) ->
                     item(key = "d$date", contentType = "day") {
                         val net = dayRows.sumOf {
                             when (it.kind) { TxnKind.INCOME -> it.amountCents; TxnKind.EXPENSE -> -it.amountCents; else -> 0 }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().then(landing()).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(relativeDay(date), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             if (net != 0L) Text(Money.signed(net), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -221,12 +248,18 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                     items(dayRows, key = { it.id }, contentType = { "txn" }) { row ->
                         // Never settle as dismissed: the delete removes the row anyway, and the state is saved under the row's
                         // key, so a row brought back by Undo would otherwise return still swiped away and stop swiping.
+                        var swipedAway by remember { mutableStateOf(false) }
                         val swipe = rememberSwipeToDismissBoxState(confirmValueChange = {
-                            if (it == SwipeToDismissBoxValue.EndToStart) vm.deleteTxnUndoable(row.id)
+                            if (it == SwipeToDismissBoxValue.EndToStart) {
+                                // Felt once, at the point where the swipe deletes; the same swipe may ask again as it ends.
+                                if (!swipedAway) haptics.threshold()
+                                swipedAway = true
+                                vm.deleteTxnUndoable(row.id)
+                            }
                             false
                         })
                         SwipeToDismissBox(
-                            swipe, enableDismissFromStartToEnd = false,
+                            swipe, modifier = landing(), enableDismissFromStartToEnd = false,
                             backgroundContent = {
                                 // Only while the row moves: at rest the row hides it, and building it for every row slows scrolling.
                                 if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
@@ -238,7 +271,8 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                                 }
                             },
                         ) {
-                            Box(Modifier.background(MaterialTheme.colorScheme.background)) { TxnItem(row, selected) { onEditTxn(row.id) } }
+                            val glow = if (row.id == saved) Modifier.savedGlow(rowColor(row)) else Modifier
+                            Box(Modifier.background(MaterialTheme.colorScheme.background).then(glow)) { TxnItem(row, selected) { onEditTxn(row.id) } }
                         }
                     }
                 }
@@ -246,6 +280,36 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
         }
     }
 }
+
+/** How a row or a day's header of the list comes, moves and goes when the list changes. */
+@Composable
+private fun LazyItemScope.landing(): Modifier = Modifier.animateItem(fadeInSpec = motion(250), placementSpec = motion(300), fadeOutSpec = motion(200))
+
+/** The colour a transaction's row is known by: its category's, or the transfers' own. */
+@Composable
+private fun rowColor(row: TxnRow): Color =
+    if (row.kind == TxnKind.TRANSFER) LocalMoneyColors.current.transfer else Color(row.categoryColor ?: 0xFF888888.toInt())
+
+/**
+ * A wash of [color] behind the row just saved, which fades away in a second. While the phone reduces motion it stays
+ * still for that second and then goes.
+ */
+@Composable
+private fun Modifier.savedGlow(color: Color): Modifier {
+    val still = LocalReduceMotion.current
+    val strength = remember { Animatable(SAVED_GLOW) }
+    LaunchedEffect(Unit) {
+        if (still) {
+            delay(1000)
+            strength.snapTo(0f)
+        } else strength.animateTo(0f, tween(1000))
+    }
+    val shape = MaterialTheme.shapes.medium
+    return drawBehind { drawOutline(shape.createOutline(size, layoutDirection, this), color, alpha = strength.value) }
+}
+
+/** How strongly the saved row is washed in its colour at first. */
+private const val SAVED_GLOW = 0.15f
 
 /** Title-bar dropdown: Total or one account, with its balance, which is hidden with the other amounts unless the account is [alwaysShown]. */
 @Composable
@@ -277,19 +341,26 @@ fun AccountPicker(balances: List<AccountBalance>, selected: Long?, showBalance: 
 @Composable
 fun PeriodBar(period: Period, onChange: (Period) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
     Row(verticalAlignment = Alignment.CenterVertically) {
         val stepping = period.kind != PeriodKind.ALL
-        IconButton(onClick = { onChange(period.shift(-1)) }, enabled = stepping) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous") }
+        IconButton(onClick = { haptics.tick(); onChange(period.shift(-1)) }, enabled = stepping) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous") }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             TextButton(onClick = { open = true }) {
                 Text(period.label(), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
                 Icon(Icons.Outlined.ArrowDropDown, null)
             }
             DropdownMenu(open, { open = false }) {
-                PeriodKind.entries.forEach { k -> DropdownMenuItem({ Text(k.label) }, { onChange(Period.of(k)); open = false }) }
+                PeriodKind.entries.forEach { k ->
+                    DropdownMenuItem({ Text(k.label) }, {
+                        if (k != period.kind) haptics.tick()
+                        onChange(Period.of(k))
+                        open = false
+                    })
+                }
             }
         }
-        IconButton(onClick = { onChange(period.shift(1)) }, enabled = stepping) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next") }
+        IconButton(onClick = { haptics.tick(); onChange(period.shift(1)) }, enabled = stepping) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next") }
     }
 }
 

@@ -73,6 +73,8 @@ import app.tasca.ui.formatDate
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.ShareBar
+import app.tasca.ui.components.eased
+import app.tasca.ui.components.rememberHaptics
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.theme.LocalMoneyColors
 import kotlinx.datetime.DateTimeUnit
@@ -86,6 +88,7 @@ import kotlin.math.abs
 fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit) {
     val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
     val range by vm.statsRange.collectAsStateWithLifecycle()
+    val haptics = rememberHaptics()
     var picking by remember { mutableStateOf(false) }
     val totals by vm.statsTotals.collectAsStateWithLifecycle()
     val insights by vm.insights.collectAsStateWithLifecycle()
@@ -103,7 +106,10 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
             ranges = {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
-                        FilterChip(range.preset == n, { vm.statsRange.value = StatsRange.last(n) }, label = { Text(label) })
+                        FilterChip(range.preset == n, {
+                            if (range.preset != n) haptics.tick()
+                            vm.statsRange.value = StatsRange.last(n)
+                        }, label = { Text(label) })
                     }
                     FilterChip(
                         range.preset == null, { picking = true },
@@ -169,17 +175,19 @@ private fun ThisMonth(ins: Insights) {
     }
 }
 
-/** Spent so far against a whole usual month; the tick marks where a usual month would be by today. */
+/** Spent so far against a whole usual month; the tick marks where a usual month would be by today. New figures slide both there. */
 @Composable
 private fun PaceBar(spent: Long, usualToday: Long, usualMonth: Long, color: Color) {
     val track = MaterialTheme.colorScheme.surfaceVariant
     val marker = MaterialTheme.colorScheme.onSurface
+    val max = maxOf(usualMonth, spent).toFloat()
+    val filled = eased(spent / max)
+    val mark = eased(usualToday / max)
     Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-        val max = maxOf(usualMonth, spent).toFloat()
         val r = CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        drawRoundRect(color, size = Size(size.width * spent / max, size.height), cornerRadius = r)
-        val x = size.width * usualToday / max
+        drawRoundRect(color, size = Size(size.width * filled(), size.height), cornerRadius = r)
+        val x = size.width * mark()
         drawRect(marker, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
     }
 }
@@ -263,10 +271,18 @@ private fun Months(range: StatsRange, totals: List<MonthTotal>, month: YearMonth
 /** One month of [MonthBars]: the bars drawn side by side, each a value and its colour. */
 internal class MonthBar(val month: YearMonth, val bars: List<Pair<Long, Color>>)
 
-/** Bars for each month, all on one scale. Tapping a month picks it; [selected] stands out. */
+/**
+ * Bars for each month, all on one scale. Tapping a month picks it; [selected] stands out. When the values change, each
+ * bar rises or sinks to its new height, and a month that wasn't shown before rises from nothing.
+ */
 @Composable
 internal fun MonthBars(months: List<MonthBar>, selected: YearMonth, onSelect: (YearMonth) -> Unit) {
+    val haptics = rememberHaptics()
     val max = months.maxOfOrNull { m -> m.bars.maxOf { it.first } }?.coerceAtLeast(1) ?: 1
+    // Each bar's height as a share of the chart's, by month and place.
+    val heights = eased(months.flatMap { m -> m.bars.mapIndexed { j, (value, _) -> (m.month to j) to value.toFloat() / max } }.toMap()) { from, to, t ->
+        to.mapValues { (bar, height) -> (from[bar] ?: 0f).let { it + (height - it) * t } }
+    }
     // With many months only every few have room for a name. The picked month always has its own, and then the named
     // months beside it give theirs up, as a name may be wider than its month.
     val labelEvery = (months.size + 7) / 8
@@ -278,7 +294,10 @@ internal fun MonthBars(months: List<MonthBar>, selected: YearMonth, onSelect: (Y
             Column(
                 Modifier.weight(1f)
                     .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, MaterialTheme.shapes.small)
-                    .selectable(on, role = Role.RadioButton) { onSelect(m.month) }
+                    .selectable(on, role = Role.RadioButton) {
+                        if (!on) haptics.tick()
+                        onSelect(m.month)
+                    }
                     .semantics { contentDescription = m.month.format(LONG_MONTH) }
                     .padding(top = 6.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -287,8 +306,9 @@ internal fun MonthBars(months: List<MonthBar>, selected: YearMonth, onSelect: (Y
                     val gap = 2.dp.toPx()
                     val bar = ((size.width * 0.7f - gap * (m.bars.size - 1)) / m.bars.size).coerceAtMost(16.dp.toPx())
                     val left = (size.width - bar * m.bars.size - gap * (m.bars.size - 1)) / 2
-                    m.bars.forEachIndexed { j, (value, color) ->
-                        val h = size.height * value / max
+                    val shares = heights()
+                    m.bars.forEachIndexed { j, (_, color) ->
+                        val h = size.height * (shares[m.month to j] ?: 0f)
                         drawRoundRect(color, Offset(left + j * (bar + gap), size.height - h), Size(bar, h), CornerRadius(3.dp.toPx()))
                     }
                 }
