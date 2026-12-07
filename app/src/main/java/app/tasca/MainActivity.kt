@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import app.tasca.data.Ledger
 import app.tasca.domain.CategoryGuesser
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -51,6 +53,12 @@ class TascaApp : Application() {
         }
         WorkManager.getInstance(this).cancelUniqueWork("recurring")
         Daily.schedule(this)
+        scope.launch {
+            // At launch a reminder already booked is kept; turning it on or off, or a new time, books it again or removes it.
+            Settings.get(this@TascaApp).prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().withIndex().collect { (change, _) ->
+                runCatching { Reminder.schedule(this@TascaApp, if (change == 0) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE) }
+            }
+        }
         scope.launch {
             Ledger.get(this@TascaApp).dao.ledgerChanges().debounce(500).collect {
                 runCatching { LeftWidget.refresh(this@TascaApp) }

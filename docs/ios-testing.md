@@ -1,6 +1,6 @@
 # Testing Tasca on iPhone
 
-Status: **built and run in the iOS simulator, not yet on an iPhone.** The iPhone code was written on Windows in October 2026, without Xcode; Windows compiles the Kotlin side but cannot link it. Since December 2026, `.github/workflows/ios.yml` builds it on GitHub's macOS runners and tries it in the simulator. What needs a real iPhone is still to verify: the camera, the microphone, the 23:00 notification, the widgets on the Home Screen, Siri, the control, and App Groups on a free Apple account.
+Status: **built and run in the iOS simulator, not yet on an iPhone.** The iPhone code was written on Windows in October 2026, without Xcode; Windows compiles the Kotlin side but cannot link it. Since December 2026, `.github/workflows/ios.yml` builds it on GitHub's macOS runners and tries it in the simulator. What needs a real iPhone is still to verify: the camera, the microphone, the daily notification, the widgets on the Home Screen, Siri, the control, and App Groups on a free Apple account.
 
 This guide covers both sides of the iPhone app:
 - the Swift side, under `iosApp/`: the Xcode project, the app shell, the widgets, the control and the Siri shortcuts;
@@ -30,7 +30,7 @@ Every function there that has not been tried on an iPhone carries a `// To verif
 | `ios/IosApp.kt` | The entry points Swift calls: `mainViewController()`, `open(url)` and `reloadWidgets`. It opens `tasca.db` and `settings.preferences_pb` in the app's Documents folder, keeps links that arrive before the UI exists, records due payments when the app returns to the foreground, and keeps the reminder and the widget snapshot up to date. |
 | `ios/IosPlatform.kt` | The iOS side of the `Platform` interface the screens use: the receipt camera with Vision, the Files pickers for import and export, and the notification permission. |
 | `ios/Voice.kt` | Voice entry with `SFSpeechRecognizer` in Italian, and a "Listening…" dialog. |
-| `ios/Reminder.kt` | The repeating 23:00 notification, its "Add expense" action and the notification delegate. |
+| `ios/Reminder.kt` | The repeating daily notification, at the time picked in Settings, its "Add expense" action and the notification delegate. |
 | `ios/WidgetSnapshot.kt` | Writes `widget.json` to the App Group `group.app.tasca`, then calls `reloadWidgets`. The shared `widgetSnapshot` in `shared/src/commonMain/kotlin/app/tasca/ui/WidgetSnapshot.kt` builds the file, and `WidgetSnapshotTest` pins its format. |
 | `ui/Format.ios.kt`, `domain/Locale.ios.kt` | Dates, quantities, decimals and currency codes, through `NSDateFormatter`, `NSNumberFormatter` and `NSLocale`. |
 | `ui/Ime.ios.kt` | Tells the keypad whether the keyboard is up. |
@@ -63,7 +63,7 @@ The repository is public, so GitHub's macOS runners cost nothing. `.github/workf
 
 The workflow covers the build, the launch, the links, the tabs and the widgets' look, in the simulator only. Every item in "Feature checks" is still to verify on an iPhone:
 - Most can be tried in the simulator first, on a Mac, to find problems early. That includes the screens and their data, the keyboard, Back, the links, Excel import and export, the reminder switch, `widget.json` after a change, and the fund data from Yahoo.
-- Some can only be tried on an iPhone: the receipt camera, the microphone and voice entry, the 23:00 notification, the widgets on the Home Screen, the control, Siri, and App Groups on a free account.
+- Some can only be tried on an iPhone: the receipt camera, the microphone and voice entry, the daily notification, the widgets on the Home Screen, the control, Siri, and App Groups on a free account.
 
 ## Prerequisites
 
@@ -159,8 +159,8 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 ### Reminder and notifications
 
 - [ ] **Launch prompt.** On a fresh install the reminder is on, so the first launch asks for notifications, once. Refuse: Settings shows Daily reminder off. Launch again: no second prompt.
-- [ ] **Switch.** Turn Daily reminder on in Settings. If notifications are not allowed yet, iOS asks. Refusing turns the switch off again.
-- [ ] **The 23:00 notification.** For a quick test, change `hour = 23` and `minute = 0` in `Reminder.schedule` to two minutes from now, run the app, and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the values back afterwards.
+- [ ] **Switch.** Turn Daily reminder on in Settings. If notifications are not allowed yet, iOS asks. Refusing turns the switch off again. While it is on, the row shows the time and a tap on it opens the time; while it is off, the row reads "Off" and a tap on it does nothing.
+- [ ] **The notification.** For a quick test, tap Settings › Daily reminder and set the time to two minutes from now and lock the phone. The notification "Have you recorded all of today's expenses?" with "Tap to check your day" arrives. Put the time back afterwards.
 - [ ] **Tap and action.** A tap on the notification opens Tasca. Long-press it and pick "Add expense": the keypad opens. Repeat both with the app force-quit first: the same screens open.
 - [ ] **In the foreground.** With Tasca open when the reminder fires, it still shows as a banner, as on Android.
 - [ ] **Off.** Turn the reminder off. In the debugger, `UNUserNotificationCenter.current().getPendingNotificationRequests` no longer lists `reminder`.

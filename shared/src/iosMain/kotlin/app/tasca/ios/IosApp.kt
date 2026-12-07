@@ -111,7 +111,7 @@ object IosApp {
         scope.launch(Dispatchers.IO) {
             ledger.dao.ledgerChanges().debounce(500).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
-        scope.launch { settings.prefs.map { it.reminder }.distinctUntilChanged().collect { Reminder.schedule(it) } }
+        scope.launch { settings.prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().collect { (on, minutes) -> Reminder.schedule(on, minutes) } }
         scope.launch(Dispatchers.IO) {
             settings.prefs.map { it.widgetsHideAmounts to it.defaultAccounts }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
@@ -119,7 +119,7 @@ object IosApp {
             scope.launch {
                 runCatching { ledger.postDueRecurring() }
                 runCatching { WidgetSnapshot.write(ledger, settings) }
-                Reminder.schedule(settings.current().reminder)
+                settings.current().let { Reminder.schedule(it.reminder, it.reminderMinutes) }
             }
         }
         return model

@@ -24,7 +24,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 **Quick entry**
 - Voice entry in Italian, through the phone's speech recognizer.
 - Scan a receipt to fill in a new expense.
-- A daily reminder at 23:00 asks whether you have recorded the day's expenses.
+- A daily reminder asks whether you have recorded the day's expenses, at 23:00 or at the time you pick.
 
 **Investments**
 - Stocks and ETFs, found by ISIN, ticker or name. Buy more and Sell record the fee, the gain and the tax on it for you.

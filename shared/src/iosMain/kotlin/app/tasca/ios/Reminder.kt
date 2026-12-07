@@ -1,5 +1,6 @@
 package app.tasca.ios
 
+import app.tasca.ui.DEFAULT_REMINDER_MINUTES
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSDateComponents
 import platform.UserNotifications.UNAuthorizationOptionAlert
@@ -30,13 +31,15 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import kotlin.coroutines.resume
 
-/** The 23:00 reminder, with the texts and the "Add expense" action of Android's Reminder in Daily.kt. */
+/** The daily reminder, with the texts and the "Add expense" action of Android's Reminder in Daily.kt. */
 internal object Reminder {
     private const val ID = "reminder"
     const val ADD = "add"
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
     /** The center keeps only a weak reference to its delegate. */
     private var delegate: TapDelegate? = null
+    /** The time last booked, in minutes after midnight, for when iOS answers the permission question. */
+    private var minutes = DEFAULT_REMINDER_MINUTES
 
     // To verify on a Mac: a tap on the reminder opens Home, its "Add expense" action the keypad, also from a cold launch.
     fun install(onLink: (String) -> Unit) {
@@ -49,9 +52,10 @@ internal object Reminder {
         )
     }
 
-    // To verify on a Mac: with the reminder on and notifications allowed, it arrives at 23:00 every day; off removes it.
+    // To verify on a Mac: with the reminder on and notifications allowed, it arrives every day at the time picked in Settings, 23:00 unless changed; off removes it.
     /** Adds or removes the repeating request. Asking again replaces it, so this can run on every launch. */
-    fun schedule(on: Boolean) {
+    fun schedule(on: Boolean, minutes: Int) {
+        this.minutes = minutes
         if (!on) return center.removePendingNotificationRequestsWithIdentifiers(listOf(ID))
         val content = UNMutableNotificationContent().apply {
             setTitle("Have you recorded all of today's expenses?")
@@ -60,8 +64,8 @@ internal object Reminder {
             setSound(UNNotificationSound.defaultSound)
         }
         val at = NSDateComponents().apply {
-            hour = 23
-            minute = 0
+            hour = (minutes / 60).toLong()
+            minute = (minutes % 60).toLong()
         }
         val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(at, repeats = true)
         center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(ID, content, trigger), withCompletionHandler = null)
@@ -78,7 +82,7 @@ internal object Reminder {
     fun ask(onAnswer: (Boolean) -> Unit) {
         center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge) { granted, _ ->
             dispatch_async(dispatch_get_main_queue()) {
-                if (granted) schedule(true)
+                if (granted) schedule(true, minutes)
                 onAnswer(granted)
             }
         }

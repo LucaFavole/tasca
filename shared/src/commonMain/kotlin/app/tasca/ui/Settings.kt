@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.tasca.data.TxnKind
@@ -34,6 +35,8 @@ data class Prefs(
     val colors: ColorTheme = ColorTheme.VIOLET,
     /** Whether what you have and earn is hidden: balances, the month's totals and investments. */
     val hideAmounts: Boolean = false,
+    /** When the daily reminder arrives, in minutes after midnight: 23:00 unless changed. */
+    val reminderMinutes: Int = DEFAULT_REMINDER_MINUTES,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -41,6 +44,12 @@ data class Prefs(
     /** Whether a balance widget hides [figure]: while amounts are hidden, every figure but the account [main], the default expense account. */
     fun widgetHides(figure: WidgetFigure, main: Long?): Boolean = widgetsHideAmounts && figure != main?.let { WidgetFigure.Account(it) }
 }
+
+/** 23:00, when the daily reminder arrives unless another time is picked. */
+const val DEFAULT_REMINDER_MINUTES = 23 * 60
+
+/** [minutes] after midnight as a 24-hour time, such as "23:00". */
+fun clockText(minutes: Int): String = "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
 
 /** The accounts picked in Settings › Default accounts; null where none was picked. Transfers use the expense one. */
 data class DefaultAccounts(val expense: Long? = null, val income: Long? = null) {
@@ -76,6 +85,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val CURRENCY = stringPreferencesKey("currency")
         private val TAX_RATE = floatPreferencesKey("taxRate")
         private val REMINDER = booleanPreferencesKey("reminder")
+        private val REMINDER_MINUTES = intPreferencesKey("reminderMinutes")
         private val ASKED_NOTIFICATIONS = booleanPreferencesKey("askedNotifications")
         private val HIDE_AMOUNTS = booleanPreferencesKey("hideAmounts")
         private val DEFAULT_EXPENSE_ACCOUNT = longPreferencesKey("defaultExpenseAccount")
@@ -90,6 +100,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 currency = this[CURRENCY] ?: d.currency,
                 taxRatePct = this[TAX_RATE]?.toDouble() ?: d.taxRatePct,
                 reminder = this[REMINDER] ?: d.reminder,
+                reminderMinutes = this[REMINDER_MINUTES]?.takeIf { it in 0 until 24 * 60 } ?: d.reminderMinutes,
                 askedNotifications = this[ASKED_NOTIFICATIONS] ?: d.askedNotifications,
                 hideAmounts = this[HIDE_AMOUNTS] ?: d.hideAmounts,
                 defaultAccounts = DefaultAccounts(this[DEFAULT_EXPENSE_ACCOUNT], this[DEFAULT_INCOME_ACCOUNT]),
@@ -107,6 +118,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[CURRENCY] = p.currency
             this[TAX_RATE] = p.taxRatePct.toFloat()
             this[REMINDER] = p.reminder
+            this[REMINDER_MINUTES] = p.reminderMinutes
             this[ASKED_NOTIFICATIONS] = p.askedNotifications
             this[HIDE_AMOUNTS] = p.hideAmounts
             putOrRemove(DEFAULT_EXPENSE_ACCOUNT, p.defaultAccounts.expense)
