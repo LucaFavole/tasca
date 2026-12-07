@@ -252,10 +252,13 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                         var swipedAway by remember { mutableStateOf(false) }
                         val swipe = rememberSwipeToDismissBoxState(confirmValueChange = {
                             if (it == SwipeToDismissBoxValue.EndToStart) {
-                                // Felt once, at the point where the swipe deletes; the same swipe may ask again as it ends.
-                                if (!swipedAway) haptics.threshold()
+                                // Once: the same swipe asks again as it ends, and a second delete racing the first
+                                // would show "Deleted" twice, one after the other.
+                                if (!swipedAway) {
+                                    haptics.threshold()
+                                    vm.deleteTxnUndoable(row.id)
+                                }
                                 swipedAway = true
-                                vm.deleteTxnUndoable(row.id)
                             }
                             false
                         })
