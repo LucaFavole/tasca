@@ -21,6 +21,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import app.tasca.domain.Money
+import app.tasca.ui.components.rememberRoll
+import app.tasca.ui.components.rolling
 
 /** Whether the app opens with Hide amounts as it was left. When false, it opens with amounts hidden every time. */
 internal const val REMEMBER_HIDDEN_AMOUNTS = true
@@ -76,23 +78,37 @@ fun quantity(value: Double): String = if (LocalAmountsHidden.current) MASK else 
  * A Text whose [text] may hold figures from [money], [signedMoney] or [quantity]. While they are hidden, a screen
  * reader hears "Amount hidden" in place of the asterisks. The words replace the node's text, so they merge into a row
  * like any other text.
+ *
+ * With [rolls], the cents the text is worth, its digits roll to a new amount as [Roll] describes, in figures of one
+ * width each, so that the ones that stay don't shift.
  */
 @Composable
 fun AmountsText(
     text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, fontWeight: FontWeight? = null,
     textAlign: TextAlign? = null, maxLines: Int = Int.MAX_VALUE, softWrap: Boolean = true,
-    style: TextStyle = LocalTextStyle.current, autoSize: TextAutoSize? = null,
-) = Text(
-    text, if (MASK in text) modifier.clearAndSetSemantics { this.text = AnnotatedString(spokenAmounts(text)) } else modifier,
-    color = color, fontWeight = fontWeight, textAlign = textAlign, maxLines = maxLines, softWrap = softWrap, style = style, autoSize = autoSize,
-)
+    style: TextStyle = LocalTextStyle.current, autoSize: TextAutoSize? = null, rolls: Long? = null,
+) {
+    val spoken = if (MASK in text) modifier.clearAndSetSemantics { this.text = AnnotatedString(spokenAmounts(text)) } else modifier
+    if (rolls == null) {
+        Text(text, spoken, color = color, fontWeight = fontWeight, textAlign = textAlign, maxLines = maxLines, softWrap = softWrap, style = style, autoSize = autoSize)
+    } else {
+        val roll = rememberRoll(text, rolls)
+        Text(
+            text, spoken.rolling(roll), color = color, fontWeight = fontWeight, textAlign = textAlign, maxLines = maxLines, softWrap = softWrap,
+            style = style.copy(fontFeatureSettings = TABULAR_FIGURES), autoSize = autoSize, onTextLayout = roll::laidOut,
+        )
+    }
+}
 
-/** An amount on its own, read as "Amount hidden" while amounts are hidden. */
+/** The font feature that gives every digit the same width. */
+private const val TABULAR_FIGURES = "tnum"
+
+/** An amount on its own, read as "Amount hidden" while amounts are hidden. With [rolling], its digits roll to a new amount. */
 @Composable
 fun MoneyText(
     cents: Long, modifier: Modifier = Modifier, color: Color = Color.Unspecified, style: TextStyle = LocalTextStyle.current,
-    fontWeight: FontWeight? = null, signed: Boolean = false, compact: Boolean = false,
-) = AmountsText(if (signed) signedMoney(cents) else money(cents, compact), modifier, color, fontWeight, style = style)
+    fontWeight: FontWeight? = null, signed: Boolean = false, compact: Boolean = false, rolling: Boolean = false,
+) = AmountsText(if (signed) signedMoney(cents) else money(cents, compact), modifier, color, fontWeight, style = style, rolls = cents.takeIf { rolling })
 
 /** [text] as it is read aloud: "Amount hidden" for a hidden amount alone, else each one as "hidden amount", and a hidden quantity as "hidden". */
 internal fun spokenAmounts(text: String): String {

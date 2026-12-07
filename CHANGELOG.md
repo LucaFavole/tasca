@@ -10,6 +10,22 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, "Type an expense" saves a line like "3,20 caffè cornetto" without opening Tasca, from Siri ("Scrivi una spesa con Tasca"), the Shortcuts app, Spotlight or the Action button. It reads the line as Android's typing widget does and says what it saved. When it isn't sure of the category, it asks among its suggestions and Altro. It works only once the iPhone is unlocked.
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
+## 1.2.4 - 2026-12-07
+
+### Fixed
+- On the keypad, a long amount or the phone's large text no longer cuts the amount off: it gets smaller to fit, for a transaction and for a regular payment. ([#38](https://github.com/LucaFavole/tasca/pull/38))
+
+### Changed
+- The amount you type on the keypad shows its cents and the currency sign smaller than its euros, like a price tag, and pops lightly at each key. It doesn't move with "Remove animations" on Android or Reduce Motion on iPhone. ([#38](https://github.com/LucaFavole/tasca/pull/38))
+- "Deleted · Undo" leaves after about 4 seconds instead of 10, and one swipe no longer shows it twice in a row now and then. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+
+### Added
+- The app can be felt: a light tap under each key of the keypad, a confirmation when a transaction or a regular payment is saved, a refusal while the reason shakes once when Save can't go ahead, and a light tick when you change Expenses and Income, the period, a range or a month in Stats, or swipe a row away. Settings › Vibration turns all of it off, and the phone's own switch for touch feedback silences it too. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- A transaction you just added slides into Home's list and glows once in its category's colour, so you see where it landed. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- Charts move to new values instead of jumping: the slices of Home's and the investments' donuts, the bars of Stats and of a category's history, the pace bar and the share bars, in under half a second. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- When a balance or a total changes, only the digits that differ roll to their new value, on Home, Accounts and Investments. A hidden amount stays `**** €` and never moves. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- None of this moves while the screen is left alone, and with "Remove animations" on Android or Reduce Motion on iPhone everything changes at once. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+
 ## 1.2.3 - 2026-12-07
 
 ### Added

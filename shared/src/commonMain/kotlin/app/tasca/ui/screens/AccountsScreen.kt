@@ -154,12 +154,12 @@ fun AccountsScreen(
                             },
                             first = {
                                 MoneyText(
-                                    cash, fontWeight = FontWeight.SemiBold,
+                                    cash, fontWeight = FontWeight.SemiBold, rolling = true,
                                     color = if (cash < 0) LocalMoneyColors.current.expense else MaterialTheme.colorScheme.onSurface,
                                 )
                             },
                             separator = { if (p != null) Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant) },
-                            second = { if (p != null) MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                            second = { if (p != null) MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, rolling = true) },
                             stackedAlignment = Alignment.End,
                             modifier = Modifier.weight(1f),
                         )

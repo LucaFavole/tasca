@@ -36,7 +36,6 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -45,6 +44,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +57,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.ui.components.LocalVibration
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -102,8 +107,15 @@ fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
+    val vibration by vm.vibration.collectAsStateWithLifecycle()
+    // Read again when the app comes back, as the phone's setting may have changed meanwhile.
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    val reduceMotion = key(resumes) { systemReducesMotion() }
     TascaTheme(theme, colors) {
-        CompositionLocalProvider(LocalAmountsHidden provides amountsHidden) { AppRoot(vm, platform, openRoute) }
+        CompositionLocalProvider(
+            LocalAmountsHidden provides amountsHidden, LocalVibration provides vibration, LocalReduceMotion provides reduceMotion,
+        ) { AppRoot(vm, platform, openRoute) }
     }
 }
 
@@ -134,8 +146,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.messages.collect { m ->
-            val duration = if (m.action != null || m.long) SnackbarDuration.Long else SnackbarDuration.Short
-            if (snackbar.showSnackbar(m.text, m.actionLabel, duration = duration) == SnackbarResult.ActionPerformed) m.action?.invoke()
+            if (snackbar.showSnackbar(m.text, m.actionLabel, duration = m.duration) == SnackbarResult.ActionPerformed) m.action?.invoke()
         }
     }
 

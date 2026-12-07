@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -49,6 +50,7 @@ import app.tasca.ui.MoneyText
 import app.tasca.domain.Money
 import app.tasca.ui.AmountsText
 import app.tasca.ui.money
+import kotlin.jvm.JvmName
 import app.tasca.ui.AppIcons
 import app.tasca.ui.theme.LocalMoneyColors
 
@@ -146,7 +148,7 @@ fun SideBySideOrStacked(
 /**
  * [cents] in [style], bold and on one line. It is hidden with the other amounts unless [alwaysShown]. A long amount or the phone's large text makes it smaller instead of
  * breaking it over two lines, where a balance is easy to misread. Only where even the smallest size is too wide, such as
- * a narrow split screen, is its end cut off.
+ * a narrow split screen, is its end cut off. When the amount changes, the digits that differ roll to their new value.
  */
 @Composable
 fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, alwaysShown: Boolean = false) {
@@ -157,6 +159,7 @@ fun Amount(cents: Long, style: TextStyle, modifier: Modifier = Modifier, color: 
         // The line shrinks with the text, so a smaller amount doesn't sit in a gap.
         style = style.copy(lineHeight = 1.25.em),
         autoSize = TextAutoSize.StepBased(maxFontSize = style.fontSize),
+        rolls = cents,
     )
 }
 
@@ -215,22 +218,30 @@ fun TxnItem(row: TxnRow, perspectiveAccountId: Long? = null, onClick: () -> Unit
     }
 }
 
-data class Slice(val value: Long, val color: Color)
+/** One part of a [Donut]. [key] tells which part of the ring it was before a change, such as a category's id; without one it is its place in the list. */
+data class Slice(val value: Long, val color: Color, val key: Any? = null)
 
+/**
+ * A ring of [slices] around [center]. When the slices change, each one grows or shrinks to its new share instead of
+ * jumping there, a new one opens from nothing and one that is gone closes. Slices whose order changed take their new
+ * places at once and then change size.
+ */
 @Composable
 fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22.dp, center: @Composable () -> Unit) {
     val track = MaterialTheme.colorScheme.surfaceVariant
+    val shares = eased(donutShares(slices), ::mixShares)
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val stroke = thickness.toPx()
             val d = size.minDimension - stroke
             val topLeft = Offset((size.width - d) / 2, (size.height - d) / 2)
-            if (slices.none { it.value > 0 }) {
+            val parts = shares()
+            if (parts.none { it.share > 0f }) {
                 drawArc(track, 0f, 360f, false, topLeft, Size(d, d), style = Stroke(stroke))
                 return@Canvas
             }
-            val arcs = donutArcs(slices.map { it.value })
-            slices.forEachIndexed { i, s ->
+            val arcs = donutArcs(parts.map { it.share })
+            parts.forEachIndexed { i, s ->
                 val arc = arcs[i]
                 if (arc.sweep > 0f) {
                     drawArc(s.color, arc.start, arc.sweep, false, topLeft, Size(d, d), style = Stroke(stroke, cap = StrokeCap.Butt))
@@ -241,6 +252,29 @@ fun Donut(slices: List<Slice>, modifier: Modifier = Modifier, thickness: Dp = 22
     }
 }
 
+/** A part of a donut as it is drawn: [share] of the ring, from 0 to 1. */
+internal data class DonutShare(val key: Any, val share: Float, val color: Color)
+
+/** The parts of [slices] worth drawing, each with its share of their total; none when nothing is above 0. */
+internal fun donutShares(slices: List<Slice>): List<DonutShare> {
+    val total = slices.sumOf { maxOf(it.value, 0L) }.toFloat()
+    return slices.mapIndexedNotNull { i, s -> if (s.value > 0) DonutShare(s.key ?: i, s.value / total, s.color) else null }
+}
+
+/**
+ * The parts of a donut [t] of the way [from] one set [to] another: a part in both changes its share and colour, a new
+ * one grows from nothing in its new place, and one that is gone shrinks to nothing after the others.
+ */
+internal fun mixShares(from: List<DonutShare>, to: List<DonutShare>, t: Float): List<DonutShare> {
+    val before = from.associateBy { it.key }
+    val after = to.mapTo(HashSet()) { it.key }
+    val staying = to.map { now ->
+        val was = before[now.key]
+        if (was == null) now.copy(share = now.share * t) else now.copy(share = was.share + (now.share - was.share) * t, color = lerp(was.color, now.color, t))
+    }
+    return staying + from.filter { it.key !in after }.map { it.copy(share = it.share * (1f - t)) }
+}
+
 /** Where a donut part is drawn, in degrees clockwise from 3 o'clock as canvases count them; nothing when [sweep] is 0. */
 data class DonutArc(val start: Float, val sweep: Float)
 
@@ -249,8 +283,12 @@ data class DonutArc(val start: Float, val sweep: Float)
  * A part too small to see still gets a sliver, so it never leaves a blank notch in the ring; a value of 0 or less
  * gets none.
  */
-fun donutArcs(values: List<Long>): List<DonutArc> {
-    val total = values.filter { it > 0 }.sum().toFloat()
+fun donutArcs(values: List<Long>): List<DonutArc> = donutArcs(values.map { it.toFloat() })
+
+/** [donutArcs] for parts that are already shares of a whole. */
+@JvmName("donutArcsOfShares")
+internal fun donutArcs(values: List<Float>): List<DonutArc> {
+    val total = values.filter { it > 0 }.sum()
     if (total <= 0f) return values.map { DonutArc(-90f, 0f) }
     val gap = if (values.count { it > 0 } > 1) 2f else 0f
     val sweeps = values.map { if (it > 0) maxOf(360f * it / total, gap + 1.5f) else 0f }
@@ -262,11 +300,16 @@ fun donutArcs(values: List<Long>): List<DonutArc> {
     }
 }
 
-/** A thin bar filled to [fraction] of its width, over a track. */
+/** A thin bar filled to [fraction] of its width, over a track. A new [fraction] slides the fill there. */
 @Composable
 fun ShareBar(fraction: Float, color: Color) {
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(CircleShape).background(color))
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val filled = eased(fraction.coerceIn(0f, 1f))
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
+        drawRect(track)
+        val width = size.width * filled()
+        val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        if (width > 0f) drawRoundRect(color, Offset(left, 0f), Size(width, size.height), CornerRadius(size.height / 2))
     }
 }
 
