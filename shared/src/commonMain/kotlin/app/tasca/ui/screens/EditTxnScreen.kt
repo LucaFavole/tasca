@@ -1,6 +1,13 @@
 package app.tasca.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import app.tasca.ui.LocalReduceMotion
+import app.tasca.ui.components.rememberHaptics
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -284,6 +291,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
     val accounts = balances.filter { !it.deleted || it.id == draft.accountId || it.id == draft.toAccountId }
 
     LaunchedEffect(accounts.size, draft.kind) {
@@ -294,7 +302,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer").forEachIndexed { i, (k, label) ->
             SegmentedButton(draft.kind == k, {
-                if (draft.kind != k) { draft.categoryId = null; draft.guessed = false }
+                if (draft.kind != k) { draft.categoryId = null; draft.guessed = false; haptics.tick() }
                 draft.kind = k
             }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
         }
@@ -466,10 +474,35 @@ fun NewCategoryDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     )
 }
 
+/**
+ * The keys, the line that says why Save did nothing, and Save. Each key and Save can be felt: a key as a light tap,
+ * Save as a confirmation, or as a refusal with the [error] line shaking once when the draft is [blocked].
+ */
 @Composable
-fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, onSave: () -> Unit) {
+fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Boolean = { draft.problem() != null }, onSave: () -> Unit) {
     val showKeys = !imeVisible()
+    val haptics = rememberHaptics()
+    val still = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    // In dp, to the side of where the line rests.
+    val shake = remember { Animatable(0f) }
+    fun save() {
+        if (blocked()) {
+            haptics.reject()
+            if (!still) scope.launch {
+                shake.snapTo(0f)
+                shake.animateTo(0f, keyframes {
+                    durationMillis = 200
+                    4f at 33
+                    -4f at 100
+                    4f at 167
+                })
+            }
+        } else haptics.confirm()
+        onSave()
+    }
     fun press(k: String) {
+        haptics.keyTap()
         val e = draft.expr
         draft.expr = when (k) {
             "⌫" -> e.dropLast(1)
@@ -490,7 +523,12 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, onSave: () -> Uni
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
         Column(Modifier.navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (error != null) {
+                Text(
+                    error, Modifier.graphicsLayer { translationX = shake.value.dp.toPx() },
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (showKeys) listOf(
                 listOf("7", "8", "9", "÷"),
                 listOf("4", "5", "6", "×"),
@@ -515,7 +553,7 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, onSave: () -> Uni
                     }
                 }
             }
-            Button(onClick = onSave, modifier = Modifier.fillMaxWidth().height(48.dp), shape = MaterialTheme.shapes.medium) {
+            Button(onClick = ::save, modifier = Modifier.fillMaxWidth().height(48.dp), shape = MaterialTheme.shapes.medium) {
                 Text(saveLabel, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }

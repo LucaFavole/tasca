@@ -137,7 +137,7 @@ private fun LargeChart(title: String, parts: List<DonutPart>, colorOf: (PartColo
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(16.dp))
         Donut(
-            parts.map { Arc(it.cents, colorOf(it.color)) },
+            parts.map { Arc(it.cents, colorOf(it.color), it.label) },
             Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.8f).aspectRatio(1f), thickness = 30.dp,
         ) {
             val top = parts.first()
@@ -171,7 +171,7 @@ private fun LargeChart(title: String, parts: List<DonutPart>, colorOf: (PartColo
  */
 @Composable
 private fun ChartDonut(parts: List<DonutPart>, colorOf: (PartColor) -> Color, modifier: Modifier) {
-    Donut(parts.map { Arc(it.cents, colorOf(it.color)) }, modifier, thickness = 14.dp) {
+    Donut(parts.map { Arc(it.cents, colorOf(it.color), it.label) }, modifier, thickness = 14.dp) {
         val top = parts.first()
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density)) {
             Column(Modifier.padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
