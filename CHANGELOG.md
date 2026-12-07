@@ -7,11 +7,11 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
-- The app can be felt: a light tap under each key of the keypad, a confirmation when a transaction or a regular payment is saved, a refusal while the reason shakes once when Save can't go ahead, and a light tick when you change Expenses and Income, the period, a range or a month in Stats, or swipe a row away. Settings › Vibration turns all of it off, and the phone's own switch for touch feedback silences it too.
-- A transaction you just added slides into Home's list and glows once in its category's colour, so you see where it landed.
-- Charts move to new values instead of jumping: the slices of Home's and the investments' donuts, the bars of Stats and of a category's history, the pace bar and the share bars, in under half a second.
-- When a balance or a total changes, only the digits that differ roll to their new value, on Home, Accounts and Investments. A hidden amount stays `**** €` and never moves.
-- None of this moves while the screen is left alone, and with "Remove animations" on Android or Reduce Motion on iPhone everything changes at once.
+- The app can be felt: a light tap under each key of the keypad, a confirmation when a transaction or a regular payment is saved, a refusal while the reason shakes once when Save can't go ahead, and a light tick when you change Expenses and Income, the period, a range or a month in Stats, or swipe a row away. Settings › Vibration turns all of it off, and the phone's own switch for touch feedback silences it too. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- A transaction you just added slides into Home's list and glows once in its category's colour, so you see where it landed. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- Charts move to new values instead of jumping: the slices of Home's and the investments' donuts, the bars of Stats and of a category's history, the pace bar and the share bars, in under half a second. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- When a balance or a total changes, only the digits that differ roll to their new value, on Home, Accounts and Investments. A hidden amount stays `**** €` and never moves. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- None of this moves while the screen is left alone, and with "Remove animations" on Android or Reduce Motion on iPhone everything changes at once. ([#36](https://github.com/LucaFavole/tasca/pull/36))
 - Settings › Daily reminder shows when the reminder arrives, and a tap on it picks another time, on Android and on iPhone. It stays at 23:00 until you change it, and its switch still turns it off. Regular payments are still recorded at 23:00 on Android, whatever time the reminder has.
 
 ## 1.2.2 - 2026-12-06
