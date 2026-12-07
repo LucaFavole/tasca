@@ -45,11 +45,11 @@ struct TypeExpenseIntent: AppIntent {
     // To verify on an iPhone: "Scrivi una spesa con Tasca", then "3,20 caffè", saves it, and the widgets show it.
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        var entry = try await IosApp.shared.typeExpense(text: line, category: category.map { KotlinLong(value: $0.id) })
+        var entry = try await IosApp.shared.typeExpense(text: line, category: category.map { KotlinLong(value: Int64($0.id)) })
         if let choose = entry as? TypedEntryChoose {
-            let options = choose.categories.map { ExpenseCategory(id: $0.id, name: $0.name) }
+            let options = choose.categories.map { ExpenseCategory(id: Int($0.id), name: $0.name) }
             let picked = try await $category.requestDisambiguation(among: options, dialog: "Which category?")
-            entry = try await IosApp.shared.typeExpense(text: line, category: KotlinLong(value: picked.id))
+            entry = try await IosApp.shared.typeExpense(text: line, category: KotlinLong(value: Int64(picked.id)))
         }
         if let saved = entry as? TypedEntrySaved {
             WidgetCenter.shared.reloadAllTimelines()
@@ -67,7 +67,8 @@ struct ExpenseCategory: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Category"
     static let defaultQuery = ExpenseCategoryQuery()
 
-    let id: Int64
+    // Int, not Int64: App Intents doesn't accept Int64 as an entity id.
+    let id: Int
     let name: String
 
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
@@ -75,13 +76,13 @@ struct ExpenseCategory: AppEntity {
 
 struct ExpenseCategoryQuery: EntityQuery {
     @MainActor
-    func entities(for identifiers: [Int64]) async throws -> [ExpenseCategory] {
+    func entities(for identifiers: [Int]) async throws -> [ExpenseCategory] {
         try await suggestedEntities().filter { identifiers.contains($0.id) }
     }
 
     @MainActor
     func suggestedEntities() async throws -> [ExpenseCategory] {
-        try await IosApp.shared.expenseCategories().map { ExpenseCategory(id: $0.id, name: $0.name) }
+        try await IosApp.shared.expenseCategories().map { ExpenseCategory(id: Int($0.id), name: $0.name) }
     }
 }
 
