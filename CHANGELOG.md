@@ -11,7 +11,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Changed
 - The amount you type on the keypad shows its cents and the currency sign smaller than its euros, like a price tag, and pops lightly at each key. It doesn't move with "Remove animations" on Android or Reduce Motion on iPhone.
-- "Deleted · Undo" leaves after about 4 seconds instead of 10. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- "Deleted · Undo" leaves after about 4 seconds instead of 10, and one swipe no longer shows it twice in a row now and then. ([#36](https://github.com/LucaFavole/tasca/pull/36))
 
 ### Added
 - The app can be felt: a light tap under each key of the keypad, a confirmation when a transaction or a regular payment is saved, a refusal while the reason shakes once when Save can't go ahead, and a light tick when you change Expenses and Income, the period, a range or a month in Stats, or swipe a row away. Settings › Vibration turns all of it off, and the phone's own switch for touch feedback silences it too. ([#36](https://github.com/LucaFavole/tasca/pull/36))
