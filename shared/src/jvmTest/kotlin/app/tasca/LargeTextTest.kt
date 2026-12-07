@@ -4,7 +4,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -141,6 +145,20 @@ class LargeTextTest {
             for (label in listOf("Total", "3M", "6M", "1Y", "Custom")) assertWhole(hasText(label), "Stats' $label at ${(scale * 100).toInt()} %")
             if (scale == 1f) assertEquals(middle("Total"), middle("Custom"), "Stats' top row")
             if (scale == 2f) png("stats-top-row-200")
+        }
+    }
+
+    /** Settings' Vibration row breaks no word, whatever the text size. */
+    @Test fun settingsKeepsItsVibrationRowWhole() {
+        for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            investments(scale)
+            onNodeWithContentDescription("Settings").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("Default accounts")
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Vibration"))
+            waitForIdle()
+            assertEquals(emptyList(), brokenWords(), "Settings at ${(scale * 100).toInt()} %")
+            if (scale == 2f) png("settings-vibration-200")
+            if (scale == 1f) png("settings-vibration")
         }
     }
 

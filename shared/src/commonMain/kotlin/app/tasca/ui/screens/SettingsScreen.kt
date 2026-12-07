@@ -119,6 +119,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val reminder by vm.reminder.collectAsStateWithLifecycle()
     val reminderMinutes by vm.reminderMinutes.collectAsStateWithLifecycle()
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
+    val vibration by vm.vibration.collectAsStateWithLifecycle()
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
     val importer = platform.rememberImportPicker(vm::importExcel)
     val exporter = platform.rememberExportPicker(vm::exportExcel)
@@ -175,6 +176,16 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         headlineContent = { Text("Hide amounts") },
                         supportingContent = { Text("Shows asterisks in place of your total, your balances, the month's totals and your investments. Your default expense account's balance, single transactions, budgets and Stats stay visible.") },
                         trailingContent = { Switch(amountsHidden, vm::setAmountsHidden) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
+            item {
+                SectionCard {
+                    ListItem(
+                        headlineContent = { Text("Vibration") },
+                        supportingContent = { Text("A light tap under the keypad's keys, on Save and when you change a choice.") },
+                        trailingContent = { Switch(vibration, vm::setVibration) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }

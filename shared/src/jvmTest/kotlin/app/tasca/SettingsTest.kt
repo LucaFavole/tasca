@@ -44,6 +44,17 @@ class SettingsTest {
         assertEquals(2L, now.defaultAccounts.of(TxnKind.TRANSFER))
     }
 
+    @Test fun vibrationStartsOnAndStaysOffOnceTurnedOff() = runTest {
+        val file = Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString()
+        val settings = Settings.at(file)
+        assertEquals(true, settings.current().vibration)
+        settings.update { it.copy(vibration = false, hideAmounts = true) }
+        assertEquals(false, settings.current().vibration)
+        // Another setting written later leaves it off.
+        settings.update { it.copy(currency = "CHF") }
+        assertEquals(Prefs(currency = "CHF", hideAmounts = true, vibration = false), settings.current())
+    }
+
     @Test fun colorThemeStartsAsVioletAndKeepsTheChoice() = runTest {
         val settings = fresh()
         assertEquals(ColorTheme.VIOLET, settings.current().colors)

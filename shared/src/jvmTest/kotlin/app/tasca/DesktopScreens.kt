@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -82,10 +85,26 @@ internal fun ComposeUiTest.assertWhole(matching: SemanticsMatcher, what: String)
     assertTrue(width <= layout.layoutInput.constraints.maxWidth, "$what needs $width px of ${layout.layoutInput.constraints.maxWidth}")
 }
 
-/** The whole app, as the phone shows it, at [PX_PER_DP] and [fontScale]. */
+/** The whole app, as the phone shows it, at [PX_PER_DP] and [fontScale]. Its vibrations go to [haptics], when one is given. */
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.showApp(vm: AppViewModel, fontScale: Float = 1f) = setContent {
-    CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) { TascaUi(vm, NoPlatform, mutableStateOf(null)) }
+internal fun ComposeUiTest.showApp(vm: AppViewModel, fontScale: Float = 1f, haptics: HapticFeedback? = null) = setContent {
+    CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) {
+        if (haptics == null) TascaUi(vm, NoPlatform, mutableStateOf(null))
+        else CompositionLocalProvider(LocalHapticFeedback provides haptics) { TascaUi(vm, NoPlatform, mutableStateOf(null)) }
+    }
+}
+
+/** A phone that keeps what it was asked to vibrate, in order, instead of vibrating. */
+internal class RecordedHaptics : HapticFeedback {
+    val felt = mutableListOf<HapticFeedbackType>()
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) { felt += hapticFeedbackType }
+}
+
+/** The screen's pixels, to tell whether two moments look the same. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.pixels(): List<Int> {
+    val image = onAllNodes(isRoot()).onLast().captureToImage().toAwtImage()
+    return image.getRGB(0, 0, image.width, image.height, null, 0, image.width).toList()
 }
 
 internal val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

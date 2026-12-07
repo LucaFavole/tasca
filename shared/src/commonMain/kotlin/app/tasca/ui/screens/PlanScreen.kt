@@ -272,7 +272,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
         }
-        Keypad(draft, "Save", error, dropUnlessResumed {
+        Keypad(draft, "Save", error, blocked = { draft.problem() != null || draft.note.isBlank() }, onSave = dropUnlessResumed {
             error = draft.problem() ?: if (draft.note.isBlank()) "Give it a name" else null
             if (error != null) return@dropUnlessResumed
             val n = every.toIntOrNull()?.coerceAtLeast(1) ?: 1

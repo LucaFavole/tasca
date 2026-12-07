@@ -1,5 +1,6 @@
 package app.tasca.ui
 
+import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tasca.Features
@@ -41,6 +42,7 @@ import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +86,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     private val _amountsHidden = MutableStateFlow(if (REMEMBER_HIDDEN_AMOUNTS) stored.hideAmounts else true)
     /** Whether what you have and earn is hidden; the eye in a tab's top bar and Settings switch it. */
     val amountsHidden = _amountsHidden.asStateFlow()
+    private val _vibration = MutableStateFlow(stored.vibration)
+    val vibration = _vibration.asStateFlow()
     private val _defaultAccounts = MutableStateFlow(stored.defaultAccounts)
     val defaultAccounts = _defaultAccounts.asStateFlow()
 
@@ -374,6 +378,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _amountsHidden.value = on
     }
 
+    fun setVibration(on: Boolean) {
+        save { it.copy(vibration = on) }
+        _vibration.value = on
+    }
+
     /** True only the first time: the launch prompt for notifications is shown once. */
     suspend fun firstNotificationPrompt(): Boolean = !settings.update { it.copy(askedNotifications = true) }.askedNotifications
 
@@ -397,7 +406,22 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     suspend fun txn(id: Long): Txn? = withContext(Dispatchers.IO) { dao.txn(id) }
     suspend fun recurringById(id: Long): Recurring? = withContext(Dispatchers.IO) { dao.recurring(id) }
 
-    fun saveTxn(t: Txn) = io { dao.upsertTxn(t) }
+    /**
+     * The transaction just added, for Home to show where it landed; null again after [SAVED_TXN_MILLIS]. An edit, or
+     * a deleted transaction that Undo puts back, keeps its id and is not shown as new.
+     */
+    val savedTxn = MutableStateFlow<Long?>(null)
+
+    fun saveTxn(t: Txn) = io {
+        val id = dao.upsertTxn(t)
+        if (t.id == 0L) {
+            savedTxn.value = id
+            viewModelScope.launch {
+                delay(SAVED_TXN_MILLIS)
+                savedTxn.compareAndSet(id, null)
+            }
+        }
+    }
     fun deleteTxn(id: Long) = io { dao.deleteTxn(id); say("Deleted") }
 
     /** Deletes from a swipe, offering Undo, which puts the same transaction back. */
@@ -537,7 +561,16 @@ private fun andList(items: List<String>): String =
     if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
 /** A snackbar line, shown longer when [long]; [action] runs when its [actionLabel] is tapped. */
-class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null)
+class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null) {
+    /**
+     * How long the line stays: about 4 seconds, or about 10 when [long]. One with an action, such as Undo, stays the 4
+     * seconds too; a phone set to give more time to act, as with a screen reader, stretches it by itself.
+     */
+    val duration: SnackbarDuration get() = if (long) SnackbarDuration.Long else SnackbarDuration.Short
+}
 
 /** More changed expenses than this at once (the first load, an import) build the guesser afresh off the main thread. */
 private const val REBUILD_AFTER = 200
+
+/** How long Home may show a new transaction as just saved: the screen change, then a second of glow. */
+private const val SAVED_TXN_MILLIS = 2500L

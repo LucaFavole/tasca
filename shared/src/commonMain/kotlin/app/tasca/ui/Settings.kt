@@ -37,6 +37,8 @@ data class Prefs(
     val hideAmounts: Boolean = false,
     /** When the daily reminder arrives, in minutes after midnight: 23:00 unless changed. */
     val reminderMinutes: Int = DEFAULT_REMINDER_MINUTES,
+    /** Whether keys, Save and choices give a light vibration. */
+    val vibration: Boolean = true,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -88,6 +90,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val REMINDER_MINUTES = intPreferencesKey("reminderMinutes")
         private val ASKED_NOTIFICATIONS = booleanPreferencesKey("askedNotifications")
         private val HIDE_AMOUNTS = booleanPreferencesKey("hideAmounts")
+        private val VIBRATION = booleanPreferencesKey("vibration")
         private val DEFAULT_EXPENSE_ACCOUNT = longPreferencesKey("defaultExpenseAccount")
         private val DEFAULT_INCOME_ACCOUNT = longPreferencesKey("defaultIncomeAccount")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
@@ -103,6 +106,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 reminderMinutes = this[REMINDER_MINUTES]?.takeIf { it in 0 until 24 * 60 } ?: d.reminderMinutes,
                 askedNotifications = this[ASKED_NOTIFICATIONS] ?: d.askedNotifications,
                 hideAmounts = this[HIDE_AMOUNTS] ?: d.hideAmounts,
+                vibration = this[VIBRATION] ?: d.vibration,
                 defaultAccounts = DefaultAccounts(this[DEFAULT_EXPENSE_ACCOUNT], this[DEFAULT_INCOME_ACCOUNT]),
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
@@ -121,6 +125,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[REMINDER_MINUTES] = p.reminderMinutes
             this[ASKED_NOTIFICATIONS] = p.askedNotifications
             this[HIDE_AMOUNTS] = p.hideAmounts
+            this[VIBRATION] = p.vibration
             putOrRemove(DEFAULT_EXPENSE_ACCOUNT, p.defaultAccounts.expense)
             putOrRemove(DEFAULT_INCOME_ACCOUNT, p.defaultAccounts.income)
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
