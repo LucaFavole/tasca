@@ -6,8 +6,16 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Changed
+- "Deleted · Undo" leaves after about 4 seconds instead of 10, and one swipe no longer shows it twice in a row now and then. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+
 ### Added
 - iPhone: an Investment breakdown widget shows the Regions, Sectors or Company size donut, as Android's breakdown widgets do: percents only, with a legend in the medium size. A tap opens Investments › Breakdown with that donut large.
+- The app can be felt: a light tap under each key of the keypad, a confirmation when a transaction or a regular payment is saved, a refusal while the reason shakes once when Save can't go ahead, and a light tick when you change Expenses and Income, the period, a range or a month in Stats, or swipe a row away. Settings › Vibration turns all of it off, and the phone's own switch for touch feedback silences it too. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- A transaction you just added slides into Home's list and glows once in its category's colour, so you see where it landed. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- Charts move to new values instead of jumping: the slices of Home's and the investments' donuts, the bars of Stats and of a category's history, the pace bar and the share bars, in under half a second. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- When a balance or a total changes, only the digits that differ roll to their new value, on Home, Accounts and Investments. A hidden amount stays `**** €` and never moves. ([#36](https://github.com/LucaFavole/tasca/pull/36))
+- None of this moves while the screen is left alone, and with "Remove animations" on Android or Reduce Motion on iPhone everything changes at once. ([#36](https://github.com/LucaFavole/tasca/pull/36))
 
 ## 1.2.3 - 2026-12-07
 
