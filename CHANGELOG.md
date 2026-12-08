@@ -6,6 +6,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Changed
+- In the bar at the foot, the selected tab's pill slides to the tab you pick instead of fading, and that tab's screen comes in from the side its tab is on. Nothing slides with "Remove animations" on Android or Reduce Motion on iPhone.
+
 ## 1.2.4 - 2026-12-07
 
 ### Fixed
