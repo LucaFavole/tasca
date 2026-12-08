@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -381,7 +382,10 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
             SegmentedButton(draft.kind == k, {
                 if (draft.kind != k) { draft.categoryId = null; draft.guessed = false; haptics.tick() }
                 draft.kind = k
-            }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
+            }, SegmentedButtonDefaults.itemShape(i, 3)) {
+                // At large text a word too wide for its button shrinks instead of breaking across two lines.
+                Text(label, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(maxFontSize = LocalTextStyle.current.fontSize))
+            }
         }
     }
 

@@ -162,6 +162,18 @@ class LargeTextTest {
         }
     }
 
+    /** A new transaction's Expense, Income and Transfer buttons each keep their word whole, whatever the text size. */
+    @Test fun theKindButtonsKeepTheirWordsWhole() {
+        for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            showApp(AppViewModel(ledger(), tempSettings()), scale)
+            waitFor("Expenses")
+            onNodeWithContentDescription("Add transaction").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("New transaction")
+            for (kind in listOf("Expense", "Income", "Transfer")) assertWhole(hasText(kind), "$kind at ${(scale * 100).toInt()} %")
+            if (scale == 2f) png("kind-buttons-200")
+        }
+    }
+
     /** At the usual text size each pair of figures stays side by side, as it always was. */
     @Test fun atTheUsualTextSizeEachPairOfFiguresStaysOnOneLine() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         investments(1f)
