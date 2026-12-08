@@ -2,18 +2,30 @@ package app.tasca.ios
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
+import app.tasca.data.Category
+import app.tasca.data.CategoryKind
 import app.tasca.data.Ledger
 import app.tasca.data.open
 import app.tasca.domain.Money
+import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.Message
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
+import app.tasca.ui.TypedEntry
+import app.tasca.ui.TypingChoices
+import app.tasca.ui.TypingSheet
 import app.tasca.ui.theme.TascaTheme
+import app.tasca.ui.typingChoices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.IO
@@ -49,6 +61,8 @@ object IosApp {
     private val settings by lazy { Settings.at("$folder/settings.preferences_pb") }
     private val scope = MainScope()
     private val openRoute = mutableStateOf<String?>(null)
+    /** Whether `tasca://type` has the typing sheet up, as Android's typing widget opens its own. */
+    private val typing = mutableStateOf(false)
     private var vm: AppViewModel? = null
     /** A link that came before the UI existed, as on a cold launch from Siri, the control or a widget. */
     private var pendingLink: String? = null
@@ -66,7 +80,10 @@ object IosApp {
                 TascaUi(model, IosPlatform, openRoute)
                 val theme by model.theme.collectAsState()
                 val colors by model.colors.collectAsState()
-                TascaTheme(theme, colors) { Voice.Dialog() }
+                TascaTheme(theme, colors) {
+                    Voice.Dialog()
+                    if (typing.value) Typing(model)
+                }
             }
         }
         IosPlatform.host = controller
@@ -86,6 +103,8 @@ object IosApp {
 
     private fun follow(url: String, model: AppViewModel) {
         val path = url.removePrefix("tasca://").substringBefore('?').split('/')
+        // Any other link opens a screen the typing sheet would cover.
+        typing.value = path.first() == "type"
         when (path.first()) {
             "add" -> openRoute.value = "txn"
             "txn" -> path.getOrNull(1)?.toLongOrNull()?.let { openRoute.value = "txn?id=$it" }
@@ -99,6 +118,31 @@ object IosApp {
                 onUnavailable = { openRoute.value = "txn" },
             )
         }
+    }
+
+    // To verify on an iPhone: the typing widget opens the sheet with the keyboard up, also on a cold launch, and Send saves.
+    /** The typing sheet over the current screen. Send saves on the default expense account and says so in a snackbar. */
+    @Composable
+    private fun Typing(model: AppViewModel) {
+        val choices by produceState<TypingChoices?>(null) { value = typingChoices(ledger, settings.current().defaultAccounts) }
+        // The keyboard's Send and the Save button can both land before the sheet leaves; save once, as Android does.
+        var sent by remember { mutableStateOf(false) }
+        TypingSheet(
+            choices,
+            onSend = { status ->
+                val txn = status.txn
+                if (txn != null && !sent) {
+                    sent = true
+                    typing.value = false
+                    scope.launch {
+                        val said = runCatching { ledger.dao.upsertTxn(txn) }
+                            .fold({ "Saved ${status.message}" }, { "Nothing saved: ${it.message}" })
+                        model.messages.tryEmit(Message(said))
+                    }
+                }
+            },
+            onDismiss = { typing.value = false },
+        )
     }
 
     // To verify on a Mac: a payment due today is posted when the app opens or comes back to the foreground.
@@ -123,6 +167,28 @@ object IosApp {
             }
         }
         return model
+    }
+
+    // To verify on a Mac: Siri's or Shortcuts' "Type an expense" saves "3,20 caffè" with Tasca closed, and the widgets show it.
+    /**
+     * The "Type an expense" shortcut: reads [text] as the typing widget does and saves it, with [category] when the user
+     * picked one after a [TypedEntry.Choose]. It may run with no screen, in a launch the shortcut started, so it sets
+     * the currency and writes widget.json itself rather than waiting for [start].
+     */
+    @Throws(Throwable::class)
+    suspend fun typeExpense(text: String, category: Long?): TypedEntry {
+        val prefs = settings.current()
+        Money.currency = prefs.currency
+        val entry = app.tasca.ui.typeExpense(ledger, prefs.defaultAccounts, text, today(), category)
+        if (entry is TypedEntry.Saved) runCatching { WidgetSnapshot.write(ledger, settings) }
+        return entry
+    }
+
+    /** The expense categories, for the shortcut's category picker. */
+    @Throws(Throwable::class)
+    suspend fun expenseCategories(): List<Category> {
+        ledger.ensureSeeded()
+        return ledger.dao.categories().filter { it.kind == CategoryKind.EXPENSE }
     }
 
     internal fun widgetsChanged() = reloadWidgets?.invoke()

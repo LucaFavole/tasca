@@ -5,8 +5,11 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
 import kotlinx.datetime.LocalDate
 
-/** A typed expense with its category settled: [line]'s note is what is saved, [suggested] the categories to offer. */
-data class TypedGuess(val line: TypedLine.Expense, val category: Category?, val suggested: List<Category>)
+/**
+ * A typed expense with its category settled: [line]'s note is what is saved, [suggested] the categories to offer.
+ * [sure] when the line named the category or the guesser's pick chose it, not a first choice or a hint.
+ */
+data class TypedGuess(val line: TypedLine.Expense, val category: Category?, val suggested: List<Category>, val sure: Boolean = false)
 
 /**
  * Settles the category of a typed [line] with the user's history, so a word in a comment that happens to name a
@@ -28,12 +31,13 @@ fun guessTyped(
     val suggested = guess.ranked.mapNotNull { byId[it] }
     val named = line.category?.takeIf { line.named }
     if (named != null && (named == catchAll || !guesser.learned || named.id in guess.ranked)) {
-        return TypedGuess(line, named, suggested)
+        return TypedGuess(line, named, suggested, sure = true)
     }
     val hint = if (named == null) line.category else
         (TypedParser.parse(text, categories - named, today) as TypedLine.Expense).let { if (it.named) catchAll else it.category }
-    val category = guess.pick?.let { byId[it] }
+    val picked = guess.pick?.let { byId[it] }
+    val category = picked
         ?: guess.ranked.firstOrNull()?.takeIf { guesser.learned }?.let { byId[it] }
         ?: hint
-    return TypedGuess(whole.copy(named = false), category, suggested)
+    return TypedGuess(whole.copy(named = false), category, suggested, sure = picked != null)
 }

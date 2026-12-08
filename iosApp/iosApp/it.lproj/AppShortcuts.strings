@@ -1,3 +1,4 @@
 "Add an expense in ${applicationName}" = "Aggiungi una spesa con ${applicationName}";
 "New expense in ${applicationName}" = "Aggiungi spesa con ${applicationName}";
 "Dictate an expense in ${applicationName}" = "Detta una spesa a ${applicationName}";
+"Type an expense in ${applicationName}" = "Scrivi una spesa con ${applicationName}";
