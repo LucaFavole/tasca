@@ -136,23 +136,32 @@ class TabSlideTest {
         assertEquals(left("This month"), entering, "and its screen is in place at once")
     }
 
-    @Test fun aLinkToATabLandsThereWithThePillOnIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    private fun ComposeUiTest.selected(tab: String) =
+        onAllNodes(hasText(tab) and isTab).fetchSemanticsNodes().any { it.config.getOrNull(SemanticsProperties.Selected) == true }
+
+    @Test fun aLinkToATabLandsThereAtOnceWithoutASlide() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        mainClock.autoAdvance = false
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP)) { TascaUi(app(), NoPlatform, mutableStateOf(INVESTMENTS_ROUTE)) }
         }
-        waitUntil(timeoutMillis = 10_000) {
-            onAllNodes(hasText("Investments") and isTab).fetchSemanticsNodes().any { it.config.getOrNull(SemanticsProperties.Selected) == true }
+        // The link is followed off the test's clock: steps frame by frame until its tab is the selected one.
+        repeat(120) {
+            if (selected("Investments")) return@repeat
+            Thread.sleep(30)
+            mainClock.advanceTimeByFrame()
         }
-        waitForIdle()
-        val landed = bar()
-        // The bar is the one a tap on the tab leaves.
+        assertTrue(selected("Investments"), "the link never landed")
+        mainClock.advanceTimeByFrame()
+        val landing = bar()
+        mainClock.advanceTimeBy(2_000)
+        assertEquals(bar(), landing, "the pill is on Investments from the frame the tab is selected in")
+
+        // A tap after the link slides again.
         openTab("Home")
-        waitFor("Expenses")
-        openTab("Investments")
-        waitUntil(timeoutMillis = 10_000) {
-            onAllNodes(hasText("Investments") and isTab).fetchSemanticsNodes().any { it.config.getOrNull(SemanticsProperties.Selected) == true }
-        }
-        waitForIdle()
-        assertEquals(bar(), landed)
+        stepUntilShown("Expenses")
+        mainClock.advanceTimeBy(80)
+        val partWay = bar()
+        mainClock.advanceTimeBy(2_000)
+        assertNotEquals(bar(), partWay, "the next tap slides the pill as usual")
     }
 }
