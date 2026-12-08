@@ -46,6 +46,7 @@ struct RenderWidgets {
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: RecentSnapshot(recent: []))), medium, "recent-empty")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")
         try save(QuickAddView(), small, "quick-add")
+        try save(TypingView(), medium, "typing-medium")
 
         // The breakdown widget: what the app wrote, which on this install is a message, then made-up donuts, then a file from before the widget.
         let charts: [(String, BreakdownChoice)] = [("regions", .regions), ("sectors", .sectors), ("sizes", .sizes)]

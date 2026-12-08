@@ -8,6 +8,8 @@ struct TascaWidgets: WidgetBundle {
         RecentWidget()
         BreakdownWidget()
         QuickAddWidget()
+        TypingWidget()
         AddExpenseControl()
+        TypeExpenseControl()
     }
 }

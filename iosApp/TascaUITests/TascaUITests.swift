@@ -71,6 +71,21 @@ final class TascaUITests: XCTestCase {
         shot("14-settings")
     }
 
+    /// The typing widget's link: the sheet opens with the field focused, reads a line and suggests categories. Nothing is
+    /// saved, so the widget.json checks keep their one expense.
+    func testTypingSheet() {
+        app.launch()
+        allow()
+        follow("tasca://type")
+        expect("Amount, category and reason, in any order", "tasca://type opens the typing sheet")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "the keyboard is up, with the field focused")
+        app.typeText("3,20 caffè cornetto")
+        let summary = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Caffè · cornetto'")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "the line under the field reads the typed expense")
+        XCTAssertTrue(app.buttons["Save"].isEnabled, "Save is enabled once the line can be saved")
+        shot("15-typing-sheet")
+    }
+
     /// Runs last, by its name: it leaves Hide amounts on, and the workflow then checks the widget.json the app wrote.
     /// On a simulator where it already ran, the tap turns Hide amounts off and it fails: erase the simulator first.
     func testZHideAmounts() {

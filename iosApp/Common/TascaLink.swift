@@ -3,7 +3,7 @@ import Foundation
 
 /// The screens a link, widget, control or shortcut can open. The raw value is the host in `tasca://<host>`.
 enum TascaLink: String, AppEnum {
-    case open, add, voice
+    case open, add, voice, type
 
     var url: URL { URL(string: "tasca://\(rawValue)")! }
 
@@ -12,6 +12,7 @@ enum TascaLink: String, AppEnum {
         .open: "Home",
         .add: "New expense",
         .voice: "Voice entry",
+        .type: "Type an expense",
     ]
 }
 

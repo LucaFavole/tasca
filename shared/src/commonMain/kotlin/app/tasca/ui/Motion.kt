@@ -2,7 +2,9 @@ package app.tasca.ui
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -21,3 +23,8 @@ val LocalReduceMotion = staticCompositionLocalOf { false }
  */
 @Composable @ReadOnlyComposable
 internal fun <T> motion(millis: Int): FiniteAnimationSpec<T> = if (LocalReduceMotion.current) snap() else tween(millis)
+
+/** [motion] for something that springs back to where it rests with a small bounce, in about 150 ms. */
+@Composable @ReadOnlyComposable
+internal fun <T> motionSpring(): FiniteAnimationSpec<T> =
+    if (LocalReduceMotion.current) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
