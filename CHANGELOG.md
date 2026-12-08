@@ -14,6 +14,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ### Changed
 - In the bar at the foot, the selected tab's pill slides to the tab you pick instead of fading, and that tab's screen comes in from the side its tab is on. Nothing slides with "Remove animations" on Android or Reduce Motion on iPhone. ([#43](https://github.com/LucaFavole/tasca/pull/43))
 
+### Fixed
+- At very large text, the Expense, Income and Transfer buttons of a transaction or a regular payment keep their word on one line, shrinking it if they must, instead of breaking it as "Expens-e", and the selected one keeps its check mark and word inside the button. ([#44](https://github.com/LucaFavole/tasca/pull/44))
+
 ### Docs, CI and code
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
 
