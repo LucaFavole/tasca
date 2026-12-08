@@ -44,6 +44,7 @@ struct RenderWidgets {
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: RecentSnapshot(recent: []))), medium, "recent-empty")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")
         try save(QuickAddView(), small, "quick-add")
+        try save(TypingView(), medium, "typing-medium")
 
         // The balance widget from the file the app wrote while amounts were hidden, when there is one.
         if CommandLine.arguments.count > 3 {

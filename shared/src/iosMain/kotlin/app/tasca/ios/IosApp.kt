@@ -2,9 +2,13 @@ package app.tasca.ios
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
 import app.tasca.data.Category
@@ -14,10 +18,14 @@ import app.tasca.data.open
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.Message
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.TypedEntry
+import app.tasca.ui.TypingChoices
+import app.tasca.ui.TypingSheet
 import app.tasca.ui.theme.TascaTheme
+import app.tasca.ui.typingChoices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.IO
@@ -53,6 +61,8 @@ object IosApp {
     private val settings by lazy { Settings.at("$folder/settings.preferences_pb") }
     private val scope = MainScope()
     private val openRoute = mutableStateOf<String?>(null)
+    /** Whether `tasca://type` has the typing sheet up, as Android's typing widget opens its own. */
+    private val typing = mutableStateOf(false)
     private var vm: AppViewModel? = null
     /** A link that came before the UI existed, as on a cold launch from Siri, the control or a widget. */
     private var pendingLink: String? = null
@@ -70,7 +80,10 @@ object IosApp {
                 TascaUi(model, IosPlatform, openRoute)
                 val theme by model.theme.collectAsState()
                 val colors by model.colors.collectAsState()
-                TascaTheme(theme, colors) { Voice.Dialog() }
+                TascaTheme(theme, colors) {
+                    Voice.Dialog()
+                    if (typing.value) Typing(model)
+                }
             }
         }
         IosPlatform.host = controller
@@ -90,6 +103,8 @@ object IosApp {
 
     private fun follow(url: String, model: AppViewModel) {
         val path = url.removePrefix("tasca://").substringBefore('?').split('/')
+        // Any other link opens a screen the typing sheet would cover.
+        typing.value = path.first() == "type"
         when (path.first()) {
             "add" -> openRoute.value = "txn"
             "txn" -> path.getOrNull(1)?.toLongOrNull()?.let { openRoute.value = "txn?id=$it" }
@@ -103,6 +118,31 @@ object IosApp {
                 onUnavailable = { openRoute.value = "txn" },
             )
         }
+    }
+
+    // To verify on an iPhone: the typing widget opens the sheet with the keyboard up, also on a cold launch, and Send saves.
+    /** The typing sheet over the current screen. Send saves on the default expense account and says so in a snackbar. */
+    @Composable
+    private fun Typing(model: AppViewModel) {
+        val choices by produceState<TypingChoices?>(null) { value = typingChoices(ledger, settings.current().defaultAccounts) }
+        // The keyboard's Send and the Save button can both land before the sheet leaves; save once, as Android does.
+        var sent by remember { mutableStateOf(false) }
+        TypingSheet(
+            choices,
+            onSend = { status ->
+                val txn = status.txn
+                if (txn != null && !sent) {
+                    sent = true
+                    typing.value = false
+                    scope.launch {
+                        val said = runCatching { ledger.dao.upsertTxn(txn) }
+                            .fold({ "Saved ${status.message}" }, { "Nothing saved: ${it.message}" })
+                        model.messages.tryEmit(Message(said))
+                    }
+                }
+            },
+            onDismiss = { typing.value = false },
+        )
     }
 
     // To verify on a Mac: a payment due today is posted when the app opens or comes back to the foreground.
