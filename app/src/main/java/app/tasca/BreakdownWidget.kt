@@ -16,10 +16,10 @@ import app.tasca.data.get
 import app.tasca.ui.BreakdownChart
 import app.tasca.ui.DonutPart
 import app.tasca.ui.PartColor
-import app.tasca.ui.WidgetDonut
 import app.tasca.ui.components.DonutArc
 import app.tasca.ui.components.donutArcs
 import app.tasca.ui.theme.WidgetColors
+import app.tasca.ui.widget
 
 /**
  * Home-screen widget with one donut of Investments › Breakdown, the same parts in the same colours, with percents but
@@ -73,10 +73,7 @@ abstract class BreakdownWidget(private val chart: BreakdownChart) : AppWidgetPro
          * phone between light and dark mode as their colours do.
          */
         private suspend fun update(context: Context, manager: AppWidgetManager, ids: IntArray, chart: BreakdownChart) {
-            val dao = Ledger.get(context).dao
-            val shown = if (Features.investmentBreakdown) {
-                chart.widget(dao.holdings(), dao.quotes().associateBy { it.symbol }, dao.funds())
-            } else WidgetDonut(emptyList(), "Not available")
+            val shown = chart.widget(Ledger.get(context).dao)
             val paint = WidgetPaint.of(context)
             val arcs = donutArcs(shown.parts.map { it.cents })
             for (id in ids) manager.updateAppWidget(id, RemoteViews(context.packageName, layout(manager, id)).apply {

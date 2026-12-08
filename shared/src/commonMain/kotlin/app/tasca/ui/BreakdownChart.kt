@@ -1,7 +1,9 @@
 package app.tasca.ui
 
+import app.tasca.Features
 import app.tasca.data.Fund
 import app.tasca.data.Holding
+import app.tasca.data.LedgerDao
 import app.tasca.data.Quote
 import app.tasca.domain.Allocation
 import app.tasca.domain.Breakdown
@@ -81,6 +83,14 @@ enum class BreakdownChart(val title: String) {
 
 /** A widget's donut [parts], or the [message] it shows instead when there is nothing to draw. */
 data class WidgetDonut(val parts: List<DonutPart>, val message: String?)
+
+/**
+ * What a home-screen widget shows for this chart, read from [dao] as it is stored. With [Features.investmentBreakdown]
+ * off it says it is not available, on both phones.
+ */
+suspend fun BreakdownChart.widget(dao: LedgerDao): WidgetDonut =
+    if (Features.investmentBreakdown) widget(dao.holdings(), dao.quotes().associateBy { it.symbol }, dao.funds())
+    else WidgetDonut(emptyList(), "Not available")
 
 internal const val OTHER_OR_NO_DATA = "Other or no data"
 

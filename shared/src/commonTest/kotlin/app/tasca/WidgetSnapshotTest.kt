@@ -3,14 +3,20 @@ package app.tasca
 import app.tasca.data.Account
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
+import app.tasca.data.Fund
 import app.tasca.data.Holding
+import app.tasca.data.LookThrough
 import app.tasca.data.Quote
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
+import app.tasca.domain.AssetClass
+import app.tasca.domain.CapSize
 import app.tasca.domain.Money
+import app.tasca.domain.Sector
 import app.tasca.domain.today
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.amountText
+import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.widgetSnapshot
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -19,6 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -27,6 +34,8 @@ import kotlinx.serialization.json.put
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 /** widget.json is the contract with the Swift widgets in iosApp/TascaWidgets. */
@@ -34,10 +43,40 @@ class WidgetSnapshotTest {
     private val ledger = inMemoryLedger()
     private val updated = Instant.parse("2026-10-14T21:00:00Z")
 
-    @AfterTest fun close() = ledger.close()
+    @AfterTest fun close() {
+        Features.investmentBreakdown = true
+        ledger.close()
+    }
 
-    private suspend fun snapshot(defaults: DefaultAccounts, hidden: Boolean = false) =
-        Json.parseToJsonElement(widgetSnapshot(ledger, defaults, hidden, updated)).jsonObject
+    private suspend fun snapshot(defaults: DefaultAccounts = DefaultAccounts(), hidden: Boolean = false, colors: ColorTheme = ColorTheme.VIOLET) =
+        Json.parseToJsonElement(widgetSnapshot(ledger, defaults, hidden, colors, updated)).jsonObject
+
+    private fun JsonObject.donut(chart: String) = this["breakdown"]!!.jsonObject[chart]!!.jsonObject
+    private fun JsonObject.parts() = this["parts"]!!.jsonArray.map { it.jsonObject }
+    private fun JsonObject.text(key: String) = this[key]!!.jsonPrimitive.content
+
+    /** Made-up holdings, those of Android's BreakdownWidgetTest: a stock ETF worth 6.000,00 with fund data, and a bond ETF that stays out. */
+    private suspend fun seedPortfolio() {
+        val main = ledger.saveAccount(Account(name = "Main", color = 0))
+        ledger.dao.upsertHolding(Holding(1, main, "TASCA-WORLD.TEST", "World ETF", 10.0, 600_000))
+        ledger.dao.upsertHolding(Holding(2, main, "TASCA-BOND.TEST", "Bond ETF", 5.0, 400_000))
+        ledger.dao.upsertFund(
+            Fund(
+                "TASCA-WORLD.TEST",
+                extraEtf = LookThrough(
+                    assets = mapOf(AssetClass.STOCKS to 1.0),
+                    countries = mapOf("US" to 0.7, "JP" to 0.1, "GB" to 0.1),
+                    sectors = mapOf(
+                        Sector.TECHNOLOGY to 0.30, Sector.FINANCIAL_SERVICES to 0.20, Sector.HEALTHCARE to 0.15, Sector.INDUSTRIALS to 0.10,
+                        Sector.CONSUMER_CYCLICAL to 0.10, Sector.COMMUNICATION_SERVICES to 0.08, Sector.ENERGY to 0.07,
+                    ),
+                    sizes = mapOf(CapSize.LARGE to 0.85, CapSize.MID to 0.15),
+                    fetchedAt = 1,
+                ),
+            ),
+        )
+        ledger.dao.upsertFund(Fund("TASCA-BOND.TEST", extraEtf = LookThrough(assets = mapOf(AssetClass.BONDS to 1.0), fetchedAt = 1)))
+    }
 
     private fun amount(cents: Long) = buildJsonObject {
         put("amount", Money.format(cents))
@@ -55,7 +94,7 @@ class WidgetSnapshotTest {
 
         val json = snapshot(DefaultAccounts(expense = card))
 
-        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "hidden", "updated"), json.keys.toList())
+        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "hidden", "updated"), json.keys.toList())
         assertEquals(JsonPrimitive(false), json["hidden"])
         assertEquals(JsonPrimitive(card), json["defaultId"])
         assertEquals(buildJsonArray { add(account(main, "Main", 10_000)); add(account(card, "Carta", -1_250)) }, json["accounts"])
@@ -107,6 +146,89 @@ class WidgetSnapshotTest {
         val hiddenMain = buildJsonObject { put("id", main); put("name", "Main"); put("amount", masked); put("amountCents", 9_300) }
         assertEquals(buildJsonArray { add(hiddenMain); add(account(card, "Carta", -1_250)) }, picked["accounts"])
         assertEquals(JsonPrimitive("−" + Money.format(700)), json["recent"]!!.jsonArray.single().jsonObject["amount"])
+    }
+
+    @Test fun eachBreakdownDonutHasThePartsPercentsAndAnglesOfAndroidsWidgets() = runTest {
+        seedPortfolio()
+
+        val json = snapshot()
+
+        assertEquals(listOf("regions", "sectors", "sizes"), json["breakdown"]!!.jsonObject.keys.toList())
+        val regions = json.donut("regions")
+        assertEquals(listOf("title", "message", "parts"), regions.keys.toList())
+        assertEquals("Regions", regions.text("title"))
+        assertEquals(JsonNull, regions["message"])
+        assertEquals(listOf("label", "shortLabel", "percent", "start", "sweep", "color"), regions.parts().first().keys.toList())
+        assertEquals(
+            listOf("North America|N. America|70,0%", "Europe|Europe|10,0%", "Japan|Japan|10,0%", "Other or no data|Other|10,0%"),
+            regions.parts().map { it.text("label") + "|" + it.text("shortLabel") + "|" + it.text("percent") },
+        )
+        assertEquals(
+            listOf("Technology 30,0%", "Financial services 20,0%", "Healthcare 15,0%", "Consumer cyclical 10,0%", "Industrials 10,0%", "Other sectors 15,0%"),
+            json.donut("sectors").parts().map { it.text("label") + " " + it.text("percent") },
+        )
+        assertEquals("Company size", json.donut("sizes").text("title"))
+        assertEquals(listOf("Large cap 85,0%", "Mid cap 15,0%"), json.donut("sizes").parts().map { it.text("label") + " " + it.text("percent") })
+
+        // The arcs start at the top and go round once, each 2 degrees short of the next, as Android draws them.
+        for (chart in listOf("regions", "sectors", "sizes")) {
+            val parts = json.donut(chart).parts()
+            assertEquals(-89.0, parts.first()["start"]!!.jsonPrimitive.double, chart)
+            val round = parts.sumOf { it["sweep"]!!.jsonPrimitive.double + 2 }
+            assertTrue(round in 359.5..360.5, "$chart goes round $round degrees")
+            parts.zipWithNext { a, b ->
+                val next = a["start"]!!.jsonPrimitive.double + a["sweep"]!!.jsonPrimitive.double + 2
+                assertTrue(b["start"]!!.jsonPrimitive.double in next - 0.2..next + 0.2, "$chart: ${b.text("label")} starts at $next")
+            }
+        }
+        // Nothing in the donuts is an amount.
+        assertTrue("cents" !in json["breakdown"].toString() && "€" !in json["breakdown"].toString())
+    }
+
+    @Test fun theDonutsUseTheDarkChartColoursAndTheGreysOfTheColourTheme() = runTest {
+        seedPortfolio()
+
+        val violet = snapshot(colors = ColorTheme.VIOLET)
+        val forest = snapshot(colors = ColorTheme.FOREST)
+
+        // The chart colours are the same in every theme; the dark ones, since the iOS widgets are always dark.
+        for (json in listOf(violet, forest)) {
+            assertEquals(listOf("#338CED", "#E76624", "#00A888"), json.donut("regions").parts().take(3).map { it.text("color") })
+        }
+        // The greys of Other sectors and of Other or no data are the theme's own.
+        fun JsonObject.greys() = listOf(donut("sectors").parts().last(), donut("regions").parts().last()).map { it.text("color") }
+        assertTrue(violet.greys().all { Regex("#[0-9A-F]{6}").matches(it) }, violet.greys().toString())
+        assertNotEquals(violet.greys(), forest.greys())
+        // A theme the iPhone cannot draw from the wallpaper reads as Violet.
+        assertEquals(violet["breakdown"], snapshot(colors = ColorTheme.WALLPAPER)["breakdown"])
+    }
+
+    @Test fun aDonutWithNothingToDrawSaysWhyAndHidingAmountsChangesNoDonut() = runTest {
+        val empty = snapshot()
+        for (chart in listOf("regions", "sectors", "sizes")) {
+            assertEquals("No investments yet", empty.donut(chart).text("message"))
+            assertEquals(emptyList(), empty.donut(chart).parts())
+        }
+
+        val main = ledger.saveAccount(Account(name = "Main", color = 0))
+        ledger.dao.upsertHolding(Holding(accountId = main, symbol = "VWRA.L", name = "All-World", quantity = 10.0, investedCents = 150_000))
+        assertEquals("Open Tasca and tap Update fund data", snapshot().donut("sectors").text("message"))
+
+        ledger.dao.clearHoldings()
+        seedPortfolio()
+        assertEquals(snapshot()["breakdown"], snapshot(hidden = true)["breakdown"])
+    }
+
+    @Test fun withTheBreakdownFeatureOffEveryDonutSaysNotAvailable() = runTest {
+        seedPortfolio()
+        Features.investmentBreakdown = false
+
+        val json = snapshot()
+
+        for (chart in listOf("regions", "sectors", "sizes")) {
+            assertEquals("Not available", json.donut(chart).text("message"))
+            assertEquals(emptyList(), json.donut(chart).parts())
+        }
     }
 
     @Test fun withoutAccountsThereIsNoDefault() = runTest {

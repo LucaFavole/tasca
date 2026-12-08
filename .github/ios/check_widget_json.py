@@ -16,7 +16,14 @@ def load(name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "hidden", "updated"]
+KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "hidden", "updated"]
+# This install has no investments, so each donut of the breakdown widget is its message, with amounts hidden too.
+NO_DONUT = {"message": "No investments yet", "parts": []}
+BREAKDOWN = {
+    "regions": {"title": "Regions", **NO_DONUT},
+    "sectors": {"title": "Sectors", **NO_DONUT},
+    "sizes": {"title": "Company size", **NO_DONUT},
+}
 PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "\u22128,50\u00a0€", "kind": "EXPENSE"}
 MAIN = "-8,50\u00a0€"
 
@@ -28,6 +35,8 @@ if "--hidden" in sys.argv:
         if list(hidden) != KEYS:
             problems.append(f"hidden: keys {list(hidden)}, expected {KEYS}")
         else:
+            if hidden["breakdown"] != BREAKDOWN:
+                problems.append(f"hidden: breakdown is {hidden['breakdown']}, expected {BREAKDOWN}")
             if hidden["hidden"] is not True:
                 problems.append(f"hidden: hidden is {hidden['hidden']!r}, expected true")
             main = hidden["accounts"][0] if hidden["accounts"] else {}
@@ -55,6 +64,8 @@ for name, snapshot in [("fresh", fresh), ("seeded", seeded)]:
         problems.append(f"{name}: accounts {accounts}, expected only Main")
     elif snapshot["defaultId"] != accounts[0]["id"]:
         problems.append(f"{name}: defaultId {snapshot['defaultId']} is not Main")
+    if snapshot["breakdown"] != BREAKDOWN:
+        problems.append(f"{name}: breakdown is {snapshot['breakdown']}, expected {BREAKDOWN}")
     if snapshot["hidden"] is not False:
         problems.append(f"{name}: hidden is {snapshot['hidden']!r}, expected false, since a fresh install shows amounts")
     for figure in ("total", "netWorth"):

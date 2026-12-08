@@ -16,7 +16,9 @@ struct RenderWidgets {
         let folder = URL(fileURLWithPath: CommandLine.arguments[2])
         let balance = try JSONDecoder().decode(BalanceSnapshot.self, from: data)
         let recent = try JSONDecoder().decode(RecentSnapshot.self, from: data)
-        print("decoded \(balance.accounts.count) accounts and \(recent.recent.count) recent rows")
+        let breakdown = try JSONDecoder().decode(BreakdownSnapshot.self, from: data)
+        guard breakdown.breakdown != nil else { throw RenderError(name: "widget.json has no breakdown") }
+        print("decoded \(balance.accounts.count) accounts, \(recent.recent.count) recent rows and the breakdown donuts")
 
         func save(_ view: some View, _ size: CGSize, _ name: String) throws {
             // A widget's container background shows only on the Home Screen, so the frame paints it here.
@@ -45,6 +47,18 @@ struct RenderWidgets {
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")
         try save(QuickAddView(), small, "quick-add")
         try save(TypingView(), medium, "typing-medium")
+
+        // The breakdown widget: what the app wrote, which on this install is a message, then made-up donuts, then a file from before the widget.
+        let charts: [(String, BreakdownChoice)] = [("regions", .regions), ("sectors", .sectors), ("sizes", .sizes)]
+        for (name, chart) in charts {
+            try save(BreakdownView(entry: BreakdownEntry(date: .now, snapshot: breakdown, chart: chart)), small, "breakdown-\(name)-as-written-small")
+            for (family, size) in [("small", small), ("medium", medium)] {
+                try save(BreakdownView(entry: BreakdownEntry(date: .now, snapshot: .sample, chart: chart)), size, "breakdown-\(name)-sample-\(family)")
+            }
+        }
+        let old = try JSONDecoder().decode(BreakdownSnapshot.self, from: Data(#"{"hidden": false}"#.utf8))
+        try save(BreakdownView(entry: BreakdownEntry(date: .now, snapshot: old, chart: .regions)), small, "breakdown-file-from-before-the-widget")
+        try save(BreakdownView(entry: BreakdownEntry(date: .now, snapshot: nil, chart: .sectors)), medium, "breakdown-before-first-launch")
 
         // The balance widget from the file the app wrote while amounts were hidden, when there is one.
         if CommandLine.arguments.count > 3 {
