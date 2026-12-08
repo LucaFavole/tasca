@@ -1,6 +1,19 @@
 package app.tasca.ui
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -122,6 +135,8 @@ fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String
 @Composable
 private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableState<String?>) {
     val nav = rememberNavController()
+    // The tab a link is opening, until it shows: a link lands on its tab at once, without the slide a tap gets.
+    var landingOn by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(openRoute.value) {
         val route = openRoute.value ?: return@LaunchedEffect
         // The NavHost sets its graph when it is first laid out, which can come after this effect starts.
@@ -132,6 +147,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
             Features.investmentBreakdown -> {
                 vm.breakdownAsked.value = true
                 vm.chartAskedLarge.value = BreakdownChart.entries.firstOrNull { it.name == route.substringAfter("$INVESTMENTS_ROUTE/", "") }
+                landingOn = Tab.INVESTMENTS.route
                 nav.goTab(Tab.INVESTMENTS.route)
             }
         }
@@ -143,6 +159,13 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val tab = Tab.entries.firstOrNull { it.route == route }
+    LaunchedEffect(route) {
+        if (landingOn != null && route == landingOn) {
+            // One frame with the tab in place, so that nothing is left to slide when the next tap comes.
+            withFrameNanos { }
+            landingOn = null
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.messages.collect { m ->
@@ -154,7 +177,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         // On a holding's edit screen the snackbar sits above Save instead of covering it.
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (route?.startsWith("holding") == true) 72.dp else 0.dp)) },
         // The Scaffold pads the screens and lifts Home's add button by the bar's whole height, margins included.
-        bottomBar = { if (tab != null) TabBar(tab) { nav.goTab(it.route) } },
+        bottomBar = { if (tab != null) TabBar(tab, slides = landingOn == null) { nav.goTab(it.route) } },
         floatingActionButton = {
             if (tab == Tab.HOME) {
                 FloatingActionButton(
@@ -167,11 +190,28 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (tab == null) padding.calculateBottomPadding() else 0.dp)) {
+            val still = LocalReduceMotion.current || landingOn != null
+            val tabSlide = with(LocalDensity.current) { TAB_SLIDE.roundToPx() }
+            val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
             NavHost(
                 nav, startDestination = Tab.HOME.route,
                 // Navigation's own cross-fade takes 700 ms, which feels like lag on every tab and screen.
-                enterTransition = { fadeIn(tween(SCREEN_FADE_MS)) },
-                exitTransition = { fadeOut(tween(SCREEN_FADE_MS)) },
+                // From one tab to another the new screen also comes a little way from the side its tab is on; while the
+                // phone reduces motion, or when a link opens the tab, it is simply there.
+                enterTransition = {
+                    val from = initialState.tabIndex()
+                    val to = targetState.tabIndex()
+                    when {
+                        from == null || to == null || from == to -> fadeIn(tween(SCREEN_FADE_MS))
+                        still -> EnterTransition.None
+                        else -> fadeIn(tween(SCREEN_FADE_MS)) +
+                            slideInHorizontally(tween(SCREEN_FADE_MS)) { if ((to > from) != rightToLeft) tabSlide else -tabSlide }
+                    }
+                },
+                exitTransition = {
+                    if (still && initialState.tabIndex() != null && targetState.tabIndex() != null) ExitTransition.None
+                    else fadeOut(tween(SCREEN_FADE_MS))
+                },
             ) {
                 composable(Tab.HOME.route) {
                     HomeScreen(vm, padding, onEditTxn = { nav.navigate("txn?id=$it") }, onPlan = { nav.navigate("plan") }, onSettings = { nav.navigate("settings") })
@@ -231,12 +271,19 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
 
 private const val SCREEN_FADE_MS = 250
 
+/** How far from its place a tab's screen starts when it comes in from its tab's side. */
+private val TAB_SLIDE = 24.dp
+
+/** Where this screen's tab stands in the bar, from 0, or null when it is not a tab's screen. */
+private fun NavBackStackEntry.tabIndex(): Int? = Tab.entries.indexOfFirst { it.route == destination.route }.takeIf { it >= 0 }
+
 /**
- * The tabs on a pill that floats clear of the screen's sides and foot, with the selected tab on a pill of its own. The
- * screens scroll on behind it, and touches beside it reach them.
+ * The tabs on a pill that floats clear of the screen's sides and foot, with the selected tab on a pill of its own,
+ * which slides to another tab when that one is picked, unless [slides] is off. The screens scroll on behind it, and
+ * touches beside it reach them.
  */
 @Composable
-private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
+private fun TabBar(current: Tab, slides: Boolean, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     // Material's letter spacing as a share of the size, so that it shrinks with a label that has to.
     val labelStyle = MaterialTheme.typography.labelMedium.let { it.copy(letterSpacing = (it.letterSpacing.value / it.fontSize.value).em) }
@@ -261,15 +308,29 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
             border = BorderStroke(1.dp, colors.outlineVariant),
             shadowElevation = 6.dp,
         ) {
-            Row(Modifier.padding(4.dp).selectableGroup()) {
-                Tab.entries.forEach { tab ->
+            // Where each tab was placed in the row, for the pill to cover the selected one exactly.
+            val places = remember { List(Tab.entries.size) { mutableStateOf(Rect.Zero) } }
+            // The selected tab's place in the bar, on its way to a newly picked one. Read while drawing, so that the
+            // slide redraws the pill without recomposing or laying out the bar on every frame.
+            val position = animateFloatAsState(current.ordinal.toFloat(), if (slides) motion(TAB_PILL_MS) else snap())
+            val pillColor = colors.secondaryContainer
+            Row(
+                Modifier.padding(4.dp)
+                    .drawBehind {
+                        val at = position.value.coerceIn(0f, places.lastIndex.toFloat())
+                        val from = places[at.toInt()].value
+                        val to = places[minOf(at.toInt() + 1, places.lastIndex)].value
+                        val pill = lerp(from, to, at - at.toInt())
+                        drawRoundRect(pillColor, pill.topLeft, pill.size, CornerRadius(pill.minDimension / 2))
+                    }
+                    .selectableGroup(),
+            ) {
+                Tab.entries.forEachIndexed { i, tab ->
                     val selected = tab == current
-                    val pillColor = animateColorAsState(colors.secondaryContainer.copy(alpha = if (selected) 1f else 0f))
+                    // The icon and the label take their new colour at once, a moment before the pill arrives or leaves.
                     val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
                     Column(
-                        Modifier.weight(1f).clip(CircleShape)
-                            // Read while drawing, so that the fade doesn't recompose the tab on every frame.
-                            .drawBehind { drawRect(pillColor.value) }
+                        Modifier.weight(1f).onPlaced { places[i].value = it.boundsInParent() }.clip(CircleShape)
                             .selectable(selected, role = Role.Tab, onClick = { onSelect(tab) })
                             .padding(horizontal = 4.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -287,6 +348,9 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
         }
     }
 }
+
+/** How long the selected tab's pill takes to reach another tab. */
+private const val TAB_PILL_MS = 250
 
 /** The "id" argument, or null for -1, which routes use for something new. */
 private fun NavBackStackEntry.id(): Long? = arguments!!.read { getLong("id") }.takeIf { it >= 0 }

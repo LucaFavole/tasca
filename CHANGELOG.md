@@ -11,6 +11,9 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, "Type an expense" saves a line like "3,20 caffè cornetto" without opening Tasca, from Siri ("Scrivi una spesa con Tasca"), the Shortcuts app, Spotlight or the Action button. It reads the line as Android's typing widget does and says what it saved. When it isn't sure of the category, it asks among its suggestions and Altro. It works only once the iPhone is unlocked.
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
+### Changed
+- In the bar at the foot, the selected tab's pill slides to the tab you pick instead of fading, and that tab's screen comes in from the side its tab is on. Nothing slides with "Remove animations" on Android or Reduce Motion on iPhone. ([#43](https://github.com/LucaFavole/tasca/pull/43))
+
 ### Docs, CI and code
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
 
