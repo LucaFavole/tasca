@@ -1,6 +1,7 @@
 package app.tasca
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -29,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Investments, its Breakdown and Accounts on a 411 dp phone, from the usual text size up to 200 %: no word breaks
@@ -162,15 +164,30 @@ class LargeTextTest {
         }
     }
 
-    /** A new transaction's Expense, Income and Transfer buttons each keep their word whole, whatever the text size. */
+    /**
+     * A transaction's Expense, Income and Transfer buttons each keep their word whole, whatever the text size, on this
+     * phone and on a 360 dp one. The selected button's word leaves room on its left for the check mark and stays inside
+     * the button's own padding.
+     */
     @Test fun theKindButtonsKeepTheirWordsWhole() {
-        for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val kinds = listOf("Expense", "Income", "Transfer")
+        for (width in listOf(PHONE_WIDTH, 720)) for (scale in scales) runDesktopComposeUiTest(width, PHONE_HEIGHT) {
+            val at = "${width / 2} dp at ${(scale * 100).toInt()} %"
             showApp(AppViewModel(ledger(), tempSettings()), scale)
             waitFor("Expenses")
             onNodeWithContentDescription("Add transaction").performSemanticsAction(SemanticsActions.OnClick)
             waitFor("New transaction")
-            for (kind in listOf("Expense", "Income", "Transfer")) assertWhole(hasText(kind), "$kind at ${(scale * 100).toInt()} %")
-            if (scale == 2f) png("kind-buttons-200")
+            for (selected in kinds) {
+                onNodeWithText(selected).performSemanticsAction(SemanticsActions.OnClick)
+                waitForIdle()
+                for (kind in kinds) assertWhole(hasText(kind), "$kind with $selected selected, $at")
+                val button = onNode(hasText(selected) and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNode().boundsInRoot
+                val word = onNodeWithText(selected, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                // In px at 2 px a dp: the 18 dp check mark on the left, and Material's 12 dp padding on each side.
+                assertTrue(word.left - button.left >= 2 * (12 + 18), "$selected leaves no room for its check mark, $at")
+                assertTrue(button.right - word.right >= 2 * 12, "$selected runs into its button's edge, $at")
+            }
+            if (width == PHONE_WIDTH && scale == 2f) png("kind-buttons-200")
         }
     }
 

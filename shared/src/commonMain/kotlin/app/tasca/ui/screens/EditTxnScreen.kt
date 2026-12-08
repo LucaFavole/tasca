@@ -70,6 +70,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.font.FontWeight
@@ -377,14 +378,28 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         if (draft.autoAccount) draft.accountId = vm.defaultAccount(draft.kind)
     }
 
+    val smallest = with(LocalDensity.current) { 9.dp.toSp() }
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         listOf(TxnKind.EXPENSE to "Expense", TxnKind.INCOME to "Income", TxnKind.TRANSFER to "Transfer").forEachIndexed { i, (k, label) ->
-            SegmentedButton(draft.kind == k, {
+            val selected = draft.kind == k
+            SegmentedButton(selected, {
                 if (draft.kind != k) { draft.categoryId = null; draft.guessed = false; haptics.tick() }
                 draft.kind = k
             }, SegmentedButtonDefaults.itemShape(i, 3)) {
-                // At large text a word too wide for its button shrinks instead of breaking across two lines.
-                Text(label, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(maxFontSize = LocalTextStyle.current.fontSize))
+                // At large text a word too wide for its button shrinks instead of breaking across two lines, down to 9 dp at
+                // any text scale. Material puts the check mark and an 8 dp gap beside the word but offers the word the whole
+                // width, so the selected word is given only what they leave.
+                Text(
+                    label,
+                    Modifier.layout { measurable, constraints ->
+                        val beside = if (selected && constraints.hasBoundedWidth) (SegmentedButtonDefaults.IconSize + 8.dp).roundToPx() else 0
+                        val room = (constraints.maxWidth - beside).coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minWidth = minOf(constraints.minWidth, room), maxWidth = room))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    },
+                    maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = LocalTextStyle.current.fontSize),
+                )
             }
         }
     }
