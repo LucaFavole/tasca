@@ -1,9 +1,16 @@
 package app.tasca.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import app.tasca.data.Ledger
 import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
 import app.tasca.data.figureOf
+import app.tasca.ui.components.chartColors
+import app.tasca.ui.components.donutArcs
+import app.tasca.ui.components.noDataGrey
+import app.tasca.ui.theme.ColorTheme
+import app.tasca.ui.theme.look
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.addJsonObject
@@ -11,6 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlin.math.roundToInt
 import kotlin.time.Instant
 
 /**
@@ -20,11 +28,15 @@ import kotlin.time.Instant
  * With [hidden], the "amount" of the Total, of the Net worth and of every account but the default one is "**** €" and
  * "hidden" is true, so the balance widget drops the colour that tells a debt from savings; "amountCents" stays real,
  * since the file never leaves the App Group. The default account and the recent transactions always show their amounts.
+ * For the breakdown widget: each donut of Investments › Breakdown as Android's breakdown widgets draw it, in percents
+ * and angles with no amounts, so [hidden] does not change it. Its colours are those of [colors] in dark mode, since
+ * the iOS widgets are always dark.
  */
-suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, hidden: Boolean, updated: Instant): String {
+suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, hidden: Boolean, colors: ColorTheme, updated: Instant): String {
     val accounts = ledger.dao.balances().first()
     val recent = ledger.recentRows(RECENT)
     val main = defaultAccount(defaults, accounts, TxnKind.EXPENSE)
+    val donuts = BreakdownChart.entries.map { it to it.widget(ledger.dao) }
     fun JsonObjectBuilder.amount(cents: Long, hidden: Boolean) {
         put("amount", amountText(cents, hidden))
         put("amountCents", cents)
@@ -49,10 +61,50 @@ suspend fun widgetSnapshot(ledger: Ledger, defaults: DefaultAccounts, hidden: Bo
                 put("kind", r.kind.name)
             }
         }
+        putJsonObject("breakdown") {
+            for ((chart, donut) in donuts) putJsonObject(chart.name.lowercase()) { donut(chart, donut, colors) }
+        }
         put("hidden", hidden)
         put("updated", updated.toString())
     }.toString()
 }
+
+/**
+ * One donut: its title, the message it shows instead of parts, and each part that has an arc, with the angles of
+ * [donutArcs], which are those Android draws: degrees clockwise, 0 at 3 o'clock.
+ */
+private fun JsonObjectBuilder.donut(chart: BreakdownChart, donut: WidgetDonut, colors: ColorTheme) {
+    val look = colors.look(dark = true, wallpaper = null)
+    val palette = chartColors(look.ground)
+    val arcs = donutArcs(donut.parts.map { it.cents })
+    put("title", chart.title)
+    put("message", donut.message)
+    putJsonArray("parts") {
+        donut.parts.forEachIndexed { i, part ->
+            if (arcs[i].sweep > 0f) addJsonObject {
+                put("label", part.label)
+                put("shortLabel", part.shortLabel)
+                put("percent", part.percent)
+                put("start", tenths(arcs[i].start))
+                put("sweep", tenths(arcs[i].sweep))
+                put(
+                    "color",
+                    when (val color = part.color) {
+                        is PartColor.Palette -> palette[color.index]
+                        PartColor.Rest -> look.subtext
+                        PartColor.NoData -> noDataGrey(look.line, look.subtext)
+                    }.hex(),
+                )
+            }
+        }
+    }
+}
+
+/** [degrees] to one decimal, so the file reads the same from every platform. */
+private fun tenths(degrees: Float): Double = (degrees * 10).roundToInt() / 10.0
+
+/** "#RRGGBB", without the alpha. */
+private fun Color.hex(): String = "#" + (toArgb() and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
 
 /** WidgetKit lists cannot scroll, so the iOS recent activity widget shows this many rows; Android's scrolls through 30. */
 private const val RECENT = 6

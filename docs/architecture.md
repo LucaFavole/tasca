@@ -54,7 +54,7 @@ flowchart TD
 ### Start-up on each phone
 
 - **Android.** `TascaApp.onCreate` loads the stored currency, books the daily job, and starts listening to `ledgerChanges()`: half a second after the last change, it redraws the balance, recent activity and breakdown widgets. A change of theme or colour theme redraws every widget. `MainActivity` creates `AppViewModel` with `Ledger.get(application)` and `Settings.get(application)`, and shows `TascaUi` with `AndroidPlatform`.
-- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`. Each time the app comes to the foreground, it records due regular payments, writes `widget.json` and books the reminder again.
+- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`, and again when Hide amounts, a default account or the colour theme changes. Each time the app comes to the foreground, it records due regular payments, writes `widget.json` and books the reminder again.
 
 ### The daily job
 
@@ -83,7 +83,7 @@ The widgets are `AppWidgetProvider`s in `app/`, drawn with `RemoteViews` in the 
 | Recent activity | `RecentWidget` | The latest transactions. Tapping one opens it. |
 | Regions, Sectors, Sizes | `RegionsWidget`, `SectorsWidget`, `SizesWidget` (`BreakdownWidget.kt`) | One donut of the investment breakdown, with percents only. Tapping it opens Investments on Breakdown, with that donut large. |
 
-What the balance and recent activity widgets show is worked out in `shared`, in `data/WidgetFigure.kt` and `ui/RecentRow.kt`, so the iOS widgets show the same figures and texts.
+What the balance, recent activity and breakdown widgets show is worked out in `shared`, in `data/WidgetFigure.kt`, `ui/RecentRow.kt` and `ui/BreakdownChart.kt`, so the iOS widgets show the same figures and texts.
 
 Never rename a provider class: widgets already placed on a home screen point at it by name.
 
@@ -109,6 +109,7 @@ A widget extension cannot open the app's database. Instead, `widgetSnapshot()` (
 | `accounts` | Every account that is not deleted, with its balance as text and in cents. | `BalanceWidget.swift` |
 | `total`, `netWorth` | The Total and the Net worth. Both are always written, and the Swift decoder requires them. | `BalanceWidget.swift` |
 | `recent` | The latest six transactions, newest first, with the texts of Android's recent activity widget. `kind` is `EXPENSE`, `INCOME` or `TRANSFER`. | `RecentWidget.swift` |
+| `breakdown` | `regions`, `sectors` and `sizes`: each donut of Android's breakdown widgets, with its `title`, the `message` it shows instead of a donut (null when there is one) and its `parts`. A part has `label`, `shortLabel`, `percent`, the arc's `start` and `sweep` in degrees clockwise from 3 o'clock, and `color` as `#RRGGBB` from the colour theme in dark mode. There are no amounts, so Hide amounts changes nothing here. A file written before the app had this widget has no such key, and the widget then says "Open Tasca once". | `BreakdownWidget.swift` |
 | `hidden` | True while Hide amounts is on. The `amount` of `total`, of `netWorth` and of every account but the one in `defaultId` is then `**** €`, and `amountCents` stays real; the default account and `recent` are unchanged, since that account and single transactions always show. The balance widget then draws a hidden figure in white, not green or red, and VoiceOver says "Amount hidden". A file written by an older app has no such key, and the widget reads that as false. | `BalanceWidget.swift` |
 | `updated` | When the file was written. The widgets do not read it. | none |
 
@@ -130,7 +131,7 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | `txn` = id | A row of the recent activity widget | That transaction. |
 | `investments`, with `chart` | A breakdown widget | Investments on Breakdown, with that donut large. |
 
-**iPhone** uses `tasca://` links. `TascaLink.swift` defines `open`, `add` and `voice` for the widgets, the control and the Siri shortcuts, `RecentWidget.swift` builds `txn/<id>`, and `IosApp.follow` handles them all. On Android, any `quickAdd` extra also clears the reminder notification.
+**iPhone** uses `tasca://` links. `TascaLink.swift` defines `open`, `add` and `voice` for the widgets, the control and the Siri shortcuts, `RecentWidget.swift` builds `txn/<id>`, `BreakdownWidget.swift` builds `breakdown/<chart>`, and `IosApp.follow` handles them all. On Android, any `quickAdd` extra also clears the reminder notification.
 
 | Link | Sent by | Opens |
 | --- | --- | --- |
@@ -138,6 +139,7 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | `tasca://add` | The Add expense control, the quick add widget's + and background, the "Add expense" shortcut, the reminder's Add expense action | The keypad for a new expense. |
 | `tasca://voice` | The quick add widget's microphone, the "Add expense by voice" shortcut | Voice entry, then the keypad filled in. |
 | `tasca://txn/<id>` | A row of the recent activity widget | That transaction. |
+| `tasca://breakdown/<regions, sectors or sizes>` | The breakdown widget | Investments on Breakdown, with that donut large. |
 
 ## Database versions
 
@@ -161,7 +163,7 @@ To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrati
 
 There is one flag today, `investmentBreakdown`, which is on. Turned off:
 - the Breakdown on Investments, a holding's fund details and Update fund data are hidden, and no fund data is fetched;
-- the breakdown widgets say "Not available", and a tap opens the app without going to Breakdown;
+- the breakdown widgets say "Not available" on both phones, and a tap opens the app without going to Breakdown;
 - stored fund data is not deleted, so turning the flag back on shows it again. An Excel import still brings in the TER and ISIN a backup holds.
 
 ## Formatting and locale

@@ -16,11 +16,11 @@ import kotlin.time.Clock
 
 /** Writes widget.json to the App Group the widget extension shares, then asks WidgetKit to reload. */
 internal object WidgetSnapshot {
-    // To verify on a Mac: after a change, widget.json lists the balances and the latest transactions as Android's widgets show them.
+    // To verify on a Mac: after a change, widget.json lists the balances and the latest transactions as Android's widgets show them, and the breakdown donuts.
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
     suspend fun write(ledger: Ledger, settings: Settings) {
         val prefs = settings.current()
-        val json = widgetSnapshot(ledger, prefs.defaultAccounts, prefs.widgetsHideAmounts, Clock.System.now())
+        val json = widgetSnapshot(ledger, prefs.defaultAccounts, prefs.widgetsHideAmounts, prefs.colors, Clock.System.now())
         val folder = NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier("group.app.tasca") ?: return
         val file = folder.URLByAppendingPathComponent("widget.json") ?: return
         val written = NSString.create(string = json).writeToURL(file, atomically = true, encoding = NSUTF8StringEncoding, error = null)

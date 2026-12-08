@@ -33,7 +33,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 
 **Widgets**
 - Android: quick add (keypad or voice), type an expense (a line like `3,20 caffè cornetto` becomes an amount, a category and a note), an account's balance (or the Total, or the Net worth), recent activity, and donuts for regions, sectors and company sizes.
-- iPhone: quick add, balance and recent activity widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
+- iPhone: quick add, balance, recent activity and investment breakdown widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
 
 **Your data**
 - Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
