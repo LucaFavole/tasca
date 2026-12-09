@@ -132,6 +132,9 @@ struct BalanceView: View {
                     .font(.title2.bold())
                     .foregroundStyle(hidden ? Color.white : (shown?.cents ?? 0) >= 0 ? Color.tascaGreen : Color.tascaRed)
                     .minimumScaleFactor(0.6)
+                    // Past the largest standard text size the amount stops growing, so a long one still fits the small
+                    // widget at the accessibility sizes instead of ending in "…".
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .rollingDigits(hidden ? nil : shown.map { Double($0.cents) })
                     .widgetAccentable()
                     .accessibilityLabel(hidden ? "Amount hidden" : shown?.amount ?? "—")

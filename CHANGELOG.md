@@ -17,6 +17,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Fixed
 - At very large text, the Expense, Income and Transfer buttons of a transaction or a regular payment keep their word on one line, shrinking it if they must, instead of breaking it as "Expens-e", and the selected one keeps its check mark and word inside the button. ([#44](https://github.com/LucaFavole/tasca/pull/44))
+- On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": the amount stops growing at the largest standard size, where it fits. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Docs, CI and code
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
