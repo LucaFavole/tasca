@@ -132,6 +132,8 @@ struct BalanceView: View {
                     .font(.title2.bold())
                     .foregroundStyle(hidden ? Color.white : (shown?.cents ?? 0) >= 0 ? Color.tascaGreen : Color.tascaRed)
                     .minimumScaleFactor(0.6)
+                    .rollingDigits(hidden ? nil : shown.map { Double($0.cents) })
+                    .widgetAccentable()
                     .accessibilityLabel(hidden ? "Amount hidden" : shown?.amount ?? "—")
             } else {
                 Text("Open Tasca once")

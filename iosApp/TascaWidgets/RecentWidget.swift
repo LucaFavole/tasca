@@ -56,6 +56,7 @@ struct RecentProvider: TimelineProvider {
 /// Android's widget scrolls through 30 rows; WidgetKit cannot scroll, so the large size shows the 6 the app writes.
 struct RecentView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: RecentEntry
 
     var body: some View {
@@ -66,7 +67,13 @@ struct RecentView: View {
                     .foregroundStyle(Color.tascaMuted)
             }
             if let rows = entry.snapshot?.recent, !rows.isEmpty {
-                ForEach(rows.prefix(family == .systemLarge ? 6 : 3)) { row in
+                // Keyed by transaction, a new one slides in at the top, pushing the others down, and the row pushed off
+                // the bottom leaves downwards. With Reduce Motion on, rows are keyed by their place instead, so each
+                // place crossfades to its new transaction and nothing moves.
+                let keyed = rows.prefix(family == .systemLarge ? 6 : 3).enumerated().map { place, row in
+                    (key: reduceMotion ? Int64(place) : row.id, row: row)
+                }
+                ForEach(keyed, id: \.key) { _, row in
                     Link(destination: row.url) {
                         HStack {
                             VStack(alignment: .leading, spacing: 0) {
@@ -81,9 +88,11 @@ struct RecentView: View {
                             Text(row.amount)
                                 .font(.subheadline.bold())
                                 .foregroundStyle(row.color)
+                                .widgetAccentable()
                         }
                         .lineLimit(1)
                     }
+                    .transition(reduceMotion ? AnyTransition.opacity : .push(from: .top))
                 }
             } else {
                 Text(entry.snapshot == nil ? "Open Tasca once" : "No transactions yet")
