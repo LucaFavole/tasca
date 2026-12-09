@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DonutLarge
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -75,10 +77,12 @@ import app.tasca.data.AccountBalance
 import app.tasca.data.TxnKind
 import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
+import app.tasca.domain.monthName
 import app.tasca.domain.today
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.Illustration
 import app.tasca.ui.MoneyText
 import app.tasca.ui.defaultAccount
 import app.tasca.ui.HomeView
@@ -103,18 +107,22 @@ import kotlin.math.roundToLong
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long) -> Unit, onPlan: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(
+    vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long) -> Unit, onAdd: (TxnKind) -> Unit, onPlan: () -> Unit, onSettings: () -> Unit,
+) {
     val balances by vm.balances.collectAsStateWithLifecycle()
     val selected by vm.selectedAccount.collectAsStateWithLifecycle()
     val defaults by vm.defaultAccounts.collectAsStateWithLifecycle()
     val period by vm.homePeriod.collectAsStateWithLifecycle()
     val kind by vm.homeKind.collectAsStateWithLifecycle()
     val totals by vm.homeTotals.collectAsStateWithLifecycle()
+    val totalsKnown by vm.homeTotalsKnown.state.collectAsStateWithLifecycle()
     val summary by vm.homeSummary.collectAsStateWithLifecycle()
     val view by vm.homeView.collectAsStateWithLifecycle()
     val categoryId by vm.homeCategory.collectAsStateWithLifecycle()
     val query by vm.homeQuery.collectAsStateWithLifecycle()
     val rows by vm.homeRows.collectAsStateWithLifecycle()
+    val rowsKnown by vm.homeRowsKnown.state.collectAsStateWithLifecycle()
     val listKind by vm.homeListKind.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
@@ -135,7 +143,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
     BackHandler(enabled = searching || narrowed) {
         if (searching) {
             searching = false
-            vm.homeQuery.value = ""
+            vm.clearHomeSearch()
         } else vm.homeBack()
     }
 
@@ -144,7 +152,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
             Box(Modifier.weight(1f)) { AccountPicker(balances, selected, alwaysShown = defaultAccount(defaults, balances, TxnKind.EXPENSE)) { vm.selectedAccount.value = it } }
             IconButton(onClick = {
                 searching = !searching
-                if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.homeQuery.value = ""
+                if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.clearHomeSearch()
             }) { Icon(if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Search, "Search") }
             IconButton(onClick = onPlan) { Icon(Icons.Outlined.EventRepeat, "Plan") }
             HideAmountsButton(vm)
@@ -160,7 +168,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                     onValueChange = { vm.homeQuery.value = it },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { vm.homeQuery.value = "" }) { Icon(Icons.Outlined.Close, "Clear") }
+                        if (query.isNotEmpty()) IconButton(onClick = vm::clearHomeSearch) { Icon(Icons.Outlined.Close, "Clear") }
                     },
                     placeholder = { Text("Search notes, categories, accounts") },
                     singleLine = true,
@@ -170,7 +178,7 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { PeriodBar(period) { vm.homePeriod.value = it } }
+                    Box(Modifier.weight(1f)) { PeriodBar(period, vm::setHomePeriod) }
                     SingleChoiceSegmentedButtonRow(Modifier.width(112.dp)) {
                         listOf(
                             HomeView.CATEGORIES to Icons.Outlined.DonutLarge,
@@ -208,12 +216,11 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
             }
             if (view == HomeView.CATEGORIES) {
                 val sum = totals.sumOf { it.totalCents }
-                if (totals.isEmpty()) item { EmptyHint("Nothing in this period") }
-                else item {
+                if (totals.isNotEmpty()) item {
                     Donut(totals.map { Slice(it.totalCents, Color(it.color), it.categoryId) }, Modifier.fillMaxWidth().height(170.dp)) {
                         MoneyText(sum, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, compact = true, rolling = true)
                     }
-                }
+                } else if (totalsKnown) item { EmptyHint(nothingIn(period, kind), Illustration.POCKET) { AddButton(kind, onAdd) } }
                 totals.forEach { t ->
                     item(key = t.categoryId, contentType = "category") {
                         LegendRow(t.icon, Color(t.color), t.name, if (sum > 0) (t.totalCents * 100.0 / sum).roundToLong().toInt() else 0, t.totalCents) {
@@ -234,7 +241,14 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
                     }
                 }
                 val matching = if (listKind == null) rows else rows.filter { it.kind == listKind }
-                if (matching.isEmpty()) item { EmptyHint("No transactions match") }
+                if (matching.isEmpty() && rowsKnown) item {
+                    when {
+                        query.isBlank() && categoryId == null ->
+                            EmptyHint(nothingIn(period, listKind), Illustration.POCKET) { AddButton(listKind ?: TxnKind.EXPENSE, onAdd) }
+                        period.kind == PeriodKind.ALL -> EmptyHint(noMatch(query), Illustration.MAGNIFIER)
+                        else -> EmptyHint(noMatch(query), Illustration.MAGNIFIER) { SearchAllTimeButton(vm::searchAllTime) }
+                    }
+                }
                 val shown = matching.filter { landed || it.id != saved }
                 shown.groupBy { it.date }.forEach { (date, dayRows) ->
                     item(key = "d$date", contentType = "day") {
@@ -293,6 +307,48 @@ fun HomeScreen(vm: AppViewModel, contentPadding: PaddingValues, onEditTxn: (Long
 @Composable
 private fun LazyItemScope.landing(justSaved: Boolean): Modifier =
     if (justSaved) Modifier.animateItem(fadeInSpec = motion(250), placementSpec = motion(300), fadeOutSpec = null) else Modifier
+
+/** The button of an empty Home that adds a transaction of [kind]: income when Home shows income, else an expense. */
+@Composable
+private fun AddButton(kind: TxnKind, onAdd: (TxnKind) -> Unit) {
+    FilledTonalButton(onClick = { onAdd(kind) }) {
+        Icon(Icons.Outlined.Add, null)
+        Text(if (kind == TxnKind.INCOME) "Add income" else "Add an expense")
+    }
+}
+
+/** The button of a search that found nothing in Home's period, which looks over all time instead. */
+@Composable
+private fun SearchAllTimeButton(onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick) {
+        Icon(Icons.Outlined.Search, null)
+        Text("Search all time")
+    }
+}
+
+/** What Home says when nothing matches [query], or, with [query] blank, nothing is in the category it is narrowed to. */
+private fun noMatch(query: String) = if (query.isBlank()) "No transactions match" else "No transactions match “${query.trim()}”"
+
+/**
+ * What Home says when [period] has nothing of [kind], or nothing at all when [kind] is null, such as "No expenses this
+ * month yet", "Nothing this week yet", "No expenses in March" or "No income in March 2025": "yet" only while the
+ * period has not ended.
+ */
+internal fun nothingIn(period: Period, kind: TxnKind?, today: LocalDate = today()): String {
+    val what = when (kind) {
+        TxnKind.EXPENSE -> "No expenses"
+        TxnKind.INCOME -> "No income"
+        else -> "Nothing"
+    }
+    val span = when {
+        period.kind == PeriodKind.ALL -> ""
+        period.kind == PeriodKind.WEEK && today in period.start..period.end -> " this week"
+        period.kind == PeriodKind.MONTH && today in period.start..period.end -> " this month"
+        period.kind == PeriodKind.MONTH && period.start.year == today.year -> " in " + monthName(period.start.month).replaceFirstChar(Char::uppercase)
+        else -> " in " + period.label()
+    }
+    return what + span + if (period.end >= today) " yet" else ""
+}
 
 /** The colour a transaction's row is known by: its category's, or the transfers' own. */
 @Composable

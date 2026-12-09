@@ -76,6 +76,20 @@ internal fun SemanticsNode.textLayout(): TextLayoutResult {
     return layouts.single()
 }
 
+/** Every text on screen that breaks a word across two lines, with where it breaks. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.brokenWords(): List<String> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+        .filter { it.layoutInfo.isPlaced }
+        .mapNotNull { node ->
+            val layout = node.textLayout()
+            val text = layout.layoutInput.text.text
+            // A line may end at a plain space or after a hyphen; the space before "€" is one that doesn't break.
+            (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
+                .firstOrNull { end -> end < text.length && text[end - 1] != ' ' && text[end - 1] != '-' }
+                ?.let { "\"$text\" breaks after \"${text.take(it)}\"" }
+        }
+
 /** The text [matching] is drawn on one line, in the room it has; [what] names it in the failure. */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.assertWhole(matching: SemanticsMatcher, what: String) {

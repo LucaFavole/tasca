@@ -1,8 +1,11 @@
 package app.tasca.ui
 
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -28,3 +31,15 @@ internal fun <T> motion(millis: Int): FiniteAnimationSpec<T> = if (LocalReduceMo
 @Composable @ReadOnlyComposable
 internal fun <T> motionSpring(): FiniteAnimationSpec<T> =
     if (LocalReduceMotion.current) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
+
+/**
+ * [motion] for something that falls from a height of 1 to its place at 0, faster and faster, and bounces once where it
+ * lands, all in 600 ms.
+ */
+@Composable @ReadOnlyComposable
+internal fun motionDrop(): FiniteAnimationSpec<Float> = if (LocalReduceMotion.current) snap() else keyframes {
+    durationMillis = 600
+    1f at 0 using EaseIn
+    0f at 380 using EaseOut
+    0.08f at 490 using EaseIn
+}

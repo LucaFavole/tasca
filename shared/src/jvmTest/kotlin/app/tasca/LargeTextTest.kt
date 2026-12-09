@@ -92,19 +92,6 @@ class LargeTextTest {
         waitFor(total)
     }
 
-    /** Every text on screen that breaks a word across two lines, with where it breaks. */
-    private fun ComposeUiTest.brokenWords(): List<String> =
-        onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
-            .filter { it.layoutInfo.isPlaced }
-            .mapNotNull { node ->
-                val layout = node.textLayout()
-                val text = layout.layoutInput.text.text
-                // A line may end at a plain space or after a hyphen; the space before "€" is one that doesn't break.
-                (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
-                    .firstOrNull { end -> end < text.length && text[end - 1] != ' ' && text[end - 1] != '-' }
-                    ?.let { "\"$text\" breaks after \"${text.take(it)}\"" }
-            }
-
     /** The vertical middle of the text: the clickable "Investments …" counts its padding in its bounds, "Cash …" doesn't. */
     private fun ComposeUiTest.middle(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
 

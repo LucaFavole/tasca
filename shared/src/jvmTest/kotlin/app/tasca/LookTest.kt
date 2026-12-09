@@ -86,7 +86,7 @@ class LookTest {
     @Test fun homeKeepsTheBalanceExpensesAndIncomeWhole() {
         for (scale in listOf(1f, 2f)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
             val vm = viewModel(ColorTheme.VIOLET)
-            show(vm, ThemeMode.LIGHT, scale) { HomeScreen(vm, PaddingValues(), {}, {}, {}) }
+            show(vm, ThemeMode.LIGHT, scale) { HomeScreen(vm, PaddingValues(), {}, {}, {}, {}) }
             val figures = listOf(total, spent, earned).map { Money.format(it) }
             figures.forEach { waitFor(it) }
             png("home-text-${percent(scale)}")
@@ -153,7 +153,7 @@ class LookTest {
             for (mode in if (theme.darkOnly) listOf(ThemeMode.DARK) else listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
                 runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
                     val vm = viewModel(theme)
-                    show(vm, mode, 1f) { HomeScreen(vm, PaddingValues(), {}, {}, {}) }
+                    show(vm, mode, 1f) { HomeScreen(vm, PaddingValues(), {}, {}, {}, {}) }
                     waitFor(Money.format(spent))
                     png("home-${theme.name.lowercase()}-${mode.name.lowercase()}")
                 }
