@@ -64,7 +64,7 @@ jobs:
           codesign --force --sign - --entitlements iosApp/iosApp/iosApp.entitlements "$APP"
           codesign --verify --deep --strict "$APP"
           for code in "$APP" "$widgets"; do
-            entitlements=$(codesign -d --entitlements - --xml "$code" 2>/dev/null)
+            entitlements=$(codesign -d --entitlements - --xml "$code")
             echo "$code: $entitlements"
             grep -qF "<string>group.app.tasca</string>" <<< "$entitlements"
           done

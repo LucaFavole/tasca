@@ -90,7 +90,7 @@ The workflow covers the build, the launch, the links, the tabs and the widgets' 
 8. iPhone: connect the phone by USB, trust the Mac, pick the phone as the destination, and press Run. On the phone, allow the developer profile in Settings > General > VPN & Device Management if iOS asks.
 9. With a free account, the app stops opening after 7 days. Run it again from Xcode to renew it.
 
-If step 6 fails with an error that App Groups need a paid team, the widgets cannot read `widget.json` on a free account. Note it, remove the App Groups capability from both targets to get the app running, and keep the widget checks for when you join the Developer Program.
+Apple lists App Groups among the capabilities of a free account. If step 6 still fails to register `group.app.tasca`, another team probably holds it already. Note it, and remove the App Groups capability from both targets to get the app running; the balance, recent activity and investment breakdown widgets then show "Open Tasca once".
 
 ## Install on an iPhone without a Mac
 
@@ -137,7 +137,7 @@ Use Export to Excel now and then. A different Apple Account or bundle ID install
 
 ### Limits and errors
 
-- A free Apple Account can have 3 sideloaded apps on the iPhone at once. Tasca counts as one. "This device has reached the maximum number of installed apps" means another sideloaded app has to go first.
+- A free Apple Account can have 3 sideloaded apps on the iPhone at once. Tasca counts as one: since iOS 13.5 its widget extension does not take a slot of its own. "This device has reached the maximum number of installed apps" means another sideloaded app has to go first.
 - It can create 10 App IDs every 7 days, and Tasca needs 2: one for the app and one for its widgets. "Your maximum App ID limit has been reached" means waiting a few days.
 - "An App ID with Identifier 'app.tasca' is not available" means the automatic bundle ID was turned off and another team holds `app.tasca`. Turn it back on.
 - If Sideloadly doesn't see the iPhone, reinstall the web iTunes and iCloud, restart the PC, open iTunes with the iPhone connected and tap Trust on the iPhone.
