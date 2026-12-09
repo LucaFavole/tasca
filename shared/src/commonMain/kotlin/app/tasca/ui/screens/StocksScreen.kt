@@ -100,6 +100,7 @@ private enum class InvestmentsView { HOLDINGS, BREAKDOWN }
 @Composable
 fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEdit: (Long?) -> Unit) {
     val holdings by vm.holdings.collectAsStateWithLifecycle()
+    val holdingsKnown by vm.holdingsKnown.state.collectAsStateWithLifecycle()
     val quotes by vm.quotes.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
@@ -157,11 +158,13 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                     )
                 }
             }
-            if (holdings.isEmpty()) item {
-                EmptyHint(
-                    "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
-                    Illustration.SPROUT, add,
-                )
+            if (holdings.isEmpty()) {
+                if (holdingsKnown) item {
+                    EmptyHint(
+                        "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
+                        Illustration.SPROUT, add,
+                    )
+                }
             } else {
                 if (Features.investmentBreakdown) item {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {

@@ -98,8 +98,10 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val balances = dao.balances().state(emptyList())
     val categories = dao.categoriesFlow().state(emptyList())
-    val recurring = dao.recurringFlow().state(emptyList())
-    val budgets = dao.budgetsFlow().state(emptyList())
+    val recurringKnown = Known()
+    val recurring = recurringKnown.track(dao.recurringFlow()).state(emptyList())
+    val budgetsKnown = Known()
+    val budgets = budgetsKnown.track(dao.budgetsFlow()).state(emptyList())
 
     private val _categoryGuesser = MutableStateFlow(LearnedGuesser(CategoryGuesser(), 0))
 
@@ -150,9 +152,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** In the transaction list, only expenses or only income; null shows everything, transfers included. */
     val homeListKind = MutableStateFlow<TxnKind?>(null)
 
-    val homeRows = combine(selectedAccount, homePeriod, homeCategory, homeQuery) { acc, p, cat, q ->
-        dao.txnRows(p.start, p.end, acc, cat, q.trim(), 2000)
-    }.flatMapLatest { it }.state(emptyList())
+    val homeRowsKnown = Known()
+    val homeRows = homeRowsKnown.track(
+        combine(selectedAccount, homePeriod, homeCategory, homeQuery) { acc, p, cat, q ->
+            dao.txnRows(p.start, p.end, acc, cat, q.trim(), 2000)
+        }.flatMapLatest { it },
+    ).state(emptyList())
 
     /**
      * The account a new transaction of [kind] starts on: the one chosen in Settings, else "Main" for expenses and
@@ -200,9 +205,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** The donut a breakdown widget was showing when it was tapped; the dashboard opens it large and clears this. */
     val chartAskedLarge = MutableStateFlow<BreakdownChart?>(null)
 
-    val homeTotals = combine(selectedAccount, homePeriod, homeKind, ::Triple)
-        .flatMapLatest { (acc, p, kind) -> dao.categoryTotals(kind, p.start, p.end, acc) }
-        .state(emptyList())
+    val homeTotalsKnown = Known()
+    val homeTotals = homeTotalsKnown.track(
+        combine(selectedAccount, homePeriod, homeKind, ::Triple)
+            .flatMapLatest { (acc, p, kind) -> dao.categoryTotals(kind, p.start, p.end, acc) },
+    ).state(emptyList())
 
     val homeSummary = combine(selectedAccount, homePeriod, ::Pair)
         .flatMapLatest { (acc, p) -> dao.monthTotals(p.start, p.end, acc) }
@@ -258,7 +265,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun categoryTxns(categoryId: Long, month: YearMonth): Flow<List<TxnRow>> = selectedAccount
         .flatMapLatest { acc -> dao.txnRows(month.firstDay, month.lastDay, acc, categoryId, "", 2000) }
 
-    val holdings = dao.holdingsFlow().state(emptyList())
+    val holdingsKnown = Known()
+    val holdings = holdingsKnown.track(dao.holdingsFlow()).state(emptyList())
     val quotes = dao.quotesFlow().state(emptyList())
     val funds = dao.fundsFlow().state(emptyList())
     val refreshing = MutableStateFlow(false)

@@ -75,6 +75,7 @@ internal data class Ink(val line: Color, val fill: Color, val coin: Color, val c
 internal class Scene(val behind: ImageVector?, val coin: ImageVector, val front: ImageVector?)
 
 internal fun Illustration.scene(ink: Ink): Scene = when (this) {
+    // The pocket's outline, band, rivets and coin are those of ic_launcher_foreground.xml: change the two together.
     Illustration.POCKET -> Scene(
         behind = null,
         coin = coin(ink, 512f, 389f, 171f),
@@ -91,7 +92,7 @@ internal fun Illustration.scene(ink: Ink): Scene = when (this) {
         coin = coin(ink, 448f, 448f, 150f),
         front = vector {
             shape(path("M640,640L800,800"), stroke = ink.line, width = 80f)
-            shape(circle(448f, 448f, 240f), fill = ink.fill, fillAlpha = 0.45f, stroke = ink.line, width = 40f)
+            shape(circle(448f, 448f, 240f), fill = ink.fill, fillAlpha = GLASS, stroke = ink.line, width = 40f)
             // A glint on the glass, between the coin and the rim.
             shape(path("M269.5,383A190,190 0,0 1,383,269.5"), stroke = ink.detail, width = DETAIL_LINE * 2)
         },
@@ -127,7 +128,7 @@ internal fun Illustration.scene(ink: Ink): Scene = when (this) {
         front = vector {
             shape(
                 path("M372,360C372,410 282,420 282,510V760Q282,840 362,840H662Q742,840 742,760V510C742,420 652,410 652,360Z"),
-                fill = ink.fill, fillAlpha = 0.45f, stroke = ink.line,
+                fill = ink.fill, fillAlpha = GLASS, stroke = ink.line,
             )
             shape(path("M352,300H672V360H352Z"), fill = ink.line, stroke = ink.line)
             shape(path("M320,520H360M400,520H440M480,520H544M584,520H624M664,520H704"), stroke = ink.detail, width = DETAIL_LINE, cap = StrokeCap.Butt)
@@ -144,7 +145,13 @@ private const val LINE = 22f
 /** The width of stitches and other details. */
 private const val DETAIL_LINE = 12f
 
-/** The stitches along the inside of the icon's pocket, as dashes. */
+/** How much a magnifying glass or a jar tints the coin seen through it: the opacity of the glass's fill. */
+internal const val GLASS = 0.45f
+
+/**
+ * The stitches along the inside of the icon's pocket, as dashes: a copy of the stroked path in
+ * `app/src/main/res/drawable/ic_launcher_foreground.xml`, so that a change to the icon's stitches is made here too.
+ */
 private const val STITCHES = "M244,560L244,594M244,620L244,640L244.12,642.29L244.49,644.67L245.1,647.12L245.95,649.66L247.04,652.27L247.61,653.4" +
     "M262.98,674.25L264.41,675.76L267.64,678.99L271.11,682.29L274.81,685.64L278.75,689.06L282.92,692.52L287.32,696.04L288.35,696.84" +
     "M309.38,712.11L312.75,714.4L318.52,718.21L324.51,722.06L330.73,725.95L337.18,729.88L338.04,730.4" +

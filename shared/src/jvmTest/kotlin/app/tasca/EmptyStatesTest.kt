@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +36,8 @@ import app.tasca.domain.Period
 import app.tasca.domain.PeriodKind
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.GLASS
+import app.tasca.ui.HomeView
 import app.tasca.ui.ILLUSTRATION_SIZE
 import app.tasca.ui.Illustration
 import app.tasca.ui.LocalReduceMotion
@@ -40,13 +45,18 @@ import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.screens.nothingIn
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
+import app.tasca.ui.theme.look
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -61,18 +71,25 @@ class EmptyStatesTest {
     /** Made up: a pizza a year ago, so that this month is empty and a search for it finds nothing in it. */
     private val note = "Pizza with friends"
 
+    /** The pizza's category. */
+    private var food = 0L
+
+    /** A new app in Violet, light, with only the pizza in it. */
     private fun app(): AppViewModel = AppViewModel(
         inMemoryLedger().also { ledger ->
             runBlocking {
                 ledger.ensureSeeded()
                 val main = ledger.dao.accounts().first()
-                val food = ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE }
+                food = ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE }.id
                 val yearAgo = today().minus(1, DateTimeUnit.YEAR)
-                ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 1_850, date = yearAgo, accountId = main.id, categoryId = food.id, note = note))
+                ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 1_850, date = yearAgo, accountId = main.id, categoryId = food, note = note))
             }
         },
         tempSettings(),
-    )
+    ).also {
+        it.setColors(ColorTheme.VIOLET)
+        it.setTheme(ThemeMode.LIGHT)
+    }
 
     private val month = Period.of(PeriodKind.MONTH)
     private val noExpenses = nothingIn(month, TxnKind.EXPENSE)
@@ -93,28 +110,41 @@ class EmptyStatesTest {
     }
 
     /**
-     * How much of the square just above [text], where its drawing is, differs from that square's corner, which every
-     * drawing leaves empty: a share from 0 to 1.
+     * The colours of the coin's rings in Violet, light: the theme's secondary, or the same seen through the glass of the
+     * magnifier or the jar. Nothing else on these screens has them but the add button at the foot, far from the drawings.
      */
-    private fun ComposeUiTest.drawnAbove(text: String): Float {
+    private val coinColors = ColorTheme.VIOLET.look(false, null).scheme(false).let { light ->
+        listOf(light.secondary, lerp(light.secondary, light.primaryContainer, GLASS)).map { it.toArgb() }
+    }
+
+    /**
+     * How much of the square just above [text], where its drawing is, shows the coin's rings once the coin has landed:
+     * a share from 0 to 1. Without the drawing the square would hold what is above the sentence, none of it coin.
+     */
+    private fun ComposeUiTest.coinAbove(text: String): Float {
+        mainClock.advanceTimeBy(1_000)
         val words = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val image = onAllNodes(isRoot()).onLast().captureToImage().toAwtImage()
         val side = (ILLUSTRATION_SIZE.value * PX_PER_DP).toInt()
         // The drawing ends 12 dp above the sentence and is centred over it.
         val bottom = words.top.toInt() - (12 * PX_PER_DP).toInt()
         val left = words.center.x.toInt() - side / 2
-        val corner = image.getRGB(left + 1, bottom - side + 1)
-        var drawn = 0
-        for (y in bottom - side until bottom) for (x in left until left + side) if (far(image.getRGB(x, y), corner)) drawn++
-        return drawn.toFloat() / (side * side)
+        var coin = 0
+        for (y in maxOf(bottom - side, 0) until bottom) for (x in left until left + side) {
+            if (coinColors.any { near(image.getRGB(x, y), it) }) coin++
+        }
+        return coin.toFloat() / (side * side)
     }
 
-    private fun far(a: Int, b: Int) = (0..16 step 8).any { abs((a shr it and 0xFF) - (b shr it and 0xFF)) > 24 }
+    private fun near(a: Int, b: Int) = (0..16 step 8).all { abs((a shr it and 0xFF) - (b shr it and 0xFF)) <= 24 }
+
+    /** A share of the drawing's square that only the coin's rings reach: about 1 to 2 % in each drawing. */
+    private val coinShare = 0.005f
 
     @Test fun anEmptyMonthShowsThePocketAndAddsAnExpense() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         showApp(app())
         waitFor(noExpenses)
-        assertTrue(drawnAbove(noExpenses) > 0.05f, "the pocket is drawn above the sentence")
+        assertTrue(coinAbove(noExpenses) > coinShare, "the pocket's coin is drawn above the sentence")
         tap("Add an expense")
         waitFor("New transaction")
         onNode(hasText("Expense") and isSelected).assertExists()
@@ -134,10 +164,55 @@ class EmptyStatesTest {
         showApp(app())
         waitFor(noExpenses)
         searchPizza()
-        assertTrue(drawnAbove(noMatch) > 0.05f, "the magnifier is drawn above the sentence")
+        assertTrue(coinAbove(noMatch) > coinShare, "the magnifier's coin is drawn above the sentence")
         tap("Search all time")
         waitFor("All time")
         waitFor(note, substring = true)
+    }
+
+    @Test fun aCategoryWithNothingInThePeriodShowsTheMagnifierAndSearchesAllTime() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = app()
+        showApp(vm)
+        waitFor(noExpenses)
+        // As a tap on a category of the donut leaves it, without a search.
+        vm.homeCategory.value = food
+        vm.homeView.value = HomeView.TRANSACTIONS
+        waitFor("No transactions match")
+        assertTrue(coinAbove("No transactions match") > coinShare, "the magnifier's coin is drawn above the sentence")
+        tap("Search all time")
+        waitFor("All time")
+        waitFor(note, substring = true)
+    }
+
+    @Test fun overAllTimeASearchThatMatchesNothingOffersNoOtherPeriod() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = app()
+        showApp(vm)
+        waitFor(noExpenses)
+        vm.homePeriod.value = Period.of(PeriodKind.ALL)
+        waitFor("All time")
+        onNodeWithContentDescription("Search").performSemanticsAction(SemanticsActions.OnClick)
+        onNode(hasSetTextAction()).performTextInput("sushi")
+        waitFor("No transactions match “sushi”")
+        assertTrue(coinAbove("No transactions match “sushi”") > coinShare, "the magnifier's coin is drawn above the sentence")
+        assertEquals(0, onAllNodesWithText("Search all time").fetchSemanticsNodes().size)
+    }
+
+    /**
+     * No list behind an empty state is known before the database first answers, so no screen can show its drawing on
+     * the empty list a list starts as; each becomes known once a screen watches it. ([KnownTest] covers the rest.)
+     */
+    @Test fun noEmptyStateListIsKnownBeforeTheDatabaseAnswers() = runBlocking {
+        val vm = app()
+        val lists = listOf(
+            vm.homeTotalsKnown to vm.homeTotals, vm.homeRowsKnown to vm.homeRows, vm.holdingsKnown to vm.holdings,
+            vm.recurringKnown to vm.recurring, vm.budgetsKnown to vm.budgets,
+        )
+        for ((known, _) in lists) assertFalse(known.state.value, "known before any screen watches it")
+        for ((known, list) in lists) {
+            val screen = launch { list.collect {} }
+            withTimeout(10_000) { known.state.first { it } }
+            screen.cancel()
+        }
     }
 
     @Test fun investmentsAndPlanShowTheirDrawings() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT * 2) {
@@ -145,12 +220,12 @@ class EmptyStatesTest {
         waitFor(noExpenses)
         onNodeWithContentDescription("Plan").performSemanticsAction(SemanticsActions.OnClick)
         waitFor(budgetsHint)
-        for (hint in listOf(paymentsHint, budgetsHint)) assertTrue(drawnAbove(hint) > 0.05f, "Plan draws above \"$hint\"")
+        for (hint in listOf(paymentsHint, budgetsHint)) assertTrue(coinAbove(hint) > coinShare, "Plan draws a coin above \"$hint\"")
         onNodeWithContentDescription("Back").performSemanticsAction(SemanticsActions.OnClick)
         waitFor(noExpenses)
         openTab("Investments")
         waitFor(investmentsHint)
-        assertTrue(drawnAbove(investmentsHint) > 0.05f, "Investments draws above its sentence")
+        assertTrue(coinAbove(investmentsHint) > coinShare, "Investments draws a coin above its sentence")
         tap("Add stock or ETF")
         // The new holding's screen, titled as the button, with a way back.
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
@@ -239,7 +314,7 @@ class EmptyStatesTest {
                 "investments" -> investmentsHint
                 else -> paymentsHint
             }
-            assertTrue(drawnAbove(sentence) > 0.05f, "$at: the drawing is above the sentence, at its size")
+            assertTrue(coinAbove(sentence) > coinShare, "$at: the drawing is above the sentence, at its size")
         }
     }
 

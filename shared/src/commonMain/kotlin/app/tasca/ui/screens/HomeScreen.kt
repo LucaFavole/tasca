@@ -116,11 +116,13 @@ fun HomeScreen(
     val period by vm.homePeriod.collectAsStateWithLifecycle()
     val kind by vm.homeKind.collectAsStateWithLifecycle()
     val totals by vm.homeTotals.collectAsStateWithLifecycle()
+    val totalsKnown by vm.homeTotalsKnown.state.collectAsStateWithLifecycle()
     val summary by vm.homeSummary.collectAsStateWithLifecycle()
     val view by vm.homeView.collectAsStateWithLifecycle()
     val categoryId by vm.homeCategory.collectAsStateWithLifecycle()
     val query by vm.homeQuery.collectAsStateWithLifecycle()
     val rows by vm.homeRows.collectAsStateWithLifecycle()
+    val rowsKnown by vm.homeRowsKnown.state.collectAsStateWithLifecycle()
     val listKind by vm.homeListKind.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
@@ -214,12 +216,11 @@ fun HomeScreen(
             }
             if (view == HomeView.CATEGORIES) {
                 val sum = totals.sumOf { it.totalCents }
-                if (totals.isEmpty()) item { EmptyHint(nothingIn(period, kind), Illustration.POCKET) { AddButton(kind, onAdd) } }
-                else item {
+                if (totals.isNotEmpty()) item {
                     Donut(totals.map { Slice(it.totalCents, Color(it.color), it.categoryId) }, Modifier.fillMaxWidth().height(170.dp)) {
                         MoneyText(sum, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, compact = true, rolling = true)
                     }
-                }
+                } else if (totalsKnown) item { EmptyHint(nothingIn(period, kind), Illustration.POCKET) { AddButton(kind, onAdd) } }
                 totals.forEach { t ->
                     item(key = t.categoryId, contentType = "category") {
                         LegendRow(t.icon, Color(t.color), t.name, if (sum > 0) (t.totalCents * 100.0 / sum).roundToLong().toInt() else 0, t.totalCents) {
@@ -240,19 +241,15 @@ fun HomeScreen(
                     }
                 }
                 val matching = if (listKind == null) rows else rows.filter { it.kind == listKind }
-                if (matching.isEmpty()) item {
-                    if (query.isNotBlank() || categoryId != null) EmptyHint(
-                        if (query.isBlank()) "No transactions match" else "No transactions match “${query.trim()}”",
-                        Illustration.MAGNIFIER,
-                        actions = if (period.kind == PeriodKind.ALL) null else {
-                            {
-                                FilledTonalButton(onClick = { vm.homePeriod.value = Period.of(PeriodKind.ALL) }) {
-                                    Icon(Icons.Outlined.Search, null)
-                                    Text("Search all time")
-                                }
-                            }
-                        },
-                    ) else EmptyHint(nothingIn(period, listKind), Illustration.POCKET) { AddButton(listKind ?: TxnKind.EXPENSE, onAdd) }
+                if (matching.isEmpty() && rowsKnown) item {
+                    when {
+                        query.isBlank() && categoryId == null ->
+                            EmptyHint(nothingIn(period, listKind), Illustration.POCKET) { AddButton(listKind ?: TxnKind.EXPENSE, onAdd) }
+                        period.kind == PeriodKind.ALL -> EmptyHint(noMatch(query), Illustration.MAGNIFIER)
+                        else -> EmptyHint(noMatch(query), Illustration.MAGNIFIER) {
+                            SearchAllTimeButton { vm.homePeriod.value = Period.of(PeriodKind.ALL) }
+                        }
+                    }
                 }
                 val shown = matching.filter { landed || it.id != saved }
                 shown.groupBy { it.date }.forEach { (date, dayRows) ->
@@ -321,6 +318,18 @@ private fun AddButton(kind: TxnKind, onAdd: (TxnKind) -> Unit) {
         Text(if (kind == TxnKind.INCOME) "Add income" else "Add an expense")
     }
 }
+
+/** The button of a search that found nothing in Home's period, which looks over all time instead. */
+@Composable
+private fun SearchAllTimeButton(onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick) {
+        Icon(Icons.Outlined.Search, null)
+        Text("Search all time")
+    }
+}
+
+/** What Home says when nothing matches [query], or, with [query] blank, nothing is in the category it is narrowed to. */
+private fun noMatch(query: String) = if (query.isBlank()) "No transactions match" else "No transactions match “${query.trim()}”"
 
 /**
  * What Home says when [period] has nothing of [kind], or nothing at all when [kind] is null, such as "No expenses in
