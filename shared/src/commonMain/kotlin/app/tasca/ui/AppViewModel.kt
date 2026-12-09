@@ -184,15 +184,41 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             homeView.value != HomeView.CATEGORIES -> homeView.value = HomeView.CATEGORIES
             else -> {
                 selectedAccount.value = null
-                homePeriod.value = Period.of(PeriodKind.MONTH)
+                setHomePeriod(Period.of(PeriodKind.MONTH))
             }
         }
+    }
+
+    /** The period Home had when "Search all time" widened its search, to give back when the search ends. */
+    private var periodBeforeSearch: Period? = null
+
+    /**
+     * Widens Home's search to all time; clearing or closing the search ([clearHomeSearch]) gives back the period Home
+     * had, unless one was picked since ([setHomePeriod]). A category with no search has no search to end, so it stays
+     * on all time.
+     */
+    fun searchAllTime() {
+        if (homeQuery.value.isNotBlank()) periodBeforeSearch = homePeriod.value
+        homePeriod.value = Period.of(PeriodKind.ALL)
+    }
+
+    /** Clears Home's search and gives back the period it had before "Search all time" widened it. */
+    fun clearHomeSearch() {
+        homeQuery.value = ""
+        periodBeforeSearch?.let { homePeriod.value = it }
+        periodBeforeSearch = null
+    }
+
+    /** Sets Home's period, which an ending search then keeps instead of giving back the one before "Search all time". */
+    fun setHomePeriod(period: Period) {
+        periodBeforeSearch = null
+        homePeriod.value = period
     }
 
     /** Shows one account's whole history as a list, as "See transactions" on Accounts asks. */
     fun showTransactions(accountId: Long) {
         selectedAccount.value = accountId
-        homePeriod.value = Period.of(PeriodKind.ALL)
+        setHomePeriod(Period.of(PeriodKind.ALL))
         homeCategory.value = null
         homeQuery.value = ""
         homeListKind.value = null

@@ -143,7 +143,7 @@ fun HomeScreen(
     BackHandler(enabled = searching || narrowed) {
         if (searching) {
             searching = false
-            vm.homeQuery.value = ""
+            vm.clearHomeSearch()
         } else vm.homeBack()
     }
 
@@ -152,7 +152,7 @@ fun HomeScreen(
             Box(Modifier.weight(1f)) { AccountPicker(balances, selected, alwaysShown = defaultAccount(defaults, balances, TxnKind.EXPENSE)) { vm.selectedAccount.value = it } }
             IconButton(onClick = {
                 searching = !searching
-                if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.homeQuery.value = ""
+                if (searching) vm.homeView.value = HomeView.TRANSACTIONS else vm.clearHomeSearch()
             }) { Icon(if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Search, "Search") }
             IconButton(onClick = onPlan) { Icon(Icons.Outlined.EventRepeat, "Plan") }
             HideAmountsButton(vm)
@@ -168,7 +168,7 @@ fun HomeScreen(
                     onValueChange = { vm.homeQuery.value = it },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { vm.homeQuery.value = "" }) { Icon(Icons.Outlined.Close, "Clear") }
+                        if (query.isNotEmpty()) IconButton(onClick = vm::clearHomeSearch) { Icon(Icons.Outlined.Close, "Clear") }
                     },
                     placeholder = { Text("Search notes, categories, accounts") },
                     singleLine = true,
@@ -178,7 +178,7 @@ fun HomeScreen(
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { PeriodBar(period) { vm.homePeriod.value = it } }
+                    Box(Modifier.weight(1f)) { PeriodBar(period, vm::setHomePeriod) }
                     SingleChoiceSegmentedButtonRow(Modifier.width(112.dp)) {
                         listOf(
                             HomeView.CATEGORIES to Icons.Outlined.DonutLarge,
@@ -246,9 +246,7 @@ fun HomeScreen(
                         query.isBlank() && categoryId == null ->
                             EmptyHint(nothingIn(period, listKind), Illustration.POCKET) { AddButton(listKind ?: TxnKind.EXPENSE, onAdd) }
                         period.kind == PeriodKind.ALL -> EmptyHint(noMatch(query), Illustration.MAGNIFIER)
-                        else -> EmptyHint(noMatch(query), Illustration.MAGNIFIER) {
-                            SearchAllTimeButton { vm.homePeriod.value = Period.of(PeriodKind.ALL) }
-                        }
+                        else -> EmptyHint(noMatch(query), Illustration.MAGNIFIER) { SearchAllTimeButton(vm::searchAllTime) }
                     }
                 }
                 val shown = matching.filter { landed || it.id != saved }
@@ -332,8 +330,9 @@ private fun SearchAllTimeButton(onClick: () -> Unit) {
 private fun noMatch(query: String) = if (query.isBlank()) "No transactions match" else "No transactions match “${query.trim()}”"
 
 /**
- * What Home says when [period] has nothing of [kind], or nothing at all when [kind] is null, such as "No expenses in
- * December yet", "Nothing this week yet" or "No income in March 2025": "yet" only while the period has not ended.
+ * What Home says when [period] has nothing of [kind], or nothing at all when [kind] is null, such as "No expenses this
+ * month yet", "Nothing this week yet", "No expenses in March" or "No income in March 2025": "yet" only while the
+ * period has not ended.
  */
 internal fun nothingIn(period: Period, kind: TxnKind?, today: LocalDate = today()): String {
     val what = when (kind) {
@@ -344,6 +343,7 @@ internal fun nothingIn(period: Period, kind: TxnKind?, today: LocalDate = today(
     val span = when {
         period.kind == PeriodKind.ALL -> ""
         period.kind == PeriodKind.WEEK && today in period.start..period.end -> " this week"
+        period.kind == PeriodKind.MONTH && today in period.start..period.end -> " this month"
         period.kind == PeriodKind.MONTH && period.start.year == today.year -> " in " + monthName(period.start.month).replaceFirstChar(Char::uppercase)
         else -> " in " + period.label()
     }

@@ -337,8 +337,8 @@ internal fun noDataGrey(outline: Color, onSurfaceVariant: Color): Color = lerp(o
 
 /**
  * What an empty screen or list says. Alone, [text] is one grey line. With an [illustration] it is the drawing, whose
- * coin falls into place once as it appears, then [text] centred under it and the [actions], side by side while they
- * fit and on more lines at large text.
+ * coin falls into place in the first one shown after the app starts, then [text] centred under it and the [actions],
+ * side by side while they fit and on more lines at large text.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

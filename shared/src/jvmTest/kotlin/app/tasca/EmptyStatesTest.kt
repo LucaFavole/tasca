@@ -41,6 +41,7 @@ import app.tasca.ui.HomeView
 import app.tasca.ui.ILLUSTRATION_SIZE
 import app.tasca.ui.Illustration
 import app.tasca.ui.LocalReduceMotion
+import app.tasca.ui.coinDropped
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.screens.nothingIn
 import app.tasca.ui.theme.ColorTheme
@@ -54,6 +55,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlin.math.abs
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -63,13 +65,20 @@ import kotlin.test.assertTrue
 /**
  * The drawings of empty screens: Home with nothing in its period or nothing that matches a search, Investments with
  * nothing held and Plan with nothing planned show a drawing, a sentence under it and their actions, which work. The
- * coin falls into place once as a drawing appears and is still after 600 ms; while the phone reduces motion it is in
- * place from the first frame. No word breaks up to 200 % text. PNGs are written only with -Pscreenshots=<folder>.
+ * coin falls into place in the first drawing after the app starts and is still after 600 ms; later drawings, and every
+ * one while the phone reduces motion, have it in place from the first frame. "Search all time" gives the period back
+ * when the search ends. No word breaks up to 200 % text. PNGs are written only with -Pscreenshots=<folder>.
  */
 @OptIn(ExperimentalTestApi::class)
 class EmptyStatesTest {
+    /** Each test starts as the app does after a launch, with no coin dropped yet. */
+    @BeforeTest fun freshLaunch() { coinDropped = false }
+
     /** Made up: a pizza a year ago, so that this month is empty and a search for it finds nothing in it. */
     private val note = "Pizza with friends"
+
+    /** The pizza's day. */
+    private val yearAgo = today().minus(1, DateTimeUnit.YEAR)
 
     /** The pizza's category. */
     private var food = 0L
@@ -81,7 +90,6 @@ class EmptyStatesTest {
                 ledger.ensureSeeded()
                 val main = ledger.dao.accounts().first()
                 food = ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE }.id
-                val yearAgo = today().minus(1, DateTimeUnit.YEAR)
                 ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 1_850, date = yearAgo, accountId = main.id, categoryId = food, note = note))
             }
         },
@@ -92,7 +100,7 @@ class EmptyStatesTest {
     }
 
     private val month = Period.of(PeriodKind.MONTH)
-    private val noExpenses = nothingIn(month, TxnKind.EXPENSE)
+    private val noExpenses = "No expenses this month yet"
     private val noMatch = "No transactions match “pizza”"
     private val investmentsHint = "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total."
     private val paymentsHint = "Rent, salary, subscriptions… add them once and they're recorded on each due date."
@@ -117,12 +125,17 @@ class EmptyStatesTest {
         listOf(light.secondary, lerp(light.secondary, light.primaryContainer, GLASS)).map { it.toArgb() }
     }
 
-    /**
-     * How much of the square just above [text], where its drawing is, shows the coin's rings once the coin has landed:
-     * a share from 0 to 1. Without the drawing the square would hold what is above the sentence, none of it coin.
-     */
+    /** [coinNowAbove] once the coin has landed. */
     private fun ComposeUiTest.coinAbove(text: String): Float {
         mainClock.advanceTimeBy(1_000)
+        return coinNowAbove(text)
+    }
+
+    /**
+     * How much of the square just above [text], where its drawing is, shows the coin's rings: a share from 0 to 1.
+     * Without the drawing the square would hold what is above the sentence, none of it coin.
+     */
+    private fun ComposeUiTest.coinNowAbove(text: String): Float {
         val words = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val image = onAllNodes(isRoot()).onLast().captureToImage().toAwtImage()
         val side = (ILLUSTRATION_SIZE.value * PX_PER_DP).toInt()
@@ -154,13 +167,13 @@ class EmptyStatesTest {
         showApp(app())
         waitFor(noExpenses)
         tap("Income")
-        waitFor(nothingIn(month, TxnKind.INCOME))
+        waitFor("No income this month yet")
         tap("Add income")
         waitFor("New transaction")
         onNode(hasText("Income") and isSelected).assertExists()
     }
 
-    @Test fun aSearchThatMatchesNothingOffersAllTime() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun aSearchThatMatchesNothingOffersAllTimeUntilItIsClosed() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         showApp(app())
         waitFor(noExpenses)
         searchPizza()
@@ -168,6 +181,38 @@ class EmptyStatesTest {
         tap("Search all time")
         waitFor("All time")
         waitFor(note, substring = true)
+        onNodeWithContentDescription("Search").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(month.label())
+        waitFor("Nothing this month yet")
+        assertEquals(0, onAllNodesWithText("All time").fetchSemanticsNodes().size, "the period is this month again")
+    }
+
+    @Test fun clearingASearchOverAllTimeGivesThePeriodBack() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        showApp(app())
+        waitFor(noExpenses)
+        searchPizza()
+        tap("Search all time")
+        waitFor(note, substring = true)
+        onNodeWithContentDescription("Clear").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(month.label())
+        waitFor("Nothing this month yet")
+        onNode(hasSetTextAction()).assertExists()
+    }
+
+    @Test fun aPeriodPickedDuringASearchOverAllTimeStaysWhenTheSearchCloses() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        showApp(app())
+        waitFor(noExpenses)
+        searchPizza()
+        tap("Search all time")
+        waitFor(note, substring = true)
+        tap("All time")
+        tap("Year")
+        val year = Period.of(PeriodKind.YEAR).label()
+        waitFor(year)
+        onNodeWithContentDescription("Search").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Nothing in $year yet")
+        onNodeWithText(year).assertExists()
+        assertEquals(0, onAllNodesWithText(month.label()).fetchSemanticsNodes().size, "the month did not come back")
     }
 
     @Test fun aCategoryWithNothingInThePeriodShowsTheMagnifierAndSearchesAllTime() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -234,9 +279,12 @@ class EmptyStatesTest {
 
     @Test fun theSentenceSaysWhatIsMissingAndWhetherThePeriodIsOver() {
         val today = LocalDate(2026, 12, 9)
-        val december = Period.of(PeriodKind.MONTH, today)
-        assertTrue(nothingIn(december, TxnKind.EXPENSE, today).let { it.startsWith("No expenses in ") && it.endsWith(" yet") })
+        assertEquals("No expenses this month yet", nothingIn(Period.of(PeriodKind.MONTH, today), TxnKind.EXPENSE, today))
+        // An earlier month of this year by its name alone.
+        val march = Period.of(PeriodKind.MONTH, LocalDate(2026, 3, 1))
+        assertEquals("No income in ${march.label().removeSuffix(" 2026")}", nothingIn(march, TxnKind.INCOME, today))
         assertEquals("No income this week yet", nothingIn(Period.of(PeriodKind.WEEK, today), TxnKind.INCOME, today))
+        assertEquals("Nothing in 2026 yet", nothingIn(Period.of(PeriodKind.YEAR, today), null, today))
         assertEquals("Nothing in 2024", nothingIn(Period.of(PeriodKind.YEAR, LocalDate(2024, 5, 1)), null, today))
         assertEquals("Nothing yet", nothingIn(Period.of(PeriodKind.ALL), null, today))
         assertEquals("No expenses in ${Period.of(PeriodKind.MONTH, LocalDate(2025, 3, 1)).label()}", nothingIn(Period.of(PeriodKind.MONTH, LocalDate(2025, 3, 1)), TxnKind.EXPENSE, today))
@@ -272,11 +320,44 @@ class EmptyStatesTest {
 
     @Test fun theCoinFallsIntoPlaceOnceAsTheDrawingAppears() {
         for (illustration in Illustration.entries) runDesktopComposeUiTest(400, 500) {
+            // Each drawing as the first after a launch.
+            coinDropped = false
             val (first, falling, landed) = appearing(illustration, reduceMotion = false)
             assertNotEquals(landed, first, "$illustration: the coin starts out of sight")
             assertNotEquals(landed, falling, "$illustration: 200 ms in, the coin is still falling")
             png("empty-coin-${illustration.name.lowercase()}")
         }
+    }
+
+    /** With the clock stopped, steps a frame at a time until [text] is on screen: the database answers off the clock. */
+    private fun ComposeUiTest.stepUntil(text: String) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            check(System.currentTimeMillis() < deadline) { "\"$text\" never came" }
+            Thread.sleep(20)
+            mainClock.advanceTimeByFrame()
+        }
+    }
+
+    @Test fun theCoinDropsOnlyInTheFirstDrawingAfterTheAppStarts() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = app()
+        showApp(vm)
+        waitFor(noExpenses)
+        mainClock.advanceTimeBy(1_000)
+        // Home goes to the pizza's month, then back to this month as the arrows would: the coin in the frame it is back.
+        fun backToThisMonth(): Float {
+            vm.setHomePeriod(Period.of(PeriodKind.MONTH, yearAgo))
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(noExpenses, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            mainClock.autoAdvance = false
+            vm.setHomePeriod(month)
+            stepUntil(noExpenses)
+            val coin = coinNowAbove(noExpenses)
+            mainClock.autoAdvance = true
+            return coin
+        }
+        assertTrue(backToThisMonth() > coinShare, "the second drawing shows its coin in place from its first frame")
+        coinDropped = false
+        assertTrue(backToThisMonth() < coinShare, "after a new launch, the first drawing's coin starts out of sight")
     }
 
     @Test fun whileMotionIsReducedTheCoinIsInPlaceFromTheFirstFrame() {

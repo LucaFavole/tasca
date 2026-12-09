@@ -30,9 +30,10 @@ import androidx.compose.ui.unit.dp
 enum class Illustration { POCKET, MAGNIFIER, SPROUT, CALENDAR, JAR }
 
 /**
- * [illustration] at a fixed size, whatever the text size, in the theme's colours. As it appears its coin falls into
- * place and bounces once, in 600 ms; then nothing moves. While the phone reduces motion the coin is in place from the
- * first frame. It is only decoration: a screen reader skips it.
+ * [illustration] at a fixed size, whatever the text size, in the theme's colours. The first drawing that appears after
+ * the app starts has its coin fall into place and bounce once, in 600 ms; then nothing moves. Every later one, and every
+ * one while the phone reduces motion, has the coin in place from the first frame. It is only decoration: a screen
+ * reader skips it.
  */
 @Composable
 fun IllustrationImage(illustration: Illustration, modifier: Modifier = Modifier) {
@@ -44,9 +45,13 @@ fun IllustrationImage(illustration: Illustration, modifier: Modifier = Modifier)
     val scene = remember(illustration, ink) { illustration.scene(ink) }
     val still = LocalReduceMotion.current
     // How far above its place the coin is, from 1 (out of sight) to 0 (in place).
-    val lift = remember { Animatable(if (still) 0f else 1f) }
+    val lift = remember { Animatable(if (still || coinDropped) 0f else 1f) }
     val drop = motionDrop()
-    LaunchedEffect(Unit) { lift.animateTo(0f, drop) }
+    LaunchedEffect(Unit) {
+        coinDropped = true
+        // The drop's keyframes start from out of sight, so a coin already in place must not run them.
+        if (lift.value > 0f) lift.animateTo(0f, drop)
+    }
     Box(modifier.size(ILLUSTRATION_SIZE).clipToBounds()) {
         scene.behind?.let { Image(it, null, Modifier.matchParentSize()) }
         Image(
@@ -60,6 +65,12 @@ fun IllustrationImage(illustration: Illustration, modifier: Modifier = Modifier)
         scene.front?.let { Image(it, null, Modifier.matchParentSize()) }
     }
 }
+
+/**
+ * Whether a drawing has appeared since the app started, so that its coin has had its one drop: on Android and on
+ * iPhone alike, a coin drops once per launch. Tests set it back to false to start as a fresh launch.
+ */
+internal var coinDropped = false
 
 /** How large every illustration is drawn. */
 internal val ILLUSTRATION_SIZE = 112.dp
