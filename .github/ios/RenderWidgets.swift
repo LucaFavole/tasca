@@ -20,18 +20,35 @@ struct RenderWidgets {
         guard breakdown.breakdown != nil else { throw RenderError(name: "widget.json has no breakdown") }
         print("decoded \(balance.accounts.count) accounts, \(recent.recent.count) recent rows and the breakdown donuts")
 
-        func save(_ view: some View, _ size: CGSize, _ name: String) throws {
-            // A widget's container background shows only on the Home Screen, so the frame paints it here.
-            let framed = view
-                .padding(16)
-                .frame(width: size.width, height: size.height)
-                .background(Color.tascaBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-                .environment(\.colorScheme, .dark)
-            let renderer = ImageRenderer(content: framed)
+        func draw(_ view: some View, _ name: String) throws -> UIImage {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
             renderer.scale = 2
-            guard let png = renderer.uiImage?.pngData() else { throw RenderError(name: name) }
-            try png.write(to: folder.appendingPathComponent("\(name).png"))
+            guard let image = renderer.uiImage else { throw RenderError(name: name) }
+            return image
+        }
+
+        /// Saves `name`.png as a full-colour Home Screen shows the widget, and accented/`name`.png as a Clear or Tinted
+        /// one does: drawn in accented mode without its background, then painted white keeping only each pixel's
+        /// opacity, here on grey in place of the glass.
+        func save(_ view: some View, _ size: CGSize, _ name: String) throws {
+            let widget = view.padding(16).frame(width: size.width, height: size.height)
+            // A widget's container background shows only on the Home Screen, so the frame paints it here.
+            let full = try draw(widget.background(Color.tascaBackground).clipShape(RoundedRectangle(cornerRadius: 22)), name)
+            let content = try draw(widget.environment(\.widgetRenderingMode, .accented), name)
+            let accented = try draw(
+                Image(uiImage: content)
+                    .renderingMode(.template)
+                    .resizable()
+                    .frame(width: size.width, height: size.height)
+                    .foregroundStyle(.white)
+                    .background(Color(white: 0.3))
+                    .clipShape(RoundedRectangle(cornerRadius: 22)),
+                name
+            )
+            for (image, path) in [(full, "\(name).png"), (accented, "accented/\(name).png")] {
+                guard let png = image.pngData() else { throw RenderError(name: path) }
+                try png.write(to: folder.appendingPathComponent(path))
+            }
             print("rendered \(name)")
         }
 
@@ -42,7 +59,26 @@ struct RenderWidgets {
             }
         }
         try save(BalanceView(entry: BalanceEntry(date: .now, snapshot: nil, account: nil)), small, "balance-before-first-launch")
+        // A long made-up amount at the default, the largest and the largest accessibility text, and at the largest in an
+        // iPhone SE's small widget, 148 points: it must shrink to fit, not end in "…". The short balance must still grow.
+        let long = BalanceSnapshot(
+            defaultId: 1,
+            accounts: [BalanceSnapshot.Account(id: 1, name: "Main", amount: "−123.456,78\u{A0}€", amountCents: -12_345_678)],
+            total: BalanceSnapshot.sample.total,
+            netWorth: BalanceSnapshot.sample.netWorth,
+            hidden: false
+        )
+        let texts: [(String, DynamicTypeSize)] = [("default", .large), ("largest", .xxxLarge), ("largest-accessibility", .accessibility5)]
+        for (name, text) in texts {
+            let view = BalanceView(entry: BalanceEntry(date: .now, snapshot: long, account: nil)).environment(\.dynamicTypeSize, text)
+            try save(view, small, "balance-long-small-\(name)-text")
+        }
+        let largest = BalanceView(entry: BalanceEntry(date: .now, snapshot: long, account: nil)).environment(\.dynamicTypeSize, .accessibility5)
+        try save(largest, CGSize(width: 148, height: 148), "balance-long-small-se-largest-accessibility-text")
+        let short = BalanceView(entry: BalanceEntry(date: .now, snapshot: balance, account: nil)).environment(\.dynamicTypeSize, .accessibility5)
+        try save(short, small, "balance-default-small-largest-accessibility-text")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: recent)), medium, "recent-medium")
+        try save(RecentView(entry: RecentEntry(date: .now, snapshot: .sample)), medium, "recent-sample-medium")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: RecentSnapshot(recent: []))), medium, "recent-empty")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")
         try save(QuickAddView(), small, "quick-add")

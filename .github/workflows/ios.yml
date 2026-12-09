@@ -138,7 +138,7 @@ jobs:
           sources=$(find iosApp/Common iosApp/TascaWidgets -name '*.swift' ! -name WidgetBundle.swift)
           xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios18.0-simulator \
             -o "$RUNNER_TEMP/render-widgets" $sources .github/ios/RenderWidgets.swift
-          mkdir -p "$OUT/widgets"
+          mkdir -p "$OUT/widgets/accented"
           xcrun simctl spawn "$UDID" "$RUNNER_TEMP/render-widgets" "$OUT/widget-seeded.json" "$OUT/widgets" \
             $([ -f "$OUT/widget-hidden.json" ] && echo "$OUT/widget-hidden.json")
 

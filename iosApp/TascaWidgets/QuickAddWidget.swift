@@ -19,14 +19,18 @@ struct QuickAddProvider: TimelineProvider {
     }
 }
 
+/// The symbols keep the default accented rendering: `widgetAccentedRenderingMode` on an image inside a `Link` stops the
+/// link from reaching the app on iOS 26.
 struct QuickAddView: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
         HStack(spacing: 16) {
             Link(destination: TascaLink.add.url) {
                 Image(systemName: "plus.circle.fill")
                     .resizable()
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, Color.tascaOrange)
+                    .foregroundStyle(.white, renderingMode.disc(.tascaOrange))
                     .frame(width: 52, height: 52)
             }
             .accessibilityLabel("Add expense")
@@ -35,7 +39,7 @@ struct QuickAddView: View {
                     .font(.title2)
                     .foregroundStyle(.white)
                     .frame(width: 52, height: 52)
-                    .background(Circle().fill(Color.tascaPurple))
+                    .background(Circle().fill(renderingMode.disc(.tascaPurple)))
             }
             .accessibilityLabel("Add by voice")
         }

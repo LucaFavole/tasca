@@ -19,6 +19,37 @@ extension Color {
     }
 }
 
+extension WidgetRenderingMode {
+    /// The disc behind a button's symbol. Clear and Tinted Home Screens draw widgets in accented mode, which paints
+    /// everything white and keeps only its opacity, so there an opaque disc would swallow its symbol.
+    func disc(_ color: Color) -> Color {
+        self == .accented ? .white.opacity(0.3) : color
+    }
+}
+
+extension View {
+    /// Rolls a figure's digits to its new text when the app reloads the widget, up or down as `value` moved. With no
+    /// value, as for a hidden amount, whose roll would tell whether it rose or fell, or with Reduce Motion on, the text
+    /// crossfades instead.
+    func rollingDigits(_ value: Double?) -> some View {
+        modifier(RollingDigits(value: value))
+    }
+}
+
+private struct RollingDigits: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: Double?
+
+    func body(content: Content) -> some View {
+        content.contentTransition(transition)
+    }
+
+    private var transition: ContentTransition {
+        guard let value, !reduceMotion else { return .opacity }
+        return .numericText(value: value)
+    }
+}
+
 /// `widget.json`, which the Kotlin app writes to the App Group after every change. Its `updated` field is not read.
 enum WidgetFile {
     static func decode<T: Decodable>(_ type: T.Type) -> T? {
