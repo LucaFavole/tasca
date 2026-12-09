@@ -139,8 +139,8 @@ fun HomeScreen(
         withFrameNanos { }
         landed = true
     }
-    // An app left in the background on the 30th shows the new month's recap when it comes back on the 1st.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.recapDay.value = today() }
+    // An app left in the background on the 30th comes back on the 1st on the new month, with the recap of the old one.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.newDay() }
     // Deprecated for NavigationEventHandler, but on Android this one is androidx.activity's BackHandler, and the app's
     // activity 1.9 does not dispatch navigation events.
     @OptIn(ExperimentalComposeUiApi::class)

@@ -64,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
@@ -123,8 +124,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         combine(_rentChoice, dao.categoriesFlow()) { choice, cats -> app.tasca.domain.rentCategory(choice, cats) },
     ).state(null)
 
-    /** Today, for the month recap. Home sets it again each time it comes back, so the 1st brings the new month's card. */
-    val recapDay = MutableStateFlow(today())
+    /**
+     * Today, as Home last saw it ([newDay]): the month Home starts on and goes back to, and the one before it, which the
+     * month recap is about.
+     */
+    private val recapDay = MutableStateFlow(today())
 
     /** What Home's month recap card says about last month: null while the card is off or closed, or has nothing to say. */
     val recap: StateFlow<Recap?> = combine(recapDay, _monthRecap, _recapClosed) { day, on, closed ->
@@ -184,7 +188,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Home and Stats look at one account or, when null, the total of all accounts counted in the total. */
     val selectedAccount = MutableStateFlow<Long?>(null)
-    val homePeriod = MutableStateFlow(Period.of(PeriodKind.MONTH))
+    val homePeriod = MutableStateFlow(Period.of(PeriodKind.MONTH, recapDay.value))
     val homeKind = MutableStateFlow(TxnKind.EXPENSE)
     val homeView = MutableStateFlow(HomeView.CATEGORIES)
     /** Narrows the transaction list to one category; set by tapping the category. */
@@ -213,9 +217,24 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Whether Home shows anything other than its default: all accounts, this month, categories. */
     val homeNarrowed = combine(
-        combine(selectedAccount, homePeriod, ::Pair), homeView, homeCategory, homeListKind,
-    ) { (acc, p), v, cat, k -> acc != null || p != Period.of(PeriodKind.MONTH) || v != HomeView.CATEGORIES || cat != null || k != null }
-        .state(false)
+        combine(selectedAccount, homePeriod, ::Pair), homeView, homeCategory, homeListKind, recapDay,
+    ) { (acc, p), v, cat, k, day ->
+        acc != null || p != Period.of(PeriodKind.MONTH, day) || v != HomeView.CATEGORIES || cat != null || k != null
+    }.state(false)
+
+    /**
+     * Tells Home what day it is, each time it comes back. When the month has changed, Home's month moves to the new
+     * one where Home, or the search that widened it, was on the old one; a period picked by hand stays.
+     */
+    fun newDay(day: LocalDate = today()) {
+        val old = Period.of(PeriodKind.MONTH, recapDay.value)
+        val new = Period.of(PeriodKind.MONTH, day)
+        if (new != old) {
+            if (homePeriod.value == old) homePeriod.value = new
+            if (periodBeforeSearch == old) periodBeforeSearch = new
+        }
+        recapDay.value = day
+    }
 
     /** Undoes the narrowest Home filter, so Back steps out of filters one at a time before leaving the app. */
     fun homeBack() {
@@ -225,7 +244,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             homeView.value != HomeView.CATEGORIES -> homeView.value = HomeView.CATEGORIES
             else -> {
                 selectedAccount.value = null
-                setHomePeriod(Period.of(PeriodKind.MONTH))
+                setHomePeriod(Period.of(PeriodKind.MONTH, recapDay.value))
             }
         }
     }

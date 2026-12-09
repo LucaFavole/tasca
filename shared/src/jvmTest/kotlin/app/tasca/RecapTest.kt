@@ -159,9 +159,9 @@ class RecapTest {
             waitFor("Expenses")
             // On the 1st of last month the month before it, with five usual months before it, had a card. Set after
             // Home has resumed, which sets the day to today.
-            vm.recapDay.value = last.firstDay
+            vm.newDay(last.firstDay)
             waitFor(recapWords(Recap.Usual(last.minus(1, DateTimeUnit.MONTH), listOf("Alimentari"), "Casa", null, 5), false).title)
-            vm.recapDay.value = today()
+            vm.newDay(today())
             waitUntil(timeoutMillis = 10_000) { count(" is done", substring = true) == 0 }
             assertNoCard()
         }
@@ -208,6 +208,65 @@ class RecapTest {
         waitFor(title)
     }
 
+    /** The usual ledger, with this month logged as a usual month too, so that next month has a card about it. */
+    private fun ledgerWithThisMonth(): Ledger = ledger(Last.USUAL).also { ledger ->
+        runBlocking {
+            val main = ledger.dao.accounts().first().id
+            val ids = ledger.dao.categories().filter { it.kind == CategoryKind.EXPENSE }.associate { it.name to it.id }
+            ledger.dao.insertTxns(usual(now, main, ids))
+        }
+    }
+
+    private val next = now.plus(1, DateTimeUnit.MONTH)
+    private val thisMonthsCard = Recap.Usual(now, listOf("Alimentari"), "Casa", null, usualOf = 6)
+
+    @Test fun onANewMonthHomeMovesToItWithTheCardAboutTheMonthJustEnded() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledgerWithThisMonth(), tempSettings())
+        showApp(vm)
+        assertShows(expected(Last.USUAL))
+
+        // As Home comes back on the 1st of next month.
+        vm.newDay(next.firstDay)
+        assertShows(thisMonthsCard)
+        assertEquals(Period.of(PeriodKind.MONTH, next.firstDay), vm.homePeriod.value)
+        waitFor(Period.of(PeriodKind.MONTH, next.firstDay).label())
+
+        val title = recapWords(thisMonthsCard, false).title
+        onNode(hasText(title) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(Period.of(PeriodKind.MONTH, now.firstDay).label())
+        waitUntil(timeoutMillis = 10_000) { count(title) == 0 }
+        vm.homeBack()
+        waitFor(Period.of(PeriodKind.MONTH, next.firstDay).label())
+        waitFor(title)
+    }
+
+    @Test fun aPeriodPickedByHandStaysWhenTheMonthChanges() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledgerWithThisMonth(), tempSettings())
+        showApp(vm)
+        assertShows(expected(Last.USUAL))
+        val lastYear = Period.of(PeriodKind.YEAR, today().minus(1, DateTimeUnit.YEAR))
+        vm.setHomePeriod(lastYear)
+        waitFor(lastYear.label())
+
+        vm.newDay(next.firstDay)
+        waitForIdle()
+        assertEquals(lastYear, vm.homePeriod.value)
+        assertEquals(0, count(" is done", substring = true), "Home looks at another period, so no card")
+        // Back goes to the new month, with its card.
+        vm.homeBack()
+        waitFor(Period.of(PeriodKind.MONTH, next.firstDay).label())
+        assertShows(thisMonthsCard)
+
+        // A search widened to all time from Home's month ends on the month that replaced it.
+        vm.homeQuery.value = "Alimentari"
+        vm.searchAllTime()
+        val after = next.plus(1, DateTimeUnit.MONTH)
+        vm.newDay(after.firstDay)
+        assertEquals(Period.of(PeriodKind.ALL), vm.homePeriod.value)
+        vm.clearHomeSearch()
+        assertEquals(Period.of(PeriodKind.MONTH, after.firstDay), vm.homePeriod.value)
+    }
+
     @Test fun closeLastsForTheMonth() {
         val ledger = ledger(Last.USUAL)
         val settings = tempSettings()
@@ -232,7 +291,7 @@ class RecapTest {
                 val ids = ledger.dao.categories().filter { it.kind == CategoryKind.EXPENSE }.associate { it.name to it.id }
                 ledger.dao.insertTxns(usual(now, main, ids))
             }
-            vm.recapDay.value = now.plus(1, DateTimeUnit.MONTH).firstDay
+            vm.newDay(now.plus(1, DateTimeUnit.MONTH).firstDay)
             val next = recapWords(Recap.Usual(now, listOf("Alimentari"), "Casa", null, usualOf = 6), false)
             waitFor(next.title)
             assertEquals(1, count(next.body))
