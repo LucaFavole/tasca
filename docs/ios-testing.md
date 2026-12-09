@@ -6,7 +6,7 @@ This guide covers both sides of the iPhone app:
 - the Swift side, under `iosApp/`: the Xcode project, the app shell, the widgets, the control and the Siri shortcuts;
 - the Kotlin side, in `shared/src/iosMain`, plus the shared code it runs: the Compose screens, the database, the receipt scanner, voice entry, the reminder and `widget.json`.
 
-To put a build on TestFlight, see `docs/release.md`.
+To put a build on TestFlight, see `docs/release.md`. To install it on an iPhone from Windows, without a Mac, see "Install on an iPhone without a Mac".
 
 ## What runs on iPhone
 
@@ -91,6 +91,57 @@ The workflow covers the build, the launch, the links, the tabs and the widgets' 
 9. With a free account, the app stops opening after 7 days. Run it again from Xcode to renew it.
 
 If step 6 fails with an error that App Groups need a paid team, the widgets cannot read `widget.json` on a free account. Note it, remove the App Groups capability from both targets to get the app running, and keep the widget checks for when you join the Developer Program.
+
+## Install on an iPhone without a Mac
+
+The workflow `.github/workflows/ios-device.yml` builds Tasca for a real iPhone on GitHub's macOS runners and saves it, unsigned, as `Tasca.ipa`. On a Windows PC, [Sideloadly](https://sideloadly.io) signs it with a free Apple Account and installs it over USB. You need neither a Mac nor the paid Apple Developer Program. A free account's signature lasts 7 days, and then you sign the app again.
+
+### What works this way
+
+- **Expected to work:** the app and its data, the receipt camera, voice entry, the daily reminder and its Add expense action, the `tasca://` links, Excel import and export, prices and fund data.
+- **Likely to work, still to try:** Siri and the Shortcuts actions; the quick add and Type an expense widgets and the Add expense and Type an expense controls, which only open Tasca.
+- **Not expected to work:** the balance, recent activity and investment breakdown widgets keep showing "Open Tasca once". They read `widget.json` from the App Group `group.app.tasca`. Apple allows App Groups on a free account, but reports from other apps installed this way say Sideloadly registers none with a free account, so the app and its widgets share no folder.
+
+### What you need
+
+- A Windows 10 or 11 PC, the iPhone on iOS 18 or later, its USB cable and its passcode.
+- iTunes and iCloud from Apple's website, not from the Microsoft Store. If you have the Microsoft Store versions, uninstall them, install the ones linked under "Before you install" on sideloadly.io, and restart the PC.
+- Sideloadly, from sideloadly.io.
+- An Apple Account to sign with. Use a second, free Apple Account rather than your main one: Sideloadly asks for its password, and the account's signing certificate and weekly App IDs then serve only this. Always use the same account. Another account gives Tasca another bundle ID, which installs a second Tasca with no data.
+- To run the workflow, write access to the repository. On a fork, turn on Actions and run it there.
+
+### 1. Build Tasca.ipa
+
+1. On GitHub, open Actions › iOS .ipa, then Run workflow on `main`. The run takes about 30 to 45 minutes.
+2. Open the finished run and download `Tasca.ipa` under Artifacts. GitHub keeps it for 14 days. Keep a copy on the PC: you sign the same file again every 7 days.
+
+### 2. Install it with Sideloadly
+
+1. Connect the iPhone by USB and unlock it. When it asks, tap Trust and enter the passcode. Open iTunes once and check that it shows the iPhone.
+2. Open Sideloadly, pick the iPhone, type the Apple Account's email, and drag `Tasca.ipa` onto the window. Click Start, then enter the password and the two-factor code.
+3. Leave the Advanced options as they are: keep the automatic bundle ID, and don't remove the app's extensions, because the widgets and the controls are in one.
+
+### 3. Allow it on the iPhone
+
+1. Turn on Developer Mode in Settings › Privacy & Security › Developer Mode. If it isn't listed yet, it appears after the first install. Tap Restart, and after the restart tap Turn On and enter the passcode.
+2. Trust the account in Settings › General › VPN & Device Management: under Developer App, tap the Apple Account, then Trust.
+3. Open Tasca. To bring your data over from Android, use Settings › Excel › Export to Excel there, put the file in Files on the iPhone, and use Settings › Excel › Import from Excel in Tasca.
+
+### Every 7 days
+
+After 7 days Tasca stops opening, and its data stays on the iPhone. To renew it, sideload the same `Tasca.ipa`, or a newer one, with the same Apple Account and the same Advanced options: Sideloadly replaces the app and keeps its data. Sideloadly's automatic refresh can do it for you. Tick it when you install, and keep the PC on with the iPhone connected by USB or on the same Wi-Fi. For Wi-Fi, connect by USB once and turn on "Sync with this iPhone over Wi-Fi" in iTunes, under the iPhone's Summary.
+
+To install a newer build, run the workflow again and sideload its `Tasca.ipa` the same way.
+
+Use Export to Excel now and then. A different Apple Account or bundle ID installs a separate, empty Tasca, and the export is how the data moves across.
+
+### Limits and errors
+
+- A free Apple Account can have 3 sideloaded apps on the iPhone at once. Tasca counts as one. "This device has reached the maximum number of installed apps" means another sideloaded app has to go first.
+- It can create 10 App IDs every 7 days, and Tasca needs 2: one for the app and one for its widgets. "Your maximum App ID limit has been reached" means waiting a few days.
+- "An App ID with Identifier 'app.tasca' is not available" means the automatic bundle ID was turned off and another team holds `app.tasca`. Turn it back on.
+- If Sideloadly doesn't see the iPhone, reinstall the web iTunes and iCloud, restart the PC, open iTunes with the iPhone connected and tap Trust on the iPhone.
+- A Tasca installed from Xcode and one installed with Sideloadly are two apps with separate data, and both answer `tasca://` links. Keep only one.
 
 ## Feature checks
 
@@ -188,7 +239,7 @@ The first runs on GitHub's Mac settled the build itself. The `reloadWidgets` clo
 1. **Italian App Shortcut phrases.** They are in `iosApp/iosApp/it.lproj/AppShortcuts.strings`, keyed by the English phrases with `${applicationName}`. If Xcode reports a phrase mismatch, or Italian Siri does not respond, convert the file to a String Catalog: in Xcode, right-click it and choose "Migrate to String Catalog". Check that `it` appears under Project > Info > Localizations.
 2. **Two links in the small quick add widget.** Apple's documentation says `systemSmall` supports several `Link` views next to one `widgetURL`. If both buttons open the keypad, the links were ignored. Then make the widget medium-only, or move the microphone to the control.
 3. **The control opening the app.** Apple requires the `OpenIntent` to be built into both the app and the extension. `Common/` is in both targets' source lists. If the control does nothing, check that `TascaLink.swift` shows both targets under Target Membership in Xcode.
-4. **App Groups on a free account.** Apple's documentation does not say whether a free account can use App Groups. If signing refuses it, the balance widget shows "Open Tasca once" until you join the Developer Program.
+4. **App Groups on a free account.** Apple lists App Groups among the capabilities of a free account. If Xcode still refuses `group.app.tasca`, another team probably holds it, and the balance widget shows "Open Tasca once". For an app installed with Sideloadly, see "Install on an iPhone without a Mac".
 5. **The balance widget's picker.** `BalanceFigureQuery` reads `widget.json` each time the picker opens. If "Show" lists only Total and Net worth, the extension cannot read the App Group, or the app has not written the file yet. If the widget keeps an old pick after the app deletes that account, check that `BalanceSnapshot.shown` gets the stored id and falls back to `defaultId`.
 
 ### Kotlin
