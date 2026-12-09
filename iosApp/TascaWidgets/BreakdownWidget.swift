@@ -171,7 +171,8 @@ struct BreakdownView: View {
 
 extension BreakdownSnapshot.Part {
     /// The part's colour. Clear and Tinted Home Screens draw widgets in accented mode, which paints everything white and
-    /// keeps only its opacity, so there the `count` parts fade evenly from the largest, `rank` 0, to the smallest.
+    /// keeps only its opacity, so there the `count` parts fade evenly in the legend's order, `rank` 0 first: the named
+    /// parts, largest first, then the merged rest and No data, which are faintest.
     func shade(rank: Int, of count: Int, _ mode: WidgetRenderingMode) -> Color {
         mode == .accented ? .white.opacity(1 - 0.7 * Double(rank) / Double(max(count - 1, 1))) : Color(hex: color)
     }

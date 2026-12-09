@@ -13,11 +13,11 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Changed
 - In the bar at the foot, the selected tab's pill slides to the tab you pick instead of fading, and that tab's screen comes in from the side its tab is on. Nothing slides with "Remove animations" on Android or Reduce Motion on iPhone. ([#43](https://github.com/LucaFavole/tasca/pull/43))
-- On iPhone, the balance widget's digits roll to the new amount when the app updates it, the breakdown widget's percents do the same, and a new transaction slides in at the top of the recent activity widget. A hidden amount stays `**** €` and never rolls, and with Reduce Motion on they crossfade instead. On a Clear or Tinted Home Screen, quick add's and the typing widget's buttons keep their symbol on a translucent disc instead of turning into solid white circles, and the donut's parts are shades of white, from the largest to the smallest, instead of one white ring. ([#45](https://github.com/LucaFavole/tasca/pull/45))
+- On iPhone, the balance widget's digits roll to the new amount when the app updates it, the breakdown widget's percents do the same, and a new transaction slides in at the top of the recent activity widget. A hidden amount stays `**** €` and never rolls, and with Reduce Motion on they crossfade instead. On a Clear or Tinted Home Screen, quick add's and the typing widget's buttons keep their symbol on a translucent disc instead of turning into solid white circles, and the donut's parts are shades of white that fade in the legend's order, with the grey Other and No data parts faintest, instead of one white ring. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Fixed
 - At very large text, the Expense, Income and Transfer buttons of a transaction or a regular payment keep their word on one line, shrinking it if they must, instead of breaking it as "Expens-e", and the selected one keeps its check mark and word inside the button. ([#44](https://github.com/LucaFavole/tasca/pull/44))
-- On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": the amount stops growing at the largest standard size, where it fits. ([#45](https://github.com/LucaFavole/tasca/pull/45))
+- On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": it shrinks to fit, also on an iPhone SE, while a short one still grows with the text. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Docs, CI and code
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.

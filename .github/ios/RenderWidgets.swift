@@ -59,7 +59,8 @@ struct RenderWidgets {
             }
         }
         try save(BalanceView(entry: BalanceEntry(date: .now, snapshot: nil, account: nil)), small, "balance-before-first-launch")
-        // A long made-up amount at the default, the largest and the largest accessibility text: it must shrink to fit, not end in "…".
+        // A long made-up amount at the default, the largest and the largest accessibility text, and at the largest in an
+        // iPhone SE's small widget, 148 points: it must shrink to fit, not end in "…". The short balance must still grow.
         let long = BalanceSnapshot(
             defaultId: 1,
             accounts: [BalanceSnapshot.Account(id: 1, name: "Main", amount: "−123.456,78\u{A0}€", amountCents: -12_345_678)],
@@ -72,6 +73,10 @@ struct RenderWidgets {
             let view = BalanceView(entry: BalanceEntry(date: .now, snapshot: long, account: nil)).environment(\.dynamicTypeSize, text)
             try save(view, small, "balance-long-small-\(name)-text")
         }
+        let largest = BalanceView(entry: BalanceEntry(date: .now, snapshot: long, account: nil)).environment(\.dynamicTypeSize, .accessibility5)
+        try save(largest, CGSize(width: 148, height: 148), "balance-long-small-se-largest-accessibility-text")
+        let short = BalanceView(entry: BalanceEntry(date: .now, snapshot: balance, account: nil)).environment(\.dynamicTypeSize, .accessibility5)
+        try save(short, small, "balance-default-small-largest-accessibility-text")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: recent)), medium, "recent-medium")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: .sample)), medium, "recent-sample-medium")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: RecentSnapshot(recent: []))), medium, "recent-empty")
