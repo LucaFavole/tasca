@@ -65,6 +65,7 @@ import app.tasca.domain.alreadyPosted
 import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.Illustration
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.SectionCard
@@ -94,7 +95,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                     title = "Regular payments",
                     action = { TextButton(onClick = { onEditRecurring(null) }) { Icon(Icons.Outlined.Add, null); Text("Add") } },
                 ) {
-                    if (recurring.isEmpty()) EmptyHint("Rent, salary, subscriptions… add them once and they're recorded on each due date.")
+                    if (recurring.isEmpty()) EmptyHint("Rent, salary, subscriptions… add them once and they're recorded on each due date.", Illustration.CALENDAR)
                     val monthly = recurring.filter { it.active && !it.finished && it.kind == TxnKind.EXPENSE }.sumOf { monthlyEquivalent(it) }
                     if (monthly > 0) {
                         Text(
@@ -134,7 +135,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                     title = "Monthly budgets",
                     action = { TextButton(onClick = { pickBudget = true }) { Icon(Icons.Outlined.Add, null); Text("Add") } },
                 ) {
-                    if (budgets.isEmpty()) EmptyHint("Set a monthly limit on a category to see here how much of it you've spent.")
+                    if (budgets.isEmpty()) EmptyHint("Set a monthly limit on a category to see here how much of it you've spent.", Illustration.JAR)
                     budgets.forEach { b ->
                         val c = categories.firstOrNull { it.id == b.categoryId } ?: return@forEach
                         val spent = spend.firstOrNull { it.categoryId == c.id }?.totalCents ?: 0

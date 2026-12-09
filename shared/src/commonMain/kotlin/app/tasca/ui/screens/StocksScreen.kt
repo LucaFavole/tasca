@@ -63,11 +63,13 @@ import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.Illustration
 import app.tasca.ui.MoneyText
 import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.signedMoney
 import app.tasca.ui.components.Amount
+import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.SideBySideOrStacked
 import app.tasca.ui.formatDate
 import app.tasca.ui.quantity
@@ -156,14 +158,10 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                 }
             }
             if (holdings.isEmpty()) item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    add()
-                }
+                EmptyHint(
+                    "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
+                    Illustration.SPROUT, add,
+                )
             } else {
                 if (Features.investmentBreakdown) item {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {

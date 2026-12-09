@@ -7,6 +7,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
+- Empty screens show a small drawing in the colour theme's colours, built on the app icon's pocket and coin, instead of a grey line: Home with nothing in its period, a search that finds nothing, Investments with nothing held, and Plan's regular payments and budgets. As one appears its coin drops into place with a small bounce, then nothing moves; with "Remove animations" on Android or Reduce Motion on iPhone the coin is simply there. An empty month on Home offers "Add an expense" ("Add income" while Home shows income), and a search that finds nothing in the period offers "Search all time".
 - iPhone: an Investment breakdown widget shows the Regions, Sectors or Company size donut, as Android's breakdown widgets do: percents only, with a legend in the medium size. A tap opens Investments › Breakdown with that donut large.
 - On iPhone, "Type an expense" saves a line like "3,20 caffè cornetto" without opening Tasca, from Siri ("Scrivi una spesa con Tasca"), the Shortcuts app, Spotlight or the Action button. It reads the line as Android's typing widget does and says what it saved. When it isn't sure of the category, it asks among its suggestions and Altro. It works only once the iPhone is unlocked.
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.

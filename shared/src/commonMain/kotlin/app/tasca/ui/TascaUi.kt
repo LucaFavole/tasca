@@ -214,7 +214,13 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                 },
             ) {
                 composable(Tab.HOME.route) {
-                    HomeScreen(vm, padding, onEditTxn = { nav.navigate("txn?id=$it") }, onPlan = { nav.navigate("plan") }, onSettings = { nav.navigate("settings") })
+                    HomeScreen(
+                        vm, padding,
+                        onEditTxn = { nav.navigate("txn?id=$it") },
+                        onAdd = { nav.navigate("txn?kind=${it.name}") },
+                        onPlan = { nav.navigate("plan") },
+                        onSettings = { nav.navigate("settings") },
+                    )
                 }
                 composable(Tab.ACCOUNTS.route) {
                     AccountsScreen(
