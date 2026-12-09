@@ -148,9 +148,9 @@ struct BreakdownView: View {
                                 .frame(width: room.size.height)
                             // As many rows as fit, the largest parts first.
                             ViewThatFits(in: .vertical) {
-                                LegendView(parts: donut.parts.prefix(7))
-                                LegendView(parts: donut.parts.prefix(5))
-                                LegendView(parts: donut.parts.prefix(3))
+                                LegendView(parts: donut.parts, rows: 7)
+                                LegendView(parts: donut.parts, rows: 5)
+                                LegendView(parts: donut.parts, rows: 3)
                             }
                         }
                     }
@@ -169,8 +169,18 @@ struct BreakdownView: View {
     }
 }
 
+extension BreakdownSnapshot.Part {
+    /// The part's colour. Clear and Tinted Home Screens draw widgets in accented mode, which paints everything white and
+    /// keeps only its opacity, so there the `count` parts fade evenly in the legend's order, `rank` 0 first: the named
+    /// parts, largest first, then the merged rest and No data, which are faintest.
+    func shade(rank: Int, of count: Int, _ mode: WidgetRenderingMode) -> Color {
+        mode == .accented ? .white.opacity(1 - 0.7 * Double(rank) / Double(max(count - 1, 1))) : Color(hex: color)
+    }
+}
+
 /// One arc per part, with the largest part's percent and short name in the hole.
 struct DonutView: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let parts: [BreakdownSnapshot.Part]
 
     var body: some View {
@@ -178,19 +188,22 @@ struct DonutView: View {
             let side = min(room.size.width, room.size.height)
             let ring = side * 0.13
             ZStack {
-                ForEach(parts) { part in
+                ForEach(Array(parts.enumerated()), id: \.element.id) { rank, part in
                     // A trimmed circle starts at 3 o'clock and runs clockwise, as the angles in the file do.
                     Circle()
                         .trim(from: 0, to: part.sweep / 360)
-                        .stroke(Color(hex: part.color), style: StrokeStyle(lineWidth: ring, lineCap: .butt))
+                        .stroke(part.shade(rank: rank, of: parts.count, renderingMode), style: StrokeStyle(lineWidth: ring, lineCap: .butt))
                         .rotationEffect(.degrees(part.start))
                         .padding(ring / 2)
+                        .widgetAccentable()
                 }
                 if let largest = parts.first {
                     VStack(spacing: 0) {
                         Text(largest.percent)
                             .font(.headline)
                             .foregroundStyle(.white)
+                            .rollingDigits(largest.sweep)
+                            .widgetAccentable()
                         Text(largest.shortLabel)
                             .font(.caption2)
                             .foregroundStyle(Color.tascaMuted)
@@ -210,20 +223,24 @@ struct DonutView: View {
 
 /// A row per part: its colour, its full name and its percent, as the legend of Android's wide widget.
 struct LegendView: View {
-    let parts: ArraySlice<BreakdownSnapshot.Part>
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let parts: [BreakdownSnapshot.Part]
+    let rows: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(parts) { part in
+            ForEach(Array(parts.prefix(rows).enumerated()), id: \.element.id) { rank, part in
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(Color(hex: part.color))
+                        .fill(part.shade(rank: rank, of: parts.count, renderingMode))
                         .frame(width: 8, height: 8)
+                        .widgetAccentable()
                     Text(part.label)
                         .foregroundStyle(.white)
                     Spacer(minLength: 4)
                     Text(part.percent)
                         .foregroundStyle(Color.tascaMuted)
+                        .rollingDigits(part.sweep)
                 }
                 .font(.caption2)
                 .lineLimit(1)

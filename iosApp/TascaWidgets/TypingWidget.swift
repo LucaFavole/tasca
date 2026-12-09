@@ -23,6 +23,8 @@ struct TypingProvider: TimelineProvider {
 /// Drawn like a text field, as Android's typing widget is. A widget can hold no real field, so a tap opens Tasca on
 /// the typing sheet, `tasca://type`, with the keyboard up and the category chips.
 struct TypingView: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
         HStack(spacing: 10) {
             Text("3,20 caffè cornetto")
@@ -34,7 +36,7 @@ struct TypingView: View {
                 .font(.body)
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                .background(Circle().fill(Color.tascaPurple))
+                .background(Circle().fill(renderingMode.disc(.tascaPurple)))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
