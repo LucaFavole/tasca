@@ -343,7 +343,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 dao.upsertTxn(Txn(
                     kind = if (gain) TxnKind.INCOME else TxnKind.EXPENSE, amountCents = kotlin.math.abs(p.realizedCents), date = date,
                     accountId = h.accountId,
-                    categoryId = if (gain) categoryId("Plusvalenze", CategoryKind.INCOME) else categoryId("Minusvalenze", CategoryKind.EXPENSE),
+                    categoryId = if (gain) categoryId("Plusvalenze", CategoryKind.INCOME) else categoryId(Defaults.LOSSES, CategoryKind.EXPENSE),
                     note = "Sold ${h.name}",
                 ))
             }
