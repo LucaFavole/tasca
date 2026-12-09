@@ -114,8 +114,14 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val balances = dao.balances().state(emptyList())
     val categories = dao.categoriesFlow().state(emptyList())
 
-    /** The category the month recap leaves out as rent, for Settings. */
-    val rentCategory = combine(_rentChoice, categories) { choice, cats -> app.tasca.domain.rentCategory(choice, cats) }.state(null)
+    val rentCategoryKnown = Known()
+    /**
+     * The category the month recap leaves out as rent, for Settings. From the database's categories, not [categories],
+     * which starts empty: until [rentCategoryKnown], null means only that it isn't known yet.
+     */
+    val rentCategory = rentCategoryKnown.track(
+        combine(_rentChoice, dao.categoriesFlow()) { choice, cats -> app.tasca.domain.rentCategory(choice, cats) },
+    ).state(null)
 
     /** Today, for the month recap. Home sets it again each time it comes back, so the 1st brings the new month's card. */
     val recapDay = MutableStateFlow(today())

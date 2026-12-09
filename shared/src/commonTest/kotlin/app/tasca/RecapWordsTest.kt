@@ -19,7 +19,7 @@ class RecapWordsTest {
     private val m = monthName(Month.NOVEMBER).replaceFirstChar(Char::uppercase)
     private val title = "$m is done"
     private val open = "Show $m's categories"
-    private val counted = "Counted: all expenses but rent (Casa). A usual month is the middle of 6 recent months."
+    private val counted = "Counted: all expenses except rent (Casa). A usual month is the middle of 6 recent months."
 
     private val good = Recap.Good(nov, listOf("Alimentari"), "Casa", null, pct = 20, fell = Fall("Svago", 6_000), usualOf = 6)
     private val usual = Recap.Usual(nov, listOf("Svago"), "Casa", null, usualOf = 6)
@@ -68,7 +68,7 @@ class RecapWordsTest {
 
     @Test fun theCaptionSaysHowManyMonthsTheUsualOneIsTheMiddleOf() {
         assertEquals(
-            "Counted: all expenses but rent (Casa). A usual month is the middle of 4 recent months.",
+            "Counted: all expenses except rent (Casa). A usual month is the middle of 4 recent months.",
             recapWords(usual.copy(usualOf = 4), hidden = false).caption,
         )
     }
@@ -76,11 +76,11 @@ class RecapWordsTest {
     @Test fun theCaptionNamesWhatWasLeftOut() {
         assertEquals("Counted: all your expenses. A usual month is the middle of 6 recent months.", recapWords(usual.copy(rent = null), hidden = false).caption)
         assertEquals(
-            "Counted: all expenses but rent (Casa) and losses on sales (Minusvalenze). A usual month is the middle of 6 recent months.",
+            "Counted: all expenses except rent (Casa) and losses on sales (Minusvalenze). A usual month is the middle of 6 recent months.",
             recapWords(usual.copy(losses = "Minusvalenze"), hidden = false).caption,
         )
         assertEquals(
-            "Counted: all expenses but losses on sales (Minusvalenze). A usual month is the middle of 6 recent months.",
+            "Counted: all expenses except losses on sales (Minusvalenze). A usual month is the middle of 6 recent months.",
             recapWords(more.copy(rent = null, losses = "Minusvalenze"), hidden = false).caption,
         )
     }

@@ -123,6 +123,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val vibration by vm.vibration.collectAsStateWithLifecycle()
     val recapOn by vm.monthRecap.collectAsStateWithLifecycle()
     val rent by vm.rentCategory.collectAsStateWithLifecycle()
+    val rentKnown by vm.rentCategoryKnown.state.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var pickRent by remember { mutableStateOf(false) }
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
@@ -193,7 +194,8 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         trailingContent = { Switch(recapOn, vm::setMonthRecap) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
-                    if (recapOn) NavRow("Rent", rent?.name ?: "None: rent counts too") { pickRent = true }
+                    // No choice shown before it is known, so "None" never flashes before the category.
+                    if (recapOn) NavRow("Rent", if (!rentKnown) "" else rent?.name ?: "None: rent counts too") { pickRent = true }
                 }
             }
             item {

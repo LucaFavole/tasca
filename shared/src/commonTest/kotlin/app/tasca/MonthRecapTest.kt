@@ -84,13 +84,16 @@ class MonthRecapTest {
     }
 
     @Test fun aThinMonthBeforeIsNotAUsualOne() {
-        // Seven well-logged months, March to October, around a thin August of 1 €.
+        // Five well-logged months, May to October, around a thin August of 1 €. Their middle is 300 €, so 255 € is 15%
+        // under. Counted among them, August would make the usual month the middle of 6, 250 €, and 255 € a usual month.
         val august = YearMonth(2026, 8)
-        val wellLogged = (1..8).filter { nov.minus(it, DateTimeUnit.MONTH) != august }.flatMap(::before)
+        val wellLogged = listOf(10 to 20_000L, 9 to 20_000L, 7 to 30_000L, 6 to 40_000L, 5 to 40_000L)
+            .flatMap { (m, spent) -> month(YearMonth(2026, m), spent) }
         val thin = listOf(alimentari(august, 100, 2), rent(august))
-        val without = MonthRecap.of(nov, wellLogged + month(nov, 25_500), casa, null)
-        assertEquals(Recap.Good(nov, listOf("Alimentari"), "Casa", null, pct = 15, fell = Fall("Alimentari", 4_500), usualOf = 6), without)
-        assertEquals(without, MonthRecap.of(nov, wellLogged + thin + month(nov, 25_500), casa, null))
+        assertEquals(
+            Recap.Good(nov, listOf("Alimentari"), "Casa", null, pct = 15, fell = Fall("Alimentari", 4_500), usualOf = 5),
+            MonthRecap.of(nov, wellLogged + thin + month(nov, 25_500), casa, null),
+        )
     }
 
     @Test fun aShortHistoryIsNotJudged() {

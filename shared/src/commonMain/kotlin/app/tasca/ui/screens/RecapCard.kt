@@ -55,7 +55,7 @@ internal data class RecapWords(val title: String, val body: String, val highligh
 internal fun recapWords(recap: Recap, hidden: Boolean): RecapWords {
     val m = monthName(recap.month.month).replaceFirstChar(Char::uppercase)
     val leftOut = listOfNotNull(recap.rent?.let { "rent ($it)" }, recap.losses?.let { "losses on sales ($it)" })
-    val counted = if (leftOut.isEmpty()) "Counted: all your expenses." else "Counted: all expenses but ${leftOut.joinToString(" and ")}."
+    val counted = if (leftOut.isEmpty()) "Counted: all your expenses." else "Counted: all expenses except ${leftOut.joinToString(" and ")}."
     fun usual(months: Int) = "$counted A usual month is the middle of $months recent months."
     fun names(top: List<String>) = top.joinToString(" and ")
     fun words(body: String, caption: String, highlight: String? = null) = RecapWords("$m is done", body, highlight, caption, "Show $m's categories")

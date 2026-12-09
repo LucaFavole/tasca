@@ -175,7 +175,7 @@ class RecapTest {
         val vm = AppViewModel(ledger(Last.USUAL), tempSettings())
         showApp(vm)
         assertShows(expected(Last.USUAL))
-        assertTrue(count("Counted: all expenses but rent (Casa).", substring = true) == 1)
+        assertTrue(count("Counted: all expenses except rent (Casa).", substring = true) == 1)
 
         tap("Settings")
         waitFor("Default accounts")
