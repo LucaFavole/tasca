@@ -26,6 +26,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Fixed
 - Restoring a backup no longer fails when it holds an account with no transactions, such as one with only an opening balance.
+- At large text, the keypad no longer cuts off its digits or Save's word, for a transaction and a regular payment: each digit shows whole in its key, which grows taller only if the digit needs more than its usual 44 dp, and Save grows with its word. A date or repeat chip that doesn't fit beside the others moves to the next line instead of breaking its word, as in "Pic-k" or "Ye-arly". ([#49](https://github.com/LucaFavole/tasca/pull/49))
 - At very large text, the Expense, Income and Transfer buttons of a transaction or a regular payment keep their word on one line, shrinking it if they must, instead of breaking it as "Expens-e", and the selected one keeps its check mark and word inside the button. ([#44](https://github.com/LucaFavole/tasca/pull/44))
 - On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": it shrinks to fit, also on an iPhone SE, while a short one still grows with the text. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
