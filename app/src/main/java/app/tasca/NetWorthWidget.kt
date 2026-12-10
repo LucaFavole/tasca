@@ -60,7 +60,8 @@ class NetWorthWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) update(context, manager, ids)
         }
 
-        private fun opening(context: Context): PendingIntent = PendingIntent.getActivity(
+        /** Opens Stats scrolled to the Net worth card. */
+        internal fun opening(context: Context): PendingIntent = PendingIntent.getActivity(
             context, 300,
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_NET_WORTH, true)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -86,7 +87,11 @@ class NetWorthWidget : AppWidgetProvider() {
                 // A host that gives no size gets the wide widget, as the breakdown widgets give their legend.
                 val wide = width == 0 || width >= WIDE
                 val series = shown.series
-                val labels = listOfNotNull(shown.highLabel, shown.lowLabel).takeIf { wide && it.size == 2 }
+                val plot = Plot.of(
+                    context, width.takeIf { it > 0 } ?: 320, height.takeIf { it > 0 } ?: 150, wide,
+                    listOfNotNull(shown.highLabel, shown.lowLabel).takeIf { wide && it.size == 2 },
+                )
+                val labels = plot.labels
                 setTextViewText(R.id.range, shown.range.label)
                 setViewVisibility(R.id.range, if (wide && series != null) View.VISIBLE else View.GONE)
                 setTextViewText(R.id.amount, shown.amount)
@@ -109,7 +114,6 @@ class NetWorthWidget : AppWidgetProvider() {
                     text(R.id.high) { it.subtext }
                     text(R.id.low) { it.subtext }
                     if (series != null) {
-                        val plot = Plot.of(context, width.takeIf { it > 0 } ?: 320, height.takeIf { it > 0 } ?: 150, wide, labels)
                         setImageViewBitmap(R.id.line, line(series, plot))
                         tint(R.id.line) { it.accent }
                         setViewVisibility(R.id.grid, if (wide) View.VISIBLE else View.GONE)
@@ -141,7 +145,10 @@ class NetWorthWidget : AppWidgetProvider() {
                 strokeJoin = Paint.Join.ROUND
             }
             if (series.values.size == 1) {
-                canvas.drawCircle(x(series.positions[0]), y(series.values[0]), plot.stroke, stroke.apply { style = Paint.Style.FILL })
+                // A dot as wide as the line is thick, kept whole at either end.
+                val radius = plot.stroke
+                val x = radius + series.positions[0] * (plot.width - 2 * radius)
+                canvas.drawCircle(x, y(series.values[0]).coerceIn(radius, plot.height - radius), radius, stroke.apply { style = Paint.Style.FILL })
                 return bitmap
             }
             val path = Path()
@@ -178,25 +185,32 @@ class NetWorthWidget : AppWidgetProvider() {
 }
 
 /**
- * Where the line goes, in pixels: a plot [width] by [height], drawn between [top] and [bottom]. On the wide widget these
- * are the middles of the scale's two labels, so each rule runs through its amount; on the small one, the line only
- * keeps clear of the edges. The sizes follow widget_net_worth.xml, with the text at the phone's font size.
+ * Where the line goes, in pixels: a plot [width] by [height], drawn between [top] and [bottom]. On the wide widget with
+ * its two amounts, [labels], these are the middles of the amounts, so each rule runs through its own; otherwise the
+ * line only keeps clear of the edges. The sizes follow widget_net_worth.xml, with the text at the phone's font size.
  */
-private class Plot(val width: Int, val height: Int, val top: Float, val bottom: Float, val stroke: Float, val rule: Float) {
+private class Plot(
+    val width: Int, val height: Int, val top: Float, val bottom: Float, val stroke: Float, val rule: Float, val labels: List<String>?,
+) {
     companion object {
+        /**
+         * The plot for a widget of [widthDp] by [heightDp], with the scale's two amounts [labels] when they are given and
+         * fit one above the other: with large text on a short widget they don't, and the line shows without them.
+         */
         fun of(context: Context, widthDp: Int, heightDp: Int, wide: Boolean, labels: List<String>?): Plot {
             val metrics = context.resources.displayMetrics
             fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, metrics)
             fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, metrics)
             fun lineHeight(size: Float) = Paint().apply { textSize = sp(size) }.fontMetricsInt.let { it.bottom - it.top }
-            val label = Paint().apply { textSize = sp(10f) }
-            val scale = labels?.let { dp(6f) + it.maxOf(label::measureText) } ?: 0f
-            val width = (dp(widthDp - 28f) - scale).roundToInt().coerceAtLeast(1)
             // The padding, the title row, the figure and the gap above the chart.
             val height = (dp(heightDp - 24f - 30f - 6f) - lineHeight(12f)).roundToInt().coerceAtLeast(dp(16f).roundToInt())
+            val labelled = labels?.takeIf { height >= 2 * lineHeight(10f) }
+            val label = Paint().apply { textSize = sp(10f) }
+            val scale = labelled?.let { dp(6f) + it.maxOf(label::measureText) } ?: 0f
+            val width = (dp(widthDp - 28f) - scale).roundToInt().coerceAtLeast(1)
             val stroke = dp(3f)
-            val edge = if (wide) maxOf(lineHeight(10f) / 2f, stroke) else stroke
-            return Plot(width, height, edge, height - edge, stroke, ceil(dp(1f)))
+            val edge = (if (wide && labelled != null) maxOf(lineHeight(10f) / 2f, stroke) else stroke).coerceAtMost(height / 2f)
+            return Plot(width, height, edge, height - edge, stroke, ceil(dp(1f)), labelled)
         }
     }
 }

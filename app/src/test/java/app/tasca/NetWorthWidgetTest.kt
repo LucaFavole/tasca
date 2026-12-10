@@ -92,6 +92,8 @@ private fun AppWidgetManager.resize(id: Int, widthDp: Int, heightDp: Int) = upda
 /** The net worth widget shows the figure Accounts shows and the line over the Stats range, wide with its range and scale. */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34])
+// The widget measures its text to fit the scale, which needs the real font metrics.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NetWorthWidgetTest {
     @Test fun wideItShowsTheRangeAndARoundScaleAndSmallOnlyTheFigureAndTheLine() {
         val context: Context = ApplicationProvider.getApplicationContext()
@@ -119,6 +121,8 @@ class NetWorthWidgetTest {
 /** The widget follows the Stats card's range and Hide amounts. Each class runs in a JVM of its own, with a fresh database. */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34])
+// The widget measures its text to fit the scale, which needs the real font metrics.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NetWorthWidgetSettingsTest {
     @Test fun itFollowsTheStatsRangeAndHidesTheAmountsWithTheApp() {
         val context: Context = ApplicationProvider.getApplicationContext()
@@ -149,9 +153,33 @@ class NetWorthWidgetSettingsTest {
 
 }
 
+/** With the largest text on a short wide widget, the scale's two amounts don't fit one above the other: they go, and the line stays. */
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34])
+// The widget measures its text to fit the scale, which needs the real font metrics.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NetWorthWidgetLargeTextTest {
+    @Test fun aShortWideWidgetAtTwiceTheTextKeepsItsLineWithoutTheScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        val context: Context = ApplicationProvider.getApplicationContext()
+        seedNetWorth(context)
+        val manager = AppWidgetManager.getInstance(context)
+        val widgets = shadowOf(manager)
+        val id = widgets.createWidget(NetWorthWidget::class.java, R.layout.widget_net_worth)
+        widgets.awaitShown(id, listOf("Net worth", "All", "45.900,70\u00A0€", "50.000\u00A0€", "30.000\u00A0€"))
+        manager.resize(id, 320, 110)
+        runBlocking { NetWorthWidget.refresh(context) }
+        widgets.awaitShown(id, listOf("Net worth", "All", "45.900,70\u00A0€"))
+        val line = widgets.getViewFor(id).line()!!
+        assertTrue("the line has a plot of its own: ${line.width} by ${line.height}", line.height > 0 && line.width > line.height)
+    }
+}
+
 /** Before the first point, and with the chart off, the widget says why there is no line. */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34])
+// The widget measures its text to fit the scale, which needs the real font metrics.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NetWorthWidgetEmptyTest {
     @After fun turnBackOn() {
         Features.netWorthChart = true
@@ -213,6 +241,19 @@ class NetWorthWidgetScreenshots {
                 }
             }
         }
+        // Medium, short and small at twice the text: the scale goes where its two amounts don't fit one above the other.
+        runBlocking { settings.update { it.copy(hideAmounts = false) } }
+        RuntimeEnvironment.setFontScale(2f)
+        for ((name, size) in listOf("medium" to (320 to 150), "short" to (320 to 110), "small" to (170 to 170))) {
+            val (width, height) = size
+            val id = widgets.createWidget(NetWorthWidget::class.java, R.layout.widget_net_worth)
+            awaitLine(widgets, id)
+            manager.resize(id, width, height)
+            runBlocking { NetWorthWidget.refresh(context) }
+            awaitLine(widgets, id)
+            widgets.getViewFor(id).png(File(folder, "net-worth-widget-$name-dark-200.png"), width, height)
+        }
+        RuntimeEnvironment.setFontScale(1f)
         // Five years with three years of points: the line starts partway across.
         runBlocking { settings.update { it.copy(hideAmounts = false, netWorthRange = NetWorthRange.FIVE_YEARS) } }
         val five = widgets.createWidget(NetWorthWidget::class.java, R.layout.widget_net_worth)

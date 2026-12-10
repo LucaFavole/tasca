@@ -119,7 +119,8 @@ struct NetWorthView: View {
 }
 
 /// The line over the range, with the area under it lightly filled, as the Stats card draws net worth alone. Wide, it
-/// has a faint rule at its bottom and top, each running through its round amount while amounts show.
+/// has a faint rule at its bottom and top, each running through its round amount while amounts show and both amounts
+/// fit one above the other: with large text on a short widget they don't, and the line shows without them.
 struct NetWorthLineView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     /// Half a caption2 line, so that each rule runs through the middle of its amount at any text size.
@@ -139,63 +140,80 @@ struct NetWorthLineView: View {
         self.wide = wide
     }
 
+    /// The scale's top and bottom amounts on the wide widget, while amounts show.
+    private var labels: (high: String, low: String)? {
+        guard wide, let high = chart.highLabel, let low = chart.lowLabel else { return nil }
+        return (high, low)
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            GeometryReader { room in
-                let edge = wide ? max(labelHalf, stroke) : stroke
-                let top = edge
-                let bottom = room.size.height - edge
-                let span = Double(max(high - low, 1))
-                let across = Double(room.size.width - stroke)
-                let up = Double(bottom - top)
-                let points: [CGPoint] = zip(chart.x, chart.values).map { x, value in
-                    CGPoint(x: Double(stroke / 2) + x * across, y: Double(bottom) - Double(value - low) / span * up)
-                }
-                // Clear and Tinted Home Screens draw widgets in accented mode, which keeps only each part's opacity.
-                let color = renderingMode == .accented ? Color.white : Color(hex: chart.color)
-                ZStack {
-                    if wide {
-                        Path { path in
-                            for y in [top, bottom] {
-                                path.move(to: CGPoint(x: 0, y: y))
-                                path.addLine(to: CGPoint(x: room.size.width, y: y))
-                            }
-                        }
-                        .stroke(Color.white.opacity(0.25), lineWidth: 1)
+        GeometryReader { room in
+            // Two caption2 lines, one above the other.
+            let shown = room.size.height >= labelHalf * 4 ? labels : nil
+            let edge = min(shown == nil ? stroke : max(labelHalf, stroke), room.size.height / 2)
+            HStack(spacing: 6) {
+                plot(edge: edge)
+                if let shown {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(shown.high)
+                        Spacer(minLength: 0)
+                        Text(shown.low)
                     }
-                    if points.count == 1 {
-                        Circle()
-                            .fill(color)
-                            .frame(width: stroke * 2, height: stroke * 2)
-                            .position(points[0])
-                            .widgetAccentable()
-                    } else if let first = points.first, let last = points.last {
-                        Path { path in
-                            path.addLines(points)
-                            path.addLine(to: CGPoint(x: last.x, y: bottom))
-                            path.addLine(to: CGPoint(x: first.x, y: bottom))
-                            path.closeSubpath()
-                        }
-                        .fill(color.opacity(0.12))
-                        Path { path in path.addLines(points) }
-                            .stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
-                            .widgetAccentable()
-                    }
+                    .font(.caption2)
+                    .foregroundStyle(Color.tascaMuted)
+                    .lineLimit(1)
                 }
-            }
-            if wide, let highLabel = chart.highLabel, let lowLabel = chart.lowLabel {
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(highLabel)
-                    Spacer(minLength: 0)
-                    Text(lowLabel)
-                }
-                .font(.caption2)
-                .foregroundStyle(Color.tascaMuted)
-                .lineLimit(1)
             }
         }
+        .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(chart.description)
+    }
+
+    /// The rules and the line, between `edge` from the top and `edge` from the bottom.
+    private func plot(edge: CGFloat) -> some View {
+        GeometryReader { room in
+            let top = edge
+            let bottom = room.size.height - edge
+            let span = Double(max(high - low, 1))
+            let across = Double(room.size.width - stroke)
+            let up = Double(bottom - top)
+            let points: [CGPoint] = zip(chart.x, chart.values).map { x, value in
+                CGPoint(x: Double(stroke / 2) + x * across, y: Double(bottom) - Double(value - low) / span * up)
+            }
+            // Clear and Tinted Home Screens draw widgets in accented mode, which keeps only each part's opacity.
+            let color = renderingMode == .accented ? Color.white : Color(hex: chart.color)
+            ZStack {
+                if wide {
+                    Path { path in
+                        for y in [top, bottom] {
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: room.size.width, y: y))
+                        }
+                    }
+                    .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                }
+                if points.count == 1, let only = chart.x.first {
+                    // A dot as wide as the line is thick, kept whole at either end.
+                    Circle()
+                        .fill(color)
+                        .frame(width: stroke * 2, height: stroke * 2)
+                        .position(x: stroke + CGFloat(only) * (room.size.width - stroke * 2), y: min(max(points[0].y, stroke), room.size.height - stroke))
+                        .widgetAccentable()
+                } else if let first = points.first, let last = points.last {
+                    Path { path in
+                        path.addLines(points)
+                        path.addLine(to: CGPoint(x: last.x, y: bottom))
+                        path.addLine(to: CGPoint(x: first.x, y: bottom))
+                        path.closeSubpath()
+                    }
+                    .fill(color.opacity(0.12))
+                    Path { path in path.addLines(points) }
+                        .stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
+                        .widgetAccentable()
+                }
+            }
+        }
     }
 }
 
