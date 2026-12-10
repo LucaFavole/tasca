@@ -244,7 +244,7 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
             DraftFields(vm, draft)
             if (txnId == null) {
                 Label("Repeat")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(repeat == null, { repeat = null }, label = { Text("Never") })
                     listOf(Frequency.WEEKLY, Frequency.MONTHLY, Frequency.YEARLY).forEach { f ->
                         FilterChip(repeat == f, { repeat = f }, label = { Text(f.label) })

@@ -209,7 +209,7 @@ private fun monthlyEquivalent(r: Recurring): Long = when (r.frequency) {
     Frequency.YEARLY -> r.amountCents / 12 / r.every
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     val draft = remember { TxnDraft(TxnKind.EXPENSE) }
@@ -239,7 +239,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             DraftFields(vm, draft, showDate = false)
             Label("Repeats")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Frequency.entries.forEach { f -> FilterChip(frequency == f, { frequency = f }, label = { Text(f.label) }) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
