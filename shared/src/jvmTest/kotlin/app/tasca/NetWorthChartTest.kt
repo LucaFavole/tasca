@@ -121,26 +121,40 @@ class NetWorthChartTest {
     private fun longDate(date: LocalDate) = formatDate(date.atTime(0, 0), "d MMM yyyy")
     private fun axisDate(date: LocalDate) = formatDate(date.atTime(0, 0), "MMM yyyy")
 
-    @Test fun theCardShowsTodayAndOnlyTheRangesThePointsReachPast() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun theCardShowsTodayAndAllFourRanges() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         stats(AppViewModel(ledger(), tempSettings()))
         waitFor(Money.format(todays.netWorthCents))
         waitFor(longDate(today))
         assertEquals(2, count("1Y"), "Stats' months and the card's")
-        assertEquals(1, count("All"))
-        assertEquals(0, count("5Y"))
+        assertEquals(listOf(1, 1, 1), listOf(count("5Y"), count("10Y"), count("All")), "also while the points cover less than five years")
         waitFor(axisDate(all.first().date))
 
         tapChip("1Y")
         waitFor(axisDate(today.minus(1, DateTimeUnit.YEAR)))
+        tapChip("10Y")
+        waitFor(axisDate(today.minus(10, DateTimeUnit.YEAR)))
+        waitFor(longDate(today))
     }
 
-    @Test fun aStoredRangeThePointsDontReachYetShowsAllAndStaysStored() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun aStoredRangeLongerThanThePointsShowsItsWholeSpan() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         runBlocking { settings.update { it.copy(netWorthRange = NetWorthRange.FIVE_YEARS) } }
         val vm = AppViewModel(ledger(), settings)
         stats(vm)
-        chip("All").assert(isSelected())
+        chip("5Y").assert(isSelected())
+        waitFor(axisDate(today.minus(5, DateTimeUnit.YEAR)))
         assertEquals(NetWorthRange.FIVE_YEARS, vm.netWorthRange.value)
+    }
+
+    @Test fun beforeTheFirstPointAFingerPicksTheFirstDay() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledger(), tempSettings())
+        vm.setAmountsHidden(true)
+        vm.setNetWorthRange(NetWorthRange.TEN_YEARS)
+        stats(vm)
+        waitFor(longDate(today))
+        // Ten years across, and 420 days of points: the left edge is years before the first one.
+        onNode(chart).performTouchInput { click(Offset(4f, centerY)) }
+        waitFor(longDate(all.first().date))
     }
 
     @Test fun linesTurnOnAndOffAndTheLastOneOnStays() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -368,6 +382,17 @@ class NetWorthChartTest {
             tapChip("1Y")
             waitFor(axisDate(today.minus(1, DateTimeUnit.YEAR)))
             png("net-worth-411-light-100-1y")
+        }
+        // Five and ten years across, with 420 days of points: the line starts partway, with nothing before it.
+        for ((label, years) in listOf("5Y" to 5, "10Y" to 10)) for (lines in listOf(setOf(NetWorthLine.NET_WORTH), NetWorthLine.entries.toSet())) {
+            runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+                val vm = AppViewModel(ledger(), tempSettings())
+                vm.setTheme(ThemeMode.LIGHT)
+                card(vm, lines, 1f)
+                tapChip(label)
+                waitFor(axisDate(today.minus(years, DateTimeUnit.YEAR)))
+                png("net-worth-411-light-100-${label.lowercase()}-${if (lines.size == 1) "net_worth" else "all"}")
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ### Added
 - Stats ends with a chart of your net worth over time, drawn from the daily record, below the sections the months picked at the top apply to. ([#51](https://github.com/LucaFavole/tasca/pull/51))
   - **Lines:** net worth, cash, invested and gain or loss. Chips under the chart, in each line's colour, turn them on and off. Only net worth is on at first, and the last line on stays on. The colours differ from each other in every colour theme, and a zero line shows when the gain turns into a loss or back.
-  - **Ranges:** the last 1, 5 or 10 years, or all of it, which is where it starts. A range shows only once the record reaches further back than it.
+  - **Ranges:** the last 1, 5 or 10 years, or all of it, which is where it starts.
   - **Remembered:** the lines and the range stay the same the next time you open Tasca.
   - **Scrubbing:** a finger along the chart shows each day's date and the figures of the lines that are on, with a light tap at each new month, and a tap holds a day until the next tap. A day with no record shows the one before.
   - **Hide amounts:** the lines stay, and no amount shows or is read aloud.
@@ -29,6 +29,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
 ### Changed
+- The net worth chart's 5Y and 10Y ranges can always be picked, also while the record is shorter: the chart spans the whole five or ten years, the line starts on the first day recorded with nothing before it, and the dates and the scale follow the range.
 - Importing a "Net worth by day" sheet replaces a recorded day with the file's figures for it, so that a corrected history can be loaded. Days not in the file stay as they are, and nothing is deleted. A backup exported by Tasca carries the figures the phone recorded, so importing it again changes nothing. The import says how many days it added, replaced and found unchanged. ([#52](https://github.com/LucaFavole/tasca/pull/52))
 - In the bar at the foot, the selected tab's pill slides to the tab you pick instead of fading, and that tab's screen comes in from the side its tab is on. Nothing slides with "Remove animations" on Android or Reduce Motion on iPhone. ([#43](https://github.com/LucaFavole/tasca/pull/43))
 - On iPhone, the balance widget's digits roll to the new amount when the app updates it, the breakdown widget's percents do the same, and a new transaction slides in at the top of the recent activity widget. A hidden amount stays `**** €` and never rolls, and with Reduce Motion on they crossfade instead. On a Clear or Tinted Home Screen, quick add's and the typing widget's buttons keep their symbol on a translucent disc instead of turning into solid white circles, and the donut's parts are shades of white that fade in the legend's order, with the grey Other and No data parts faintest, instead of one white ring. ([#45](https://github.com/LucaFavole/tasca/pull/45))

@@ -57,15 +57,17 @@ class NetWorthSeriesTest {
         assertEquals(listOf(today to 5L), days.map { it.date to it.figures.cashCents })
     }
 
-    @Test fun aRangeIsOfferedOnlyWhenThePointsReachFurtherBackThanIt() {
-        val first = LocalDate(2023, 6, 15)
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, today))
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, LocalDate(2028, 6, 15)), "exactly five years: All shows the same days")
-        assertEquals(listOf(YEAR, FIVE_YEARS, ALL), NetWorthRange.offered(first, LocalDate(2028, 6, 16)))
-        assertEquals(listOf(YEAR, FIVE_YEARS, TEN_YEARS, ALL), NetWorthRange.offered(LocalDate(2016, 12, 9), today))
-        assertEquals(listOf(ALL), NetWorthRange.offered(LocalDate(2025, 12, 10), today), "exactly one year")
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(LocalDate(2025, 12, 9), today))
-        assertEquals(listOf(ALL), NetWorthRange.offered(null, today))
+    @Test fun theFourRangesAreAlwaysThereAndALongerOneKeepsItsWholeSpan() {
+        assertEquals(listOf("1Y", "5Y", "10Y", "All"), NetWorthRange.entries.map { it.label })
+        val first = LocalDate(2025, 6, 15)
+        assertEquals(LocalDate(2021, 12, 10), FIVE_YEARS.windowStart(today, first), "five years back, before the first point")
+        assertEquals(LocalDate(2016, 12, 10), TEN_YEARS.windowStart(today, first))
+        assertEquals(LocalDate(2025, 12, 10), YEAR.windowStart(today, first))
+        assertEquals(first, ALL.windowStart(today, first), "All starts at the first point")
+        // The days with a line still start at the first point: nothing is drawn before it.
+        val points = listOf(point(first, 1), point(LocalDate(2026, 3, 1), 2))
+        for (range in listOf(FIVE_YEARS, TEN_YEARS, ALL)) assertEquals(first, netWorthSeries(points, range, today).first().date, "$range")
+        assertEquals(LocalDate(2025, 12, 10), netWorthSeries(points, YEAR, today).first().date)
     }
 
     @Test fun eachLineDrawsItsPartOfTheDay() {

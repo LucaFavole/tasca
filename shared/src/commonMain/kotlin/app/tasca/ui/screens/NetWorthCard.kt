@@ -70,9 +70,11 @@ import app.tasca.ui.money
 import app.tasca.ui.percent
 import app.tasca.ui.signedAmountText
 import app.tasca.ui.signedMoney
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atTime
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 import kotlin.math.floor
@@ -98,8 +100,6 @@ internal fun NetWorthCard(
 ) {
     val haptics = rememberHaptics()
     val today = today()
-    val offered = NetWorthRange.offered(points.firstOrNull()?.date, today)
-    val shown = range.takeIf { it in offered } ?: NetWorthRange.ALL
     // Every day recorded: a range is a window on it, so that a new range eases there instead of starting over.
     val all = remember(points, today) { netWorthSeries(points, NetWorthRange.ALL, today) }
     SectionCard(title = if (accountPicked) "Net worth, all accounts" else "Net worth") {
@@ -110,19 +110,18 @@ internal fun NetWorthCard(
         val scheme = MaterialTheme.colorScheme
         val colors = remember(scheme) { netWorthLineColors(scheme) }
         val hidden = LocalAmountsHidden.current
-        val start = all.first().date.daysUntil(shown.start(today, all.first().date))
+        // Before the first point when the range is longer than the points: the line starts partway across.
+        val start = all.first().date.daysUntil(range.windowStart(today, all.first().date))
         val window = remember(all, start, lines, hidden) { Window(all, start, lines, hidden) }
-        if (offered.size > 1) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                offered.forEach { r ->
-                    FilterChip(r == shown, {
-                        if (r != shown) haptics.tick()
-                        onRange(r)
-                    }, label = { Text(r.label) })
-                }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            NetWorthRange.entries.forEach { r ->
+                FilterChip(r == range, {
+                    if (r != range) haptics.tick()
+                    onRange(r)
+                }, label = { Text(r.label) })
             }
-            Spacer(Modifier.height(8.dp))
         }
+        Spacer(Modifier.height(8.dp))
         // Read only where it shows, so that a finger along the chart redraws the figures and the chart, and nothing else.
         val picked = remember(all, start) { mutableStateOf<Int?>(null) }
         Readout(window, picked, colors)
@@ -160,11 +159,14 @@ internal val NetWorthLine.label: String
 
 /**
  * The days of [all] from [start] on, with the [lines] that are on: what the readout, the chart and the dates under it
- * show. What depends on the days alone is worked out once here, not at each new day a finger picks.
+ * show. [start] counts from the first point and is below zero when the range begins before it; [days] are the ones
+ * with a point or after one. What depends on the days alone is worked out once here, not at each new day a finger picks.
  */
 private class Window(val all: List<NetWorthDay>, val start: Int, val lines: Set<NetWorthLine>, val hidden: Boolean) {
     val end = all.lastIndex
-    val days = all.subList(start, all.size)
+    val days = all.subList(start.coerceAtLeast(0), all.size)
+    /** The range's first day, which comes before the first point when the range is the longer. */
+    val firstDate: LocalDate = all.first().date.plus(start, DateTimeUnit.DAY)
     val drawn = NetWorthLine.entries.filter { it in lines }
 
     /** The lowest and highest amount of the lines that are on, without a list of every amount. */
@@ -361,7 +363,8 @@ private fun Chart(window: Window, colors: Map<NetWorthLine, Color>, picked: Muta
     var width by remember { mutableFloatStateOf(1f) }
     val plot = (width - gutter).coerceAtLeast(1f)
     val span = window.end - window.start
-    fun indexAt(x: Float) = window.start + if (span == 0) 0 else (x.coerceIn(0f, plot) / plot * span).roundToInt()
+    // Before the first point there is no day to pick: the finger picks the first one.
+    fun indexAt(x: Float) = (window.start + if (span == 0) 0 else (x.coerceIn(0f, plot) / plot * span).roundToInt()).coerceAtLeast(0)
     /** Picks the day under [x]; while dragging, a tick marks each new month the finger reaches. */
     fun pick(x: Float, dragging: Boolean) {
         val i = indexAt(x)
@@ -490,7 +493,7 @@ internal fun drawnIndices(from: Int, to: Int, buckets: Int): List<Int> {
  */
 @Composable
 private fun AxisDates(window: Window, gutter: Float) {
-    val first = window.days.first().date
+    val first = window.firstDate
     val last = window.days.last().date
     val years = if (first.daysUntil(last) > 366) (first.year + 1..last.year).map { LocalDate(it, 1, 1) } else emptyList()
     val style = MaterialTheme.typography.labelSmall
