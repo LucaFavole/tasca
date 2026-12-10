@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
 import app.tasca.domain.CategoryMonth
@@ -98,6 +99,10 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val picked by vm.statsMonth.collectAsStateWithLifecycle()
     val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
+    val points by vm.netWorthPoints.collectAsStateWithLifecycle()
+    val pointsKnown by vm.netWorthKnown.state.collectAsStateWithLifecycle()
+    val lines by vm.netWorthLines.collectAsStateWithLifecycle()
+    val worthRange by vm.netWorthRange.collectAsStateWithLifecycle()
 
     Column {
         TopRow(
@@ -127,6 +132,11 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
             item { Categories(month, categories) { vm.statsMonth.value = month; onCategory(it) } }
             item { Overview(ins, range) }
             if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
+            // Last, below everything the months picked above apply to: the chart has its own ranges. It shows as soon as
+            // there are points, also while Stats comes back and the database hasn't answered again, and empty only once known.
+            if (Features.netWorthChart && (pointsKnown || points.isNotEmpty())) item {
+                NetWorthCard(points, accountPicked = selected != null, lines, worthRange, vm::toggleNetWorthLine, vm::setNetWorthRange)
+            }
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }

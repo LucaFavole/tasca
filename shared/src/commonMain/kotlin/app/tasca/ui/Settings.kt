@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
+import app.tasca.domain.NetWorthLine
+import app.tasca.domain.NetWorthRange
 import app.tasca.domain.RentChoice
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
@@ -53,6 +55,10 @@ data class Prefs(
     val rent: RentChoice = RentChoice.Guessed,
     /** The price fetches tried for the latest day's net worth point, which [DailyPoint] limits. */
     val pointTries: PointTries? = null,
+    /** The lines the net worth chart in Stats draws; never empty. */
+    val netWorthLines: Set<NetWorthLine> = NetWorthLine.DEFAULT,
+    /** The range picked for the net worth chart, shown while the points reach back that far. */
+    val netWorthRange: NetWorthRange = NetWorthRange.ALL,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -115,6 +121,9 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val POINT_TRIES_DAY = stringPreferencesKey("pointTriesDay")
         private val POINT_TRIES = intPreferencesKey("pointTries")
         private val POINT_TRIED_AT = longPreferencesKey("pointTriedAt")
+        /** The names of the lines that are on, separated by commas. */
+        private val NET_WORTH_LINES = stringPreferencesKey("netWorthLines")
+        private val NET_WORTH_RANGE = stringPreferencesKey("netWorthRange")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
         private const val WIDGET_FIGURE = "widgetAccount"
 
@@ -141,6 +150,10 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 pointTries = this[POINT_TRIES_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { day ->
                     PointTries(day, this[POINT_TRIES] ?: 0, Instant.fromEpochMilliseconds(this[POINT_TRIED_AT] ?: 0))
                 },
+                netWorthLines = this[NET_WORTH_LINES]?.split(',')
+                    ?.mapNotNull { name -> NetWorthLine.entries.firstOrNull { it.name == name } }?.toSet()
+                    ?.ifEmpty { null } ?: d.netWorthLines,
+                netWorthRange = this[NET_WORTH_RANGE]?.let { r -> NetWorthRange.entries.firstOrNull { it.name == r } } ?: d.netWorthRange,
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
                     val figure = (value as? Long)?.let(WidgetFigure::decode)
@@ -175,6 +188,8 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             putOrRemove(POINT_TRIES_DAY, p.pointTries?.day?.toString())
             putOrRemove(POINT_TRIES, p.pointTries?.count)
             putOrRemove(POINT_TRIED_AT, p.pointTries?.lastAt?.toEpochMilliseconds())
+            this[NET_WORTH_LINES] = NetWorthLine.entries.filter { it in p.netWorthLines }.joinToString(",") { it.name }
+            this[NET_WORTH_RANGE] = p.netWorthRange.name
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
             p.widgetFigures.forEach { (widget, figure) -> this[longPreferencesKey("$WIDGET_FIGURE$widget")] = figure.encode() }
         }

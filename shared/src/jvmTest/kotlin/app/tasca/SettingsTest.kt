@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
+import app.tasca.domain.NetWorthLine
+import app.tasca.domain.NetWorthRange
 import app.tasca.domain.RentChoice
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.Prefs
@@ -91,6 +93,21 @@ class SettingsTest {
         assertEquals(RentChoice.Picked(7), settings.current().rent)
         store.edit { it[stringPreferencesKey("recapClosed")] = "November" }
         assertNull(settings.current().recapClosed)
+    }
+
+    @Test fun theNetWorthChartsLinesAndRangeRoundTripAndBrokenOnesReadAsTheDefaults() = runTest {
+        val store = PreferenceDataStoreFactory.createWithPath(
+            produceFile = { Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString().toPath() },
+        )
+        val settings = Settings(store)
+        assertEquals(setOf(NetWorthLine.NET_WORTH) to NetWorthRange.ALL, settings.current().let { it.netWorthLines to it.netWorthRange })
+        settings.update { it.copy(netWorthLines = setOf(NetWorthLine.CASH, NetWorthLine.GAIN), netWorthRange = NetWorthRange.FIVE_YEARS) }
+        assertEquals(setOf(NetWorthLine.CASH, NetWorthLine.GAIN) to NetWorthRange.FIVE_YEARS, settings.current().let { it.netWorthLines to it.netWorthRange })
+
+        store.edit { it[stringPreferencesKey("netWorthLines")] = "CASH,BOGUS,"; it[stringPreferencesKey("netWorthRange")] = "TWO_YEARS" }
+        assertEquals(setOf(NetWorthLine.CASH) to NetWorthRange.ALL, settings.current().let { it.netWorthLines to it.netWorthRange })
+        store.edit { it[stringPreferencesKey("netWorthLines")] = ",," }
+        assertEquals(setOf(NetWorthLine.NET_WORTH), settings.current().netWorthLines, "never no line")
     }
 
     @Test fun colorThemeStartsAsVioletAndKeepsTheChoice() = runTest {
