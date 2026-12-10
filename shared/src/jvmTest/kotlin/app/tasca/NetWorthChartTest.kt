@@ -1,5 +1,8 @@
 package app.tasca
 
+import androidx.compose.ui.test.assertIsDisplayed
+import app.tasca.ui.NET_WORTH_ROUTE
+import app.tasca.ui.TascaUi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -281,6 +284,18 @@ class NetWorthChartTest {
                 assertTrue(net in description, description)
             }
         }
+    }
+
+    @Test fun theWidgetsLinkOpensStatsScrolledToTheCard() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val link = mutableStateOf<String?>(NET_WORTH_ROUTE)
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP)) { TascaUi(AppViewModel(ledger(), tempSettings()), NoPlatform, link) }
+        }
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("Gain or loss") and isSelectable()).fetchSemanticsNodes().isNotEmpty() }
+        waitForIdle()
+        chip("10Y").assertIsDisplayed()
+        onNode(hasText("Gain or loss") and isSelectable()).assertIsDisplayed()
+        assertEquals(null, link.value, "the link is followed once")
     }
 
     @Test fun withNoPointTheCardSaysWhenTheChartStarts() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

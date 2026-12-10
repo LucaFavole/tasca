@@ -44,6 +44,7 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         ledger.postDueRecurring()
         LeftWidget.refresh(applicationContext)
         RecentWidget.refresh(applicationContext)
+        NetWorthWidget.refresh(applicationContext)
         Result.success()
     } catch (e: Exception) {
         if (e is CancellationException) throw e

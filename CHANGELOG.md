@@ -7,6 +7,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
+- A net worth widget, on Android and iPhone: today's net worth, the figure on the Accounts tab, and its line over the range picked on the Stats card, 1Y, 5Y, 10Y or All. With less history than the range, the line starts partway across. Small, it is the figure and the line; medium, it adds the range and a faint rule at the line's bottom and top with a round amount beside each. With Hide amounts on, the figure is `**** €`, the amounts beside the rules go and the line stays. Before the first day is recorded, it says so. It never fetches: a new day's record, an import, or a change of range, theme or Hide amounts redraws it. A tap opens Stats at the Net worth card.
 - Stats ends with a chart of your net worth over time, drawn from the daily record, below the sections the months picked at the top apply to. ([#51](https://github.com/LucaFavole/tasca/pull/51))
   - **Lines:** net worth, cash, invested and gain or loss. Chips under the chart, in each line's colour, turn them on and off. Only net worth is on at first, and the last line on stays on. The colours differ from each other in every colour theme, and a zero line shows when the gain turns into a loss or back.
   - **Ranges:** the last 1, 5 or 10 years, or all of it, which is where it starts.

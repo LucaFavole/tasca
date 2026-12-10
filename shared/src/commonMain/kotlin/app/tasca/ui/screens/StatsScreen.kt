@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -34,6 +35,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,6 +105,16 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val pointsKnown by vm.netWorthKnown.state.collectAsStateWithLifecycle()
     val lines by vm.netWorthLines.collectAsStateWithLifecycle()
     val worthRange by vm.netWorthRange.collectAsStateWithLifecycle()
+    val worthAsked by vm.netWorthAsked.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
+    val cardShown = ins != null && Features.netWorthChart && (pointsKnown || points.isNotEmpty())
+    // The net worth widget opened the app: show the card, the last item, as soon as it is in the list.
+    LaunchedEffect(worthAsked, cardShown) {
+        if (worthAsked && cardShown) {
+            list.scrollToItem(CARDS_ABOVE_NET_WORTH + if (ins.tips.isEmpty()) 0 else 1)
+            vm.netWorthAsked.value = false
+        }
+    }
 
     Column {
         TopRow(
@@ -125,7 +137,7 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
             },
             settings = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
         )
-        LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(state = list, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
             item { ThisMonth(ins) }
             item { Months(range, totals, month) { vm.statsMonth.value = it } }
@@ -134,13 +146,16 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
             if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
             // Last, below everything the months picked above apply to: the chart has its own ranges. It shows as soon as
             // there are points, also while Stats comes back and the database hasn't answered again, and empty only once known.
-            if (Features.netWorthChart && (pointsKnown || points.isNotEmpty())) item {
+            if (cardShown) item {
                 NetWorthCard(points, accountPicked = selected != null, lines, worthRange, vm::toggleNetWorthLine, vm::setNetWorthRange)
             }
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
 }
+
+/** The items above the Net worth card when there are no tips: this month, the months, the categories and the overview. */
+private const val CARDS_ABOVE_NET_WORTH = 4
 
 /**
  * The account picker, the ranges and Settings on one line. When the three don't fit, as at large text, the ranges go

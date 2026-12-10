@@ -26,6 +26,7 @@ import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
+import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.get
@@ -66,10 +67,12 @@ class TascaApp : Application() {
                 runCatching { LeftWidget.refresh(this@TascaApp) }
                 runCatching { RecentWidget.refresh(this@TascaApp) }
                 runCatching { BreakdownWidget.refresh(this@TascaApp) }
+                runCatching { NetWorthWidget.refresh(this@TascaApp) }
             }
         }
         scope.launch {
-            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts) }.distinctUntilChanged().drop(1).collect { repaintWidgets() }
+            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange) }
+                .distinctUntilChanged().drop(1).collect { repaintWidgets() }
         }
     }
 
@@ -96,6 +99,7 @@ class TascaApp : Application() {
         runCatching { QuickAddWidget.refresh(this) }
         runCatching { TypingWidget.refresh(this) }
         runCatching { BreakdownWidget.refresh(this) }
+        runCatching { NetWorthWidget.refresh(this) }
     }
 }
 
@@ -142,6 +146,10 @@ class MainActivity : ComponentActivity() {
             openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, intent.getStringExtra(EXTRA_CHART)).joinToString("/")
             return
         }
+        if (intent.getBooleanExtra(EXTRA_NET_WORTH, false)) {
+            openRoute.value = NET_WORTH_ROUTE
+            return
+        }
         val mode = QuickAdd.of(intent) ?: return
         NotificationManagerCompat.from(this).cancel(Reminder.ID)
         when (mode) {
@@ -168,5 +176,8 @@ class MainActivity : ComponentActivity() {
 
         /** With [EXTRA_INVESTMENTS], the name of the BreakdownChart to open large. */
         const val EXTRA_CHART = "chart"
+
+        /** Sent by the net worth widget: open Stats at the Net worth card. */
+        const val EXTRA_NET_WORTH = "netWorth"
     }
 }
