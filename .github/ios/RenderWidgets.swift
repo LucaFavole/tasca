@@ -105,9 +105,13 @@ struct RenderWidgets {
             try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: .sample)), size, "net-worth-sample-\(family)")
         }
         func madeUp(_ range: String, x: [Double], values: [Int64], amount: String = "45.900,70\u{A0}€", hidden: Bool = false, message: String? = nil) -> NetWorthSnapshot {
-            let low = values.min().map { $0 / 500_000 * 500_000 }
-            let high = values.max().map { ($0 + 499_999) / 500_000 * 500_000 }
-            let label = { (cents: Int64?) in cents.map { "\($0 / 100_000).000\u{A0}€" } }
+            let step: Int64 = 500_000
+            let low: Int64? = values.min().map { (cents: Int64) -> Int64 in cents / step * step }
+            let high: Int64? = values.max().map { (cents: Int64) -> Int64 in (cents + step - 1) / step * step }
+            func label(_ cents: Int64?) -> String? {
+                guard let cents else { return nil }
+                return "\(cents / 100_000).000\u{A0}€"
+            }
             let chart = NetWorthSnapshot.Chart(
                 range: range, message: message, x: x, values: values, low: low, high: high,
                 lowLabel: hidden ? nil : label(low), highLabel: hidden ? nil : label(high),
@@ -115,8 +119,11 @@ struct RenderWidgets {
             )
             return NetWorthSnapshot(netWorth: BalanceSnapshot.Amount(amount: hidden ? "****\u{A0}€" : amount, amountCents: 4_590_070), netWorthChart: chart, hidden: hidden)
         }
-        let fiveYears = (0...60).map { 0.4 + 0.6 * Double($0) / 60 }
-        let rising = (0...60).map { Int64(2_400_000 + $0 * 36_000 + ($0 % 7) * 40_000) }
+        let fiveYears: [Double] = (0...60).map { (day: Int) -> Double in 0.4 + 0.6 * Double(day) / 60 }
+        let rising: [Int64] = (0...60).map { (day: Int) -> Int64 in
+            let wave: Int64 = Int64(day % 7) * 40_000
+            return 2_400_000 + Int64(day) * 36_000 + wave
+        }
         for (family, size) in [("small", small), ("medium", medium)] {
             try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: madeUp("5Y", x: fiveYears, values: rising))), size, "net-worth-5y-partway-\(family)")
             try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: madeUp("5Y", x: fiveYears, values: rising, hidden: true))), size, "net-worth-hidden-\(family)")
