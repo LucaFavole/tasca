@@ -22,6 +22,10 @@ import app.tasca.data.TypedDetails
 import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.LearnedGuesser
 import app.tasca.domain.InsightsCalc
+import app.tasca.domain.MonthRecap
+import app.tasca.domain.Recap
+import app.tasca.domain.RentChoice
+import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
@@ -50,15 +54,20 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
 import kotlin.time.Clock
@@ -90,6 +99,13 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val vibration = _vibration.asStateFlow()
     private val _defaultAccounts = MutableStateFlow(stored.defaultAccounts)
     val defaultAccounts = _defaultAccounts.asStateFlow()
+    private val _monthRecap = MutableStateFlow(stored.monthRecap)
+    /** Whether Home shows the month recap card; Settings › Month recap switches it. */
+    val monthRecap = _monthRecap.asStateFlow()
+    private val _recapClosed = MutableStateFlow(stored.recapClosed)
+    private val _rentChoice = MutableStateFlow(stored.rent)
+    /** The month whose recap card already played its confetti; read and written on the main thread only. */
+    private var celebrated = stored.recapCelebrated
 
     val messages = MutableSharedFlow<Message>(extraBufferCapacity = 4)
 
@@ -98,6 +114,35 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val balances = dao.balances().state(emptyList())
     val categories = dao.categoriesFlow().state(emptyList())
+
+    val rentCategoryKnown = Known()
+    /**
+     * The category the month recap leaves out as rent, for Settings. From the database's categories, not [categories],
+     * which starts empty: until [rentCategoryKnown], null means only that it isn't known yet.
+     */
+    val rentCategory = rentCategoryKnown.track(
+        combine(_rentChoice, dao.categoriesFlow()) { choice, cats -> app.tasca.domain.rentCategory(choice, cats) },
+    ).state(null)
+
+    /**
+     * Today, as Home last saw it ([newDay]): the month Home starts on and goes back to, and the one before it, which the
+     * month recap is about.
+     */
+    private val recapDay = MutableStateFlow(today())
+
+    /** What Home's month recap card says about last month: null while the card is off or closed, or has nothing to say. */
+    val recap: StateFlow<Recap?> = combine(recapDay, _monthRecap, _recapClosed) { day, on, closed ->
+        day.yearMonth.minus(1, DateTimeUnit.MONTH).takeIf { on && it != closed }
+    }.distinctUntilChanged().flatMapLatest { month ->
+        if (month == null) flowOf(null) else {
+            val (from, to) = MonthRecap.window(month)
+            // The categories straight from the database: the categories StateFlow starts empty, which would judge the
+            // month once with rent counted before they arrive, and that verdict could set off the confetti.
+            combine(dao.categoryMonths(from, to, null), dao.categoriesFlow(), _rentChoice) { rows, cats, choice ->
+                MonthRecap.of(month, rows, app.tasca.domain.rentCategory(choice, cats), lossCategory(cats))
+            }
+        }
+    }.flowOn(Dispatchers.Default).state(null)
     val recurringKnown = Known()
     val recurring = recurringKnown.track(dao.recurringFlow()).state(emptyList())
     val budgetsKnown = Known()
@@ -143,7 +188,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Home and Stats look at one account or, when null, the total of all accounts counted in the total. */
     val selectedAccount = MutableStateFlow<Long?>(null)
-    val homePeriod = MutableStateFlow(Period.of(PeriodKind.MONTH))
+    val homePeriod = MutableStateFlow(Period.of(PeriodKind.MONTH, recapDay.value))
     val homeKind = MutableStateFlow(TxnKind.EXPENSE)
     val homeView = MutableStateFlow(HomeView.CATEGORIES)
     /** Narrows the transaction list to one category; set by tapping the category. */
@@ -172,9 +217,24 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Whether Home shows anything other than its default: all accounts, this month, categories. */
     val homeNarrowed = combine(
-        combine(selectedAccount, homePeriod, ::Pair), homeView, homeCategory, homeListKind,
-    ) { (acc, p), v, cat, k -> acc != null || p != Period.of(PeriodKind.MONTH) || v != HomeView.CATEGORIES || cat != null || k != null }
-        .state(false)
+        combine(selectedAccount, homePeriod, ::Pair), homeView, homeCategory, homeListKind, recapDay,
+    ) { (acc, p), v, cat, k, day ->
+        acc != null || p != Period.of(PeriodKind.MONTH, day) || v != HomeView.CATEGORIES || cat != null || k != null
+    }.state(false)
+
+    /**
+     * Tells Home what day it is, each time it comes back. When the month has changed, Home's month moves to the new
+     * one where Home, or the search that widened it, was on the old one; a period picked by hand stays.
+     */
+    fun newDay(day: LocalDate = today()) {
+        val old = Period.of(PeriodKind.MONTH, recapDay.value)
+        val new = Period.of(PeriodKind.MONTH, day)
+        if (new != old) {
+            if (homePeriod.value == old) homePeriod.value = new
+            if (periodBeforeSearch == old) periodBeforeSearch = new
+        }
+        recapDay.value = day
+    }
 
     /** Undoes the narrowest Home filter, so Back steps out of filters one at a time before leaving the app. */
     fun homeBack() {
@@ -184,7 +244,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             homeView.value != HomeView.CATEGORIES -> homeView.value = HomeView.CATEGORIES
             else -> {
                 selectedAccount.value = null
-                setHomePeriod(Period.of(PeriodKind.MONTH))
+                setHomePeriod(Period.of(PeriodKind.MONTH, recapDay.value))
             }
         }
     }
@@ -415,6 +475,41 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun setVibration(on: Boolean) {
         save { it.copy(vibration = on) }
         _vibration.value = on
+    }
+
+    fun setMonthRecap(on: Boolean) {
+        save { it.copy(monthRecap = on) }
+        _monthRecap.value = on
+    }
+
+    fun setRentChoice(choice: RentChoice) {
+        save { it.copy(rent = choice) }
+        _rentChoice.value = choice
+    }
+
+    /** Closes [month]'s recap card for good. Only one month is remembered, so the next month's card shows on its 1st. */
+    fun closeRecap(month: YearMonth) {
+        save { it.copy(recapClosed = month) }
+        _recapClosed.value = month
+    }
+
+    /** True only the first time it is asked for [month], also across restarts: a good month's confetti plays once. Main thread only. */
+    fun celebrate(month: YearMonth): Boolean {
+        if (celebrated == month) return false
+        celebrated = month
+        save { it.copy(recapCelebrated = month) }
+        return true
+    }
+
+    /** Shows [month]'s expense categories on Home, for all accounts. Back ([homeBack]) brings this month back. */
+    fun openRecapMonth(month: YearMonth) {
+        selectedAccount.value = null
+        setHomePeriod(Period.of(PeriodKind.MONTH, month.firstDay))
+        homeKind.value = TxnKind.EXPENSE
+        homeCategory.value = null
+        homeListKind.value = null
+        homeQuery.value = ""
+        homeView.value = HomeView.CATEGORIES
     }
 
     /** True only the first time: the launch prompt for notifications is shown once. */
