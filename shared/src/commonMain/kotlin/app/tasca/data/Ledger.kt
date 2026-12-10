@@ -82,10 +82,12 @@ expect object AppDbConstructor : RoomDatabaseConstructor<AppDb> {
 /**
  * [keptAccounts]: accounts already in use whose opening balance, state or investments in the file were ignored.
  * [fresh]: the phone had no transactions before, so the file's settings may replace the current ones.
+ * [newPoints] and [keptPoints]: the file's net worth days that were added, and those the phone already had.
  */
 data class ImportResult(
     val added: Int, val skipped: Int, val newAccounts: Int, val newCategories: Int, val keptAccounts: Int,
     val newRecurring: Int = 0, val newBudgets: Int = 0, val fresh: Boolean = false,
+    val newPoints: Int = 0, val keptPoints: Int = 0,
 )
 
 /** What deleting an account does with its balance, so a deleted account does not leave it in the Total. */
@@ -476,6 +478,8 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             if (accountId in empty) dao.upsertHolding(Holding(0, accountId, h.symbol, h.name, h.quantity, h.investedCents))
             else kept += accountId
         }
+        val pointDays = config.points.map { it.day }.toSet()
+        val keptPoints = (pointDays intersect dao.points().map { it.date }.toSet()).size
         dao.insertPoints(config.points.map { NetWorthPoint(it.day, it.figures) })
         dao.insertTxns(toInsert)
 
@@ -505,7 +509,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val id = category(b.category, CategoryKind.EXPENSE)
             if (budgeted.add(id)) { dao.upsertBudget(Budget(id, b.monthlyCents)); newBudgets++ }
         }
-        ImportResult(toInsert.size, skipped, newAccounts, newCategories, kept.size, newRecurring, newBudgets, fresh)
+        ImportResult(
+            toInsert.size, skipped, newAccounts, newCategories, kept.size, newRecurring, newBudgets, fresh,
+            newPoints = pointDays.size - keptPoints, keptPoints = keptPoints,
+        )
     }
 
     /** The whole ledger as a workbook; [settings] are the app settings to carry along, by key. */

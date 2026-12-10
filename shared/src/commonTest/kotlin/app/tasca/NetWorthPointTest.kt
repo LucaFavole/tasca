@@ -15,7 +15,9 @@ import app.tasca.data.WidgetFigure
 import app.tasca.data.figureOf
 import app.tasca.io.Cell
 import app.tasca.io.LedgerSheets
+import app.tasca.io.Sheet
 import app.tasca.io.Xlsx
+import app.tasca.ui.importMessage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
@@ -120,6 +122,33 @@ class NetWorthPointTest {
         val sheet = ledger.exportBook("EUR").single { it.name == "Net worth by day" }
         assertEquals(listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth"), sheet.rows[1].map { (it as Cell.Text).value })
         assertEquals(listOf(Cell.Date(day), Cell.Num(415.0), Cell.Num(1_700.0), Cell.Num(241.5), Cell.Num(2_356.5)), sheet.rows[2])
+    }
+
+    @Test fun aWorkbookOfNetWorthDaysAloneImportsThemAndSaysHowMany() = runTest {
+        val sheet = Sheet(
+            "Net worth by day",
+            listOf(
+                listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth").map { Cell.Text(it) },
+                listOf(Cell.Date(LocalDate(2026, 1, 31)), Cell.Num(1_000.0), Cell.Num(5_000.0), Cell.Num(250.5), Cell.Empty),
+                listOf(Cell.Date(LocalDate(2026, 2, 28)), Cell.Num(1_200.0), Cell.Num(5_000.0), Cell.Num(-10.0), Cell.Empty),
+                listOf(Cell.Date(day), Cell.Num(1.0), Cell.Num(0.0), Cell.Num(0.0), Cell.Empty),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(sheet))))
+        assertEquals(emptyList(), parsed.problems, "a file with no transactions but net worth days is missing nothing")
+
+        fill()
+        ledger.storePoint(day)
+        val result = ledger.import(parsed)
+        assertEquals(2 to 1, result.newPoints to result.keptPoints)
+        assertEquals(
+            listOf(NetWorth(100_000, 500_000, 25_050), NetWorth(120_000, 500_000, -1_000), NetWorth(41_500, 170_000, 24_150)),
+            ledger.dao.points().map { it.figures },
+        )
+        assertEquals(
+            "Imported 0 (0 already present). New: 0 accounts, 0 categories. Net worth: 2 days added, 1 already present",
+            importMessage(result, parsed.problems.size),
+        )
     }
 
     @Test fun aBackupBringsThePointsBackAndKeepsTheDaysThePhoneHas() = runTest {

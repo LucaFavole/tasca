@@ -256,7 +256,8 @@ object LedgerSheets {
                 rows += row
             }
         }
-        if (rows.isEmpty() && problems.isEmpty()) problems += "No sheet with a Date column was found"
+        // A file of net worth days alone has nothing missing.
+        if (rows.isEmpty() && problems.isEmpty() && body(sheets, "Net worth by day", "Day").isEmpty()) problems += "No sheet with a Date column was found"
         val accounts = body(sheets, "Accounts", "Account").mapNotNull { r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val opening = r.getOrNull(1)?.num()
