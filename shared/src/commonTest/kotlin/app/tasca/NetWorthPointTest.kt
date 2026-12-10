@@ -5,6 +5,7 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.Closing
 import app.tasca.data.Defaults
 import app.tasca.data.Holding
+import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.NetWorthPoint
 import app.tasca.data.Portfolio
@@ -124,34 +125,50 @@ class NetWorthPointTest {
         assertEquals(listOf(Cell.Date(day), Cell.Num(415.0), Cell.Num(1_700.0), Cell.Num(241.5), Cell.Num(2_356.5)), sheet.rows[2])
     }
 
-    @Test fun aWorkbookOfNetWorthDaysAloneImportsThemAndSaysHowMany() = runTest {
-        val sheet = Sheet(
-            "Net worth by day",
-            listOf(
-                listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth").map { Cell.Text(it) },
-                listOf(Cell.Date(LocalDate(2026, 1, 31)), Cell.Num(1_000.0), Cell.Num(5_000.0), Cell.Num(250.5), Cell.Empty),
-                listOf(Cell.Date(LocalDate(2026, 2, 28)), Cell.Num(1_200.0), Cell.Num(5_000.0), Cell.Num(-10.0), Cell.Empty),
-                listOf(Cell.Date(day), Cell.Num(1.0), Cell.Num(0.0), Cell.Num(0.0), Cell.Empty),
-            ),
-        )
-        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(sheet))))
-        assertEquals(emptyList(), parsed.problems, "a file with no transactions but net worth days is missing nothing")
+    /** The "Net worth by day" sheet alone, as a corrected history would come, with one row for each of [days]. */
+    private fun pointsOnly(vararg days: Pair<LocalDate, NetWorth>) = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(Sheet(
+        "Net worth by day",
+        listOf(listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth").map { Cell.Text(it) }) +
+            days.map { (date, f) ->
+                listOf(Cell.Date(date), Cell.Num(f.cashCents / 100.0), Cell.Num(f.investedCents / 100.0), Cell.Num(f.gainCents / 100.0), Cell.Empty)
+            },
+    )))))
 
+    /** Everything the phone holds besides its points, to tell that an import of points alone changed none of it. */
+    private suspend fun Ledger.allButPoints() = listOf(dao.accounts(), dao.allTxns(), dao.categories(), dao.holdings(), dao.quotes(), dao.allRecurring(), dao.budgets(), dao.funds())
+
+    @Test fun aWorkbookOfNetWorthDaysAloneReplacesTheDaysItHasAndTouchesNothingElse() = runTest {
         fill()
         ledger.storePoint(day)
-        val result = ledger.import(parsed)
-        assertEquals(2 to 1, result.newPoints to result.keptPoints)
-        assertEquals(
-            listOf(NetWorth(100_000, 500_000, 25_050), NetWorth(120_000, 500_000, -1_000), NetWorth(41_500, 170_000, 24_150)),
-            ledger.dao.points().map { it.figures },
+        ledger.storePoint(nextDay)
+        val before = ledger.allButPoints()
+        val parsed = pointsOnly(
+            LocalDate(2026, 1, 31) to NetWorth(100_000, 500_000, 25_050),
+            LocalDate(2026, 2, 28) to NetWorth(120_000, 500_000, -1_000),
+            day to NetWorth(100, 0, 0),
         )
+        assertEquals(emptyList(), parsed.problems, "a file with no transactions but net worth days is missing nothing")
+
+        val result = ledger.import(parsed)
+        assertEquals(Triple(2, 1, 0), Triple(result.newPoints, result.replacedPoints, result.unchangedPoints))
         assertEquals(
-            "Imported 0 (0 already present). New: 0 accounts, 0 categories. Net worth: 2 days added, 1 already present",
+            listOf(
+                NetWorthPoint(LocalDate(2026, 1, 31), NetWorth(100_000, 500_000, 25_050)),
+                NetWorthPoint(LocalDate(2026, 2, 28), NetWorth(120_000, 500_000, -1_000)),
+                NetWorthPoint(day, NetWorth(100, 0, 0)),
+                NetWorthPoint(nextDay, NetWorth(41_500, 170_000, 24_150)),
+            ),
+            ledger.dao.points(),
+            "the file's day replaces the phone's, and a day not in the file stays",
+        )
+        assertEquals(before, ledger.allButPoints())
+        assertEquals(
+            "Imported 0 (0 already present). New: 0 accounts, 0 categories. Net worth: 2 days added, 1 replaced",
             importMessage(result, parsed.problems.size),
         )
     }
 
-    @Test fun aBackupBringsThePointsBackAndKeepsTheDaysThePhoneHas() = runTest {
+    @Test fun aBackupBringsThePointsBackAndImportingItAgainChangesNothing() = runTest {
         fill()
         ledger.storePoint(day)
         ledger.dao.upsertQuotes(listOf(Quote("VWRA.L", 200.0, 193.5, "USD", 0.9, 1)))
@@ -159,19 +176,22 @@ class NetWorthPointTest {
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(ledger.exportBook("EUR"))))
         assertEquals(emptyList(), parsed.problems)
         assertEquals(1, parsed.rows.size, "the daily sheet is not read as transactions")
+        val recorded = listOf(NetWorthPoint(day, NetWorth(41_500, 170_000, 24_150)), NetWorthPoint(nextDay, NetWorth(41_500, 170_000, 30_000)))
+        assertEquals(recorded, ledger.dao.points())
 
         val phone = inMemoryLedger()
         try {
             phone.saveAccount(Account(name = "Main", color = 0, initialCents = 7_000))
             phone.storePoint(nextDay)
-            phone.import(parsed)
-
-            assertEquals(
-                listOf(NetWorthPoint(day, NetWorth(41_500, 170_000, 24_150)), NetWorthPoint(nextDay, NetWorth(7_000, 0, 0))),
-                phone.dao.points(),
-                "the day the phone has keeps its own point",
-            )
+            val first = phone.import(parsed)
+            assertEquals(recorded, phone.dao.points(), "the backup's days, its next day in place of the phone's own")
+            assertEquals(Triple(1, 1, 0), Triple(first.newPoints, first.replacedPoints, first.unchangedPoints))
             assertEquals(listOf("A1", "A2", "A3"), phone.dao.accounts().sortedBy { it.id }.map { it.code })
+
+            val again = phone.import(parsed)
+            assertEquals(recorded, phone.dao.points())
+            assertEquals(Triple(0, 0, 2), Triple(again.newPoints, again.replacedPoints, again.unchangedPoints))
+            assertTrue(importMessage(again, 0).endsWith(". Net worth: 2 days unchanged"), importMessage(again, 0))
         } finally {
             phone.close()
         }

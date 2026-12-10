@@ -673,11 +673,11 @@ internal fun importMessage(r: ImportResult, unreadable: Int): String {
         "${r.newRecurring} regular payments".takeIf { r.newRecurring > 0 },
         "${r.newBudgets} budgets".takeIf { r.newBudgets > 0 },
     ).joinToString("") { ", $it" }
-    val points = when {
-        r.newPoints + r.keptPoints == 0 -> ""
-        r.keptPoints == 0 -> ". Net worth: ${r.newPoints} days added"
-        else -> ". Net worth: ${r.newPoints} days added, ${r.keptPoints} already present"
-    }
+    val points = listOf(r.newPoints to "added", r.replacedPoints to "replaced", r.unchangedPoints to "unchanged")
+        .filter { (n, _) -> n > 0 }
+        .mapIndexed { i, (n, what) -> if (i == 0) "$n ${if (n == 1) "day" else "days"} $what" else "$n $what" }
+        .joinToString(", ")
+        .let { if (it.isEmpty()) "" else ". Net worth: $it" }
     return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points"
 }
 

@@ -60,6 +60,8 @@ flowchart TD
 
 Each day Tasca stores one point of what the top of Accounts shows (`net_worth_point`): the cash not invested, what the holdings cost and what they gained or lost. `NetWorth.of` works these out for the headline, the Net worth widget and the point alike. A point is written once, by `Ledger.storePoint`, and never changed, so a back-dated entry leaves past points as they were. Nothing is stored while Tasca holds nothing: no transaction, no holding and no opening balance.
 
+An Excel import is the one way to change a past point: a day in the file's "Net worth by day" sheet replaces the point stored for it (`upsertPoints`), so a corrected history can be loaded. A day not in the file stays, and nothing is ever deleted. A backup exported by the app carries the points the phone recorded, so importing it again changes nothing. The import message says how many days it added, replaced and found unchanged.
+
 `DailyPoint.take` (`ui/DailyPoint.kt`) takes it three seconds after the app opens or comes back, off the main thread, and from the Android daily job:
 - When the day already has its point, it only checks that.
 - Otherwise, when there are holdings, it first fetches their prices with `refreshQuotes`, the same batch of requests as Refresh. A holding with no fresh price keeps its last one, or counts at cost.
