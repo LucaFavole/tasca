@@ -52,7 +52,7 @@ class ReminderTimeTest {
     @Test fun settingsShowsTheTimeAndOpensItsPicker() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Daily reminder"))
         waitFor("23:00", substring = true)
@@ -72,7 +72,7 @@ class ReminderTimeTest {
     @Test fun theSwitchTurnsTheReminderOffAndItStaysOff() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Daily reminder"))
         val switch = isToggleable() and hasContentDescription("Daily reminder")

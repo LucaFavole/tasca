@@ -86,6 +86,7 @@ import androidx.navigation.navArgument
 import androidx.savedstate.read
 import app.tasca.Features
 import app.tasca.data.TxnKind
+import app.tasca.ui.screens.RecapScreen
 import app.tasca.ui.screens.AccountsScreen
 import app.tasca.ui.screens.CategoriesScreen
 import app.tasca.ui.screens.CategoryScreen
@@ -109,6 +110,9 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 
 /** The [TascaUi] route a breakdown widget opens: Investments, switched to Breakdown; with the breakdown off, just the app. */
 const val INVESTMENTS_ROUTE = "investments/breakdown"
+
+/** The full-screen recap of last month, which opens by itself on the 1st and from Settings › Month recap. */
+internal const val RECAP_ROUTE = "recap"
 
 /** The [TascaUi] route the net worth widget opens: Stats, scrolled to the Net worth card; with the chart off, just the app. */
 const val NET_WORTH_ROUTE = "stats/networth"
@@ -167,6 +171,12 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val tab = Tab.entries.firstOrNull { it.route == route }
+    // Last month's recap opens by itself over Home, once: after a link has opened its screen, and never again once closed.
+    val recapDue by vm.recapDue.collectAsStateWithLifecycle()
+    LaunchedEffect(recapDue, route) {
+        val month = recapDue ?: return@LaunchedEffect
+        if (route == Tab.HOME.route && openRoute.value == null && vm.recapStillDue(month)) nav.navigate(RECAP_ROUTE)
+    }
     LaunchedEffect(route) {
         if (landingOn != null && route == landingOn) {
             // One frame with the tab in place, so that nothing is left to slide when the next tap comes.
@@ -275,7 +285,20 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     ShowAmounts { EditRecurringScreen(vm, e.id()) { nav.popBackStack() } }
                 }
                 composable("settings") {
-                    SettingsScreen(vm, platform, { nav.popBackStack() }, { nav.navigate("categories") })
+                    SettingsScreen(vm, platform, { nav.popBackStack() }, { nav.navigate("categories") }, onRecap = { nav.navigate(RECAP_ROUTE) })
+                }
+                composable(RECAP_ROUTE) { entry ->
+                    val review by vm.lastRecap.collectAsStateWithLifecycle()
+                    val known by vm.lastRecapKnown.state.collectAsStateWithLifecycle()
+                    val shown = review
+                    // Closed by the X, Back, a swipe down or Done, maybe two at once: the month is seen, and the recap leaves once.
+                    fun close(month: kotlinx.datetime.YearMonth) {
+                        vm.closeRecap(month)
+                        if (nav.currentBackStackEntry == entry) nav.popBackStack()
+                    }
+                    if (shown != null) RecapScreen(shown, celebrate = { vm.celebrate(shown.month) }, onClose = { close(shown.month) })
+                    // A recap with nothing left to say, as after deleting the month's transactions, just leaves.
+                    else if (known) LaunchedEffect(Unit) { if (nav.currentBackStackEntry == entry) nav.popBackStack() }
                 }
                 composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
             }

@@ -56,7 +56,8 @@ class StatsExploreTest {
     }
 
     private fun ComposeUiTest.stats(fontScale: Float = 1f) {
-        showApp(AppViewModel(ledger(), tempSettings()), fontScale)
+        // Last month's recap would open over Home and its tabs: this test is about Stats.
+        showApp(AppViewModel(ledger(), tempSettings()).apply { setMonthRecap(false) }, fontScale)
         waitFor("Expenses")
         openTab("Stats")
         waitFor("This month")

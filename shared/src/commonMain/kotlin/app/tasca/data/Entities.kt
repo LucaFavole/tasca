@@ -316,6 +316,9 @@ data class CategoryTotal(
 
 data class MonthTotal(val month: String, val kind: TxnKind, val totalCents: Long)
 
+/** An expense with its category's name, colour and icon: the month recap's biggest expense. */
+data class ExpenseRow(val note: String, val date: LocalDate, val amountCents: Long, val categoryName: String, val color: Int, val icon: String)
+
 /** A transaction joined with the names it shows in lists. */
 data class TxnRow(
     val id: Long,
