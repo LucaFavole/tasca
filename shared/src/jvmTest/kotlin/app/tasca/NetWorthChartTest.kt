@@ -1,30 +1,54 @@
 package app.tasca
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.NetWorthPoint
 import app.tasca.domain.Money
 import app.tasca.domain.NetWorthLine
 import app.tasca.domain.NetWorthRange
+import app.tasca.domain.netWorthSeries
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.LocalReduceMotion
 import app.tasca.ui.formatDate
 import app.tasca.ui.screens.EMPTY
+import app.tasca.ui.screens.NetWorthCard
+import app.tasca.ui.theme.ColorTheme
+import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -38,12 +62,13 @@ import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * The net worth chart at the top of Stats, on made-up points: 420 days up to today, every seventh one missing so that
- * the day before carries over. PNGs, at two widths, light and dark and at 200 % text, are written only with
- * -Pscreenshots=<folder>.
+ * The net worth chart at the bottom of Stats, on made-up points: 420 days up to today, every seventh one missing so
+ * that the day before carries over. PNGs, at two widths, light and dark, at 200 % text and in three colour themes,
+ * are written only with -Pscreenshots=<folder>.
  */
 @OptIn(ExperimentalTestApi::class)
 class NetWorthChartTest {
@@ -58,31 +83,40 @@ class NetWorthChartTest {
     )
 
     private val todays = figures(span - 1)
+    private val points = (0 until span).filter { it % 7 != 3 }.map { i -> NetWorthPoint(today.minus(span - 1 - i, DateTimeUnit.DAY), figures(i)) }
+    /** Every day the chart shows at All, carried over where a point is missing. */
+    private val all = netWorthSeries(points, NetWorthRange.ALL, today)
 
-    private fun ledger(points: Boolean = true): Ledger = inMemoryLedger().also { ledger ->
+    private fun ledger(withPoints: Boolean = true): Ledger = inMemoryLedger().also { ledger ->
         runBlocking {
             ledger.ensureSeeded()
-            if (points) ledger.dao.insertPoints((0 until span).filter { it % 7 != 3 }.map { i ->
-                NetWorthPoint(today.minus(span - 1 - i, DateTimeUnit.DAY), figures(i))
-            })
+            if (withPoints) ledger.dao.insertPoints(points)
         }
     }
 
-    private fun ComposeUiTest.stats(vm: AppViewModel, fontScale: Float = 1f, haptics: RecordedHaptics? = null) {
+    /** Stats, scrolled down to the end of the net worth card, which comes last. */
+    private fun ComposeUiTest.stats(vm: AppViewModel, fontScale: Float = 1f, haptics: RecordedHaptics? = null, to: String = "Gain or loss") {
         showApp(vm, fontScale, haptics)
         waitFor("Expenses")
         openTab("Stats")
-        waitFor("Net worth")
+        waitFor("This month")
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText(to))
+        waitForIdle()
     }
 
     private fun ComposeUiTest.count(text: String) = onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    /** Taps the card's chip [label]; Stats' own ranges, above the card, have a "1Y" too. */
-    private fun ComposeUiTest.tapChip(label: String) =
-        onAllNodes(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).onLast()
-            .performSemanticsAction(SemanticsActions.OnClick)
+    /** The card's chip [label], a range or a line; Stats' own ranges, above the card, have a "1Y" too. */
+    private fun ComposeUiTest.chip(label: String) = onAllNodes(hasText(label) and isSelectable()).onLast()
 
-    private val chart = hasContentDescription("Net worth from", substring = true)
+    private fun ComposeUiTest.tapChip(label: String) = chip(label).performSemanticsAction(SemanticsActions.OnClick)
+
+    private val chart = hasContentDescription("Net worth chart from", substring = true)
+
+    private fun ComposeUiTest.top(matcher: SemanticsMatcher) = onNode(matcher).fetchSemanticsNode().boundsInRoot.top
+
+    /** Where day [i] of [all] is across the chart, in its own pixels, while amounts are hidden and leave no room on the right. */
+    private fun ComposeUiTest.xOf(i: Int): Float = onNode(chart).fetchSemanticsNode().size.width.toFloat() * i / all.lastIndex
 
     private fun longDate(date: LocalDate) = formatDate(date.atTime(0, 0), "d MMM yyyy")
     private fun axisDate(date: LocalDate) = formatDate(date.atTime(0, 0), "MMM yyyy")
@@ -94,11 +128,19 @@ class NetWorthChartTest {
         assertEquals(2, count("1Y"), "Stats' months and the card's")
         assertEquals(1, count("All"))
         assertEquals(0, count("5Y"))
-        val first = today.minus(span - 1, DateTimeUnit.DAY)
-        waitFor(axisDate(first))
+        waitFor(axisDate(all.first().date))
 
         tapChip("1Y")
         waitFor(axisDate(today.minus(1, DateTimeUnit.YEAR)))
+    }
+
+    @Test fun aStoredRangeThePointsDontReachYetShowsAllAndStaysStored() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val settings = tempSettings()
+        runBlocking { settings.update { it.copy(netWorthRange = NetWorthRange.FIVE_YEARS) } }
+        val vm = AppViewModel(ledger(), settings)
+        stats(vm)
+        chip("All").assert(isSelected())
+        assertEquals(NetWorthRange.FIVE_YEARS, vm.netWorthRange.value)
     }
 
     @Test fun linesTurnOnAndOffAndTheLastOneOnStays() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -141,43 +183,90 @@ class NetWorthChartTest {
         assertEquals(NetWorthRange.YEAR, next.netWorthRange.value)
     }
 
-    @Test fun aFingerAlongTheChartShowsThatDayWithATick() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun aFingerAlongTheChartShowsTheDayUnderItWithOneTickPerMonth() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val haptics = RecordedHaptics()
-        stats(AppViewModel(ledger(), tempSettings()), haptics = haptics)
+        val vm = AppViewModel(ledger(), tempSettings())
+        vm.setAmountsHidden(true)
+        stats(vm, haptics = haptics)
         waitFor(longDate(today))
+        // The first of a month past the middle, and the days 20 before and after it: one new month apart.
+        val newMonth = (all.size / 2 until all.size).first { all[it].date.day == 1 }
+        val from = newMonth - 20
+        val to = newMonth + 20
         haptics.felt.clear()
 
         onNode(chart).performTouchInput {
-            down(Offset(right - 4f, centerY))
-            moveTo(center)
+            down(Offset(xOf(from), centerY))
+            var x = xOf(from)
+            while (x < xOf(to)) {
+                x = minOf(x + 1f, xOf(to))
+                moveTo(Offset(x, centerY))
+            }
         }
         waitForIdle()
-        assertEquals(0, count(longDate(today)), "an earlier day")
-        assertTrue(HapticFeedbackType.SegmentTick in haptics.felt)
+        waitFor(longDate(all[to].date))
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics.felt, "one tick for the one new month, not one a day or a pixel")
         png("net-worth-scrub")
 
         onNode(chart).performTouchInput { up() }
         waitFor(longDate(today))
     }
 
-    @Test fun hiddenAmountsKeepTheLinesAndShowNoAmount() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun aTapHoldsADayAndASecondTapLetsItGo() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
         vm.setAmountsHidden(true)
-        vm.toggleNetWorthLine(NetWorthLine.GAIN)
         stats(vm)
         waitFor(longDate(today))
-        waitFor("Amount hidden")
-        val nets = (0 until span).map { figures(it).netWorthCents }
-        for (amount in listOf(Money.format(todays.netWorthCents), Money.signed(todays.gainCents), Money.format(nets.max(), true), Money.format(nets.min(), true))) {
-            assertEquals(0, count(amount), amount)
+        onNode(chart).performTouchInput { click(Offset(xOf(100), centerY)) }
+        waitFor(longDate(all[100].date))
+        assertEquals(0, count(longDate(today)))
+        onNode(chart).performTouchInput { click(Offset(xOf(100), centerY)) }
+        waitFor(longDate(today))
+    }
+
+    @Test fun theFiguresKeepTheirHeightWhileAFingerRunsAlongTheChart() {
+        for (scale in listOf(1f, 2f)) runDesktopComposeUiTest(720, 2400) {
+            val vm = AppViewModel(ledger(), tempSettings())
+            NetWorthLine.entries.forEach { if (it !in vm.netWorthLines.value) vm.toggleNetWorthLine(it) }
+            stats(vm, fontScale = scale)
+            val before = top(chart)
+            onNode(chart).performTouchInput {
+                down(Offset(right - 4f, centerY))
+                for (x in listOf(0.8f, 0.6f, 0.4f, 0.2f, 0.05f)) moveTo(Offset(width * x, centerY))
+            }
+            waitForIdle()
+            assertEquals(before, top(chart), "at ${(scale * 100).toInt()} %")
+            onNode(chart).performTouchInput { up() }
         }
-        val description = onNode(chart).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().single()
-        assertFalse(Money.symbol() in description, description)
-        png("net-worth-hidden")
+    }
+
+    @Test fun hiddenAmountsKeepTheLinesAndShowNoAmount() {
+        for (hidden in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = AppViewModel(ledger(), tempSettings())
+            vm.setAmountsHidden(hidden)
+            vm.toggleNetWorthLine(NetWorthLine.GAIN)
+            stats(vm)
+            waitFor(longDate(today))
+            val gain = Money.signed(todays.gainCents)
+            val net = Money.format(todays.netWorthCents)
+            val description = onNode(chart).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().single()
+            if (hidden) {
+                waitFor("Amount hidden")
+                assertEquals(0, count(gain))
+                assertEquals(0, count(net))
+                assertFalse(Money.symbol() in description, description)
+                png("net-worth-hidden")
+            } else {
+                // The same figures show, and are read, while amounts aren't hidden: the checks above look for real ones.
+                assertEquals(1, count(gain))
+                assertEquals(1, count(net))
+                assertTrue(net in description, description)
+            }
+        }
     }
 
     @Test fun withNoPointTheCardSaysWhenTheChartStarts() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        stats(AppViewModel(ledger(points = false), tempSettings()))
+        stats(AppViewModel(ledger(withPoints = false), tempSettings()), to = EMPTY)
         waitFor(EMPTY)
         png("net-worth-empty")
     }
@@ -189,32 +278,96 @@ class NetWorthChartTest {
             waitFor("Expenses")
             openTab("Stats")
             waitFor("This month")
+            val list = onNode(hasScrollToIndexAction())
+            list.performScrollToIndex(list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount - 1)
+            waitForIdle()
             assertEquals(0, count("Net worth"))
         } finally {
             Features.netWorthChart = true
         }
     }
 
-    /** The card at 411 and 360 dp, light and dark, at 100 % and 200 % text, with some sets of lines. */
+    /** The card alone, as Stats lays it out, at the frame after all four lines are turned on and when it has settled. */
+    private fun ComposeUiTest.lineChange(reduceMotion: Boolean): Pair<List<Int>, List<Int>> {
+        var lines by mutableStateOf(setOf(NetWorthLine.NET_WORTH))
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, 1f)) {
+                TascaTheme(ThemeMode.LIGHT) {
+                    CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
+                        Box(Modifier.width(411.dp).padding(16.dp)) { NetWorthCard(points, false, lines, NetWorthRange.ALL, {}, {}) }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        mainClock.autoAdvance = false
+        lines = NetWorthLine.entries.toSet()
+        mainClock.advanceTimeByFrame()
+        val first = pixels()
+        mainClock.advanceTimeBy(2_000)
+        return first to pixels()
+    }
+
+    @Test fun linesTurnedOnEaseInAndAtOnceWithReduceMotion() {
+        runDesktopComposeUiTest(900, 1600) {
+            val (first, settled) = lineChange(reduceMotion = false)
+            assertNotEquals(first, settled, "the lines ease in")
+        }
+        runDesktopComposeUiTest(900, 1600) {
+            val (first, settled) = lineChange(reduceMotion = true)
+            assertEquals(first, settled, "at once")
+        }
+    }
+
+    /**
+     * The card at 411 and 360 dp, light and dark, at 100 % and 200 % text, with some sets of lines; once in Stats,
+     * above it; and with all four lines in the themes whose own colour is close to a chart colour.
+     */
     @Test fun screenshots() {
         assumeTrue("only with -Pscreenshots", shots != null)
         val sizes = listOf(411 to 914, 360 to 640)
-        val lineSets = listOf(
-            setOf(NetWorthLine.NET_WORTH),
-            NetWorthLine.entries.toSet(),
-            setOf(NetWorthLine.CASH, NetWorthLine.INVESTED),
-        )
+        val lineSets = listOf(setOf(NetWorthLine.NET_WORTH), NetWorthLine.entries.toSet(), setOf(NetWorthLine.CASH, NetWorthLine.INVESTED))
+        fun ComposeUiTest.card(vm: AppViewModel, lines: Set<NetWorthLine>, scale: Float) {
+            NetWorthLine.entries.filter { it in lines }.forEach { if (it !in vm.netWorthLines.value) vm.toggleNetWorthLine(it) }
+            if (NetWorthLine.NET_WORTH !in lines) vm.toggleNetWorthLine(NetWorthLine.NET_WORTH)
+            stats(vm, fontScale = scale)
+            // The card at the top of the screen, as far down as it fits.
+            val list = onNode(hasScrollToIndexAction())
+            list.performScrollToIndex(list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount - 1)
+            waitForIdle()
+            waitFor(longDate(today))
+        }
         for ((width, height) in sizes) for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) for ((n, lines) in lineSets.withIndex()) {
             if (n > 0 && scale == 2f && dark) continue
             runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (height * PX_PER_DP).toInt()) {
                 val vm = AppViewModel(ledger(), tempSettings())
                 vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
-                NetWorthLine.entries.filter { it in lines }.forEach { if (it !in vm.netWorthLines.value) vm.toggleNetWorthLine(it) }
-                if (NetWorthLine.NET_WORTH !in lines) vm.toggleNetWorthLine(NetWorthLine.NET_WORTH)
-                stats(vm, fontScale = scale)
-                waitFor(longDate(today))
+                card(vm, lines, scale)
                 png("net-worth-$width-${if (dark) "dark" else "light"}-${(scale * 100).toInt()}-${lines.joinToString("+") { it.name.lowercase() }}")
+                if (n == 0 && !dark && scale == 1f) {
+                    onNode(hasScrollToNodeAction()).performScrollToNode(hasText("on average", substring = true))
+                    waitForIdle()
+                    png("net-worth-$width-in-stats")
+                }
             }
+        }
+        for (theme in listOf(ColorTheme.MIDNIGHT, ColorTheme.PROFESSIONAL, ColorTheme.FOREST)) for (dark in listOf(false, true)) {
+            if (theme.darkOnly && !dark) continue
+            runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+                val vm = AppViewModel(ledger(), tempSettings())
+                vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
+                vm.setColors(theme)
+                card(vm, NetWorthLine.entries.toSet(), 1f)
+                png("net-worth-theme-${theme.name.lowercase()}-${if (dark) "dark" else "light"}")
+            }
+        }
+        runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = AppViewModel(ledger(), tempSettings())
+            vm.setTheme(ThemeMode.LIGHT)
+            card(vm, NetWorthLine.entries.toSet(), 1f)
+            tapChip("1Y")
+            waitFor(axisDate(today.minus(1, DateTimeUnit.YEAR)))
+            png("net-worth-411-light-100-1y")
         }
     }
 }

@@ -6,6 +6,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlin.math.abs
 
 /** How far back the net worth chart looks: [years] before today, or every day recorded for [ALL]. */
 enum class NetWorthRange(val label: String, val years: Int?) {
@@ -31,6 +32,29 @@ enum class NetWorthLine(val cents: (NetWorth) -> Long) {
     companion object {
         /** The lines shown until the user picks others. */
         val DEFAULT: Set<NetWorthLine> = setOf(NET_WORTH)
+    }
+}
+
+/**
+ * Round amounts for the chart's grid lines, from [low] or below up to [high] or above: equal steps of 1, 2, 2.5 or 5
+ * times a power of ten euros, the smallest that needs at most three. A line that barely moves gets room around it, so
+ * that its grid isn't a few cents apart.
+ */
+fun gridTicks(low: Long, high: Long): List<Long> {
+    val size = maxOf(abs(low), abs(high))
+    // Also when low and high are equal, so that the steps below always reach a span of one to three.
+    val pad = if (high == low || high - low < size / 50) maxOf(size / 20, 100L) else 0L
+    val from = low - pad
+    val to = high + pad
+    var magnitude = 100L
+    while (true) {
+        for (mantissa in listOf(10L, 20L, 25L, 50L)) {
+            val step = magnitude * mantissa / 10
+            val first = from.floorDiv(step)
+            val last = -(-to).floorDiv(step)
+            if (last - first in 1..3) return (first..last).map { it * step }
+        }
+        magnitude *= 10
     }
 }
 

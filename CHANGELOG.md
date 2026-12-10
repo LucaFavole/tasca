@@ -7,13 +7,13 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
-- Stats starts with a chart of your net worth over time, drawn from the daily record.
-  - **Lines:** net worth, cash, invested and gain or loss. Chips under the chart, in each line's colour, turn them on and off. Only net worth is on at first, and the last line on stays on.
+- Stats ends with a chart of your net worth over time, drawn from the daily record, below the sections the months picked at the top apply to.
+  - **Lines:** net worth, cash, invested and gain or loss. Chips under the chart, in each line's colour, turn them on and off. Only net worth is on at first, and the last line on stays on. The colours differ from each other in every colour theme, and a zero line shows when the gain turns into a loss or back.
   - **Ranges:** the last 1, 5 or 10 years, or all of it, which is where it starts. A range shows only once the record reaches further back than it.
   - **Remembered:** the lines and the range stay the same the next time you open Tasca.
-  - **Scrubbing:** a finger along the chart shows each day's date and the figures of the lines that are on, with a light tap at each new day. A day with no record shows the one before.
+  - **Scrubbing:** a finger along the chart shows each day's date and the figures of the lines that are on, with a light tap at each new month, and a tap holds a day until the next tap. A day with no record shows the one before.
   - **Hide amounts:** the lines stay, and no amount shows or is read aloud.
-  - **Motion:** the lines draw in from the left, and simply appear with "Remove animations" on Android or Reduce Motion on iPhone.
+  - **Motion:** on a new range or a line turned on or off, the lines ease to their new place, as Stats' bars do, and change at once with "Remove animations" on Android or Reduce Motion on iPhone.
   - **Empty:** before the first day is recorded, the card says when the chart starts.
 - Tasca keeps a daily record of your net worth: the cash not invested, what your investments cost and what they gained or lost, so that a chart can later show how it moves. ([#50](https://github.com/LucaFavole/tasca/pull/50))
   - **When:** the first time you open Tasca each day. A few seconds after the app opens, with no spinner, it fetches today's prices from Yahoo, then stores the record. A holding Yahoo has no price for counts at its last price, or at cost.

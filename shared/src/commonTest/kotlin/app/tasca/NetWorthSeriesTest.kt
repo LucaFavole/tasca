@@ -9,8 +9,17 @@ import app.tasca.domain.NetWorthRange.ALL
 import app.tasca.domain.NetWorthRange.FIVE_YEARS
 import app.tasca.domain.NetWorthRange.TEN_YEARS
 import app.tasca.domain.NetWorthRange.YEAR
+import app.tasca.domain.gridTicks
 import app.tasca.domain.netWorthSeries
 import app.tasca.ui.screens.netWorthDescription
+import app.tasca.ui.screens.MIN_HUE_APART
+import app.tasca.ui.screens.drawnIndices
+import app.tasca.ui.screens.hueDistance
+import app.tasca.ui.screens.hueOf
+import app.tasca.ui.screens.netWorthLineColors
+import app.tasca.ui.theme.ColorTheme
+import app.tasca.ui.theme.look
+import androidx.compose.ui.graphics.luminance
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -31,13 +40,13 @@ class NetWorthSeriesTest {
     }
 
     @Test fun aYearStartsAYearBackWithThePointInForceThenAndAllAtTheFirstPoint() {
-        val points = listOf(point(LocalDate(2023, 10, 4), 1), point(LocalDate(2025, 11, 30), 2), point(LocalDate(2025, 12, 20), 3))
+        val points = listOf(point(LocalDate(2023, 6, 15), 1), point(LocalDate(2025, 11, 30), 2), point(LocalDate(2025, 12, 20), 3))
         val year = netWorthSeries(points, YEAR, today)
         assertEquals(LocalDate(2025, 12, 10), year.first().date)
         assertEquals(366, year.size)
         assertEquals(listOf(2L, 3L), listOf(year.first(), year.last()).map { it.figures.cashCents })
-        assertEquals(LocalDate(2023, 10, 4), netWorthSeries(points, ALL, today).first().date)
-        assertEquals(LocalDate(2023, 10, 4), netWorthSeries(points, TEN_YEARS, today).first().date, "a range longer than the points starts at the first")
+        assertEquals(LocalDate(2023, 6, 15), netWorthSeries(points, ALL, today).first().date)
+        assertEquals(LocalDate(2023, 6, 15), netWorthSeries(points, TEN_YEARS, today).first().date, "a range longer than the points starts at the first")
     }
 
     @Test fun pointsAfterTodayAreLeftOutAndNoPointGivesNoDays() {
@@ -49,10 +58,10 @@ class NetWorthSeriesTest {
     }
 
     @Test fun aRangeIsOfferedOnlyWhenThePointsReachFurtherBackThanIt() {
-        val first = LocalDate(2023, 10, 4)
+        val first = LocalDate(2023, 6, 15)
         assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, today))
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, LocalDate(2028, 10, 4)), "exactly five years: All shows the same days")
-        assertEquals(listOf(YEAR, FIVE_YEARS, ALL), NetWorthRange.offered(first, LocalDate(2028, 10, 5)))
+        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, LocalDate(2028, 6, 15)), "exactly five years: All shows the same days")
+        assertEquals(listOf(YEAR, FIVE_YEARS, ALL), NetWorthRange.offered(first, LocalDate(2028, 6, 16)))
         assertEquals(listOf(YEAR, FIVE_YEARS, TEN_YEARS, ALL), NetWorthRange.offered(LocalDate(2016, 12, 9), today))
         assertEquals(listOf(ALL), NetWorthRange.offered(LocalDate(2025, 12, 10), today), "exactly one year")
         assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(LocalDate(2025, 12, 9), today))
@@ -64,14 +73,60 @@ class NetWorthSeriesTest {
         assertEquals(setOf(NetWorthLine.NET_WORTH), NetWorthLine.DEFAULT)
     }
 
+    @Test fun theGridHasRoundStepsAroundTheLines() {
+        assertEquals(listOf(3_000_000L, 4_000_000L, 5_000_000L), gridTicks(3_200_000, 4_590_070), "30.000, 40.000 and 50.000 €")
+        assertEquals(listOf(-2_500_000L, 0L, 2_500_000L, 5_000_000L), gridTicks(-93_908, 4_590_070))
+        assertEquals(listOf(0L, 50_000L, 100_000L), gridTicks(1_000, 98_000))
+        val flat = gridTicks(500_000, 500_000)
+        assertTrue(flat.first() < 500_000 && flat.last() > 500_000 && flat.size in 2..4, "$flat")
+        assertTrue(gridTicks(0, 0).size in 2..4)
+        for ((low, high) in listOf(-7L to 3L, 12_345L to 12_399L, -9_999_999L to -1_000L, 0L to 1L)) {
+            val ticks = gridTicks(low, high)
+            assertTrue(ticks.first() <= low && ticks.last() >= high && ticks.size in 2..4, "$low..$high: $ticks")
+        }
+    }
+
+    @Test fun everyLineStandsOutFromTheCardInEveryTheme() {
+        for (theme in ColorTheme.entries) for (dark in listOf(false, true)) {
+            val scheme = theme.look(dark, wallpaper = null).scheme(dark || theme.darkOnly)
+            for ((line, color) in netWorthLineColors(scheme)) {
+                val a = color.luminance() + 0.05f
+                val b = scheme.surfaceContainer.luminance() + 0.05f
+                val contrast = maxOf(a, b) / minOf(a, b)
+                assertTrue(contrast >= 3f, "$line in $theme ${if (dark) "dark" else "light"}: $contrast")
+            }
+        }
+    }
+
     @Test fun theChartsDescriptionHasNoAmountWhileTheyAreHidden() {
         val days = netWorthSeries(listOf(point(LocalDate(2026, 12, 1), 100_000), point(today, 112_000)), ALL, today)
-        val shown = netWorthDescription(days, hidden = false)
-        val hidden = netWorthDescription(days, hidden = true)
-        assertTrue(Money.format(100_000) in shown && Money.format(112_000) in shown, shown)
-        assertTrue(shown.endsWith(", up 12,0%"), shown)
+        val lines = setOf(NetWorthLine.NET_WORTH, NetWorthLine.CASH)
+        val shown = netWorthDescription(days, lines, hidden = false)
+        val hidden = netWorthDescription(days, lines, hidden = true)
+        assertTrue("Net worth from ${Money.format(100_000)} to ${Money.format(112_000)}, up 12,0%" in shown, shown)
+        assertTrue("Cash from ${Money.format(100_000)} to ${Money.format(112_000)}, up 12,0%" in shown, shown)
         assertFalse(Money.symbol() in hidden, hidden)
-        assertTrue(hidden.endsWith(", up 12,0%"), hidden)
-        assertEquals(shown.substringBefore(", from"), hidden.substringBefore(", up"), "the same days")
+        assertTrue(hidden.endsWith(". Net worth up 12,0%. Cash up 12,0%"), hidden)
+        assertEquals(shown.substringBefore(". "), hidden.substringBefore(". "), "the same days")
+        assertFalse("Invested" in shown, "only the lines that are on")
+    }
+
+    @Test fun aLongLineDrawsTheLastDayOfEachPixelsShare() {
+        assertEquals((3..7).toList(), drawnIndices(3, 7, 100), "all of them while they fit")
+        assertEquals(listOf(0, 3, 7, 11), drawnIndices(0, 11, 3))
+        val wide = drawnIndices(0, 3_651, 300)
+        assertEquals(0, wide.first())
+        assertEquals(3_651, wide.last())
+        assertTrue(wide.size <= 301 && wide.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test fun theFourLinesKeepApartInEveryTheme() {
+        for (theme in ColorTheme.entries) for (dark in listOf(false, true)) {
+            val colors = netWorthLineColors(theme.look(dark, wallpaper = null).scheme(dark || theme.darkOnly)).values.toList()
+            val hues = colors.mapNotNull { hueOf(it) }
+            for ((i, a) in hues.withIndex()) for (b in hues.drop(i + 1)) {
+                assertTrue(hueDistance(a, b) >= MIN_HUE_APART, "$theme ${if (dark) "dark" else "light"}: $hues")
+            }
+        }
     }
 }
