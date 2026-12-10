@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
@@ -24,9 +25,13 @@ import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Money
 import app.tasca.domain.Sector
+import app.tasca.domain.Spoken
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.screens.relativeDay
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -175,6 +180,34 @@ class LargeTextTest {
                 assertTrue(button.right - word.right >= 2 * 12, "$selected runs into its button's edge, $at")
             }
             if (width == PHONE_WIDTH && scale == 2f) png("kind-buttons-200")
+        }
+    }
+
+    /**
+     * A new transaction's date chips each keep their word, or the date picked, on one line whatever the text size, on
+     * this phone and on a 360 × 640 dp one: a chip that doesn't fit beside the others moves to the next line. At the
+     * usual text size the three share one line.
+     */
+    @Test fun theDateChipsKeepTheirWordsWhole() {
+        val picked = today().minus(20, DateTimeUnit.DAY)
+        for ((width, height) in listOf(PHONE_WIDTH to PHONE_HEIGHT, 720 to 1280)) for (scale in scales) for (custom in listOf(false, true)) {
+            runDesktopComposeUiTest(width, height) {
+                val at = "${width / 2} dp at ${(scale * 100).toInt()} %"
+                val vm = AppViewModel(inMemoryLedger().also { runBlocking { it.ensureSeeded() } }, tempSettings())
+                // A spoken entry is a way to open a new transaction on a day that is neither today nor yesterday.
+                if (custom) vm.spoken = Spoken(null, TxnKind.EXPENSE, null, "", picked)
+                showApp(vm, scale)
+                waitFor("Expenses")
+                onNodeWithContentDescription("Add transaction").performSemanticsAction(SemanticsActions.OnClick)
+                waitFor("New transaction")
+                val last = if (custom) relativeDay(picked) else "Pick…"
+                for (label in listOf("Today", "Yesterday", last)) assertWhole(hasText(label), "The date chip $label, $at")
+                if (scale == 1f) assertEquals(middle("Today"), middle(last), "the date chips' line, $at")
+                if (scale == 1f || scale == 2f) {
+                    onNodeWithText(last).performScrollTo()
+                    png("date-chips-${if (custom) "date" else "pick"}-${width / 2}dp-${(scale * 100).toInt()}")
+                }
+            }
         }
     }
 

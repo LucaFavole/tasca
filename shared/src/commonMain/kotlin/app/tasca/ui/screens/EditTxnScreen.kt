@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -469,7 +471,8 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         Label("Date")
         val today = today()
         val yesterday = today.minus(1, DateTimeUnit.DAY)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // At large text a chip that doesn't fit beside the others moves to the next line instead of breaking its word.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(draft.date == today, { draft.date = today }, label = { Text("Today") })
             FilterChip(draft.date == yesterday, { draft.date = yesterday }, label = { Text("Yesterday") })
             val custom = draft.date != today && draft.date != yesterday
@@ -616,6 +619,11 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
         if (typed != e) draft.keyPressed(erasing = k == "⌫")
         draft.expr = typed
     }
+    // Every key is 44 dp tall, or as tall as its label's line when the phone's text size needs more, so the digits keep
+    // that size and are never cut off. The line has room above and below a digit, so the label needs no padding.
+    val keyLabel = MaterialTheme.typography.labelLarge.copy(fontSize = 20.sp)
+    val measurer = rememberTextMeasurer()
+    val keyHeight = with(LocalDensity.current) { maxOf(44.dp, measurer.measure("0", keyLabel).size.height.toDp()) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
         Column(Modifier.navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (error != null) {
@@ -635,20 +643,21 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
                         val op = Calc.isOperator(k[0])
                         FilledTonalButton(
                             onClick = { press(k) },
-                            modifier = Modifier.weight(1f).height(44.dp),
+                            modifier = Modifier.weight(1f).height(keyHeight),
                             shape = MaterialTheme.shapes.medium,
+                            contentPadding = PaddingValues(0.dp),
                             colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                                 containerColor = if (op) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = if (op) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                             ),
                         ) {
                             if (k == "⌫") Icon(Icons.AutoMirrored.Outlined.Backspace, "Backspace")
-                            else Text(if (k == "-") "−" else k, fontSize = 20.sp)
+                            else Text(if (k == "-") "−" else k, style = keyLabel)
                         }
                     }
                 }
             }
-            Button(onClick = ::save, modifier = Modifier.fillMaxWidth().height(48.dp), shape = MaterialTheme.shapes.medium) {
+            Button(onClick = ::save, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) {
                 Text(saveLabel, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
