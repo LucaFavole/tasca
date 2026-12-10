@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
+import app.tasca.domain.RentChoice
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.NonCancellable
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.YearMonth
 import okio.Path.Companion.toPath
 
 /** What the user chose in Settings. A value never stored reads as its default. */
@@ -39,6 +41,14 @@ data class Prefs(
     val reminderMinutes: Int = DEFAULT_REMINDER_MINUTES,
     /** Whether keys, Save and choices give a light vibration. */
     val vibration: Boolean = true,
+    /** Whether Home shows the month recap card from the 1st of each month. */
+    val monthRecap: Boolean = true,
+    /** The month whose recap card was closed, which stays closed. */
+    val recapClosed: YearMonth? = null,
+    /** The month whose recap card already played its confetti. */
+    val recapCelebrated: YearMonth? = null,
+    /** The expense category the month recap leaves out as rent. */
+    val rent: RentChoice = RentChoice.Guessed,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -91,6 +101,11 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val ASKED_NOTIFICATIONS = booleanPreferencesKey("askedNotifications")
         private val HIDE_AMOUNTS = booleanPreferencesKey("hideAmounts")
         private val VIBRATION = booleanPreferencesKey("vibration")
+        private val MONTH_RECAP = booleanPreferencesKey("monthRecap")
+        private val RECAP_CLOSED = stringPreferencesKey("recapClosed")
+        private val RECAP_CELEBRATED = stringPreferencesKey("recapCelebrated")
+        /** Absent while the rent category is guessed, 0 when none was picked, else the picked category's id. */
+        private val RENT_CATEGORY = longPreferencesKey("rentCategory")
         private val DEFAULT_EXPENSE_ACCOUNT = longPreferencesKey("defaultExpenseAccount")
         private val DEFAULT_INCOME_ACCOUNT = longPreferencesKey("defaultIncomeAccount")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
@@ -107,6 +122,14 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 askedNotifications = this[ASKED_NOTIFICATIONS] ?: d.askedNotifications,
                 hideAmounts = this[HIDE_AMOUNTS] ?: d.hideAmounts,
                 vibration = this[VIBRATION] ?: d.vibration,
+                monthRecap = this[MONTH_RECAP] ?: d.monthRecap,
+                recapClosed = this[RECAP_CLOSED]?.let(::yearMonthOrNull),
+                recapCelebrated = this[RECAP_CELEBRATED]?.let(::yearMonthOrNull),
+                rent = when (val id = this[RENT_CATEGORY]) {
+                    null -> RentChoice.Guessed
+                    0L -> RentChoice.NoRent
+                    else -> RentChoice.Picked(id)
+                },
                 defaultAccounts = DefaultAccounts(this[DEFAULT_EXPENSE_ACCOUNT], this[DEFAULT_INCOME_ACCOUNT]),
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
@@ -126,11 +149,24 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[ASKED_NOTIFICATIONS] = p.askedNotifications
             this[HIDE_AMOUNTS] = p.hideAmounts
             this[VIBRATION] = p.vibration
+            this[MONTH_RECAP] = p.monthRecap
+            putOrRemove(RECAP_CLOSED, p.recapClosed?.toString())
+            putOrRemove(RECAP_CELEBRATED, p.recapCelebrated?.toString())
+            putOrRemove(
+                RENT_CATEGORY,
+                when (val rent = p.rent) {
+                    RentChoice.Guessed -> null
+                    RentChoice.NoRent -> 0L
+                    is RentChoice.Picked -> rent.categoryId
+                },
+            )
             putOrRemove(DEFAULT_EXPENSE_ACCOUNT, p.defaultAccounts.expense)
             putOrRemove(DEFAULT_INCOME_ACCOUNT, p.defaultAccounts.income)
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
             p.widgetFigures.forEach { (widget, figure) -> this[longPreferencesKey("$WIDGET_FIGURE$widget")] = figure.encode() }
         }
+
+        private fun yearMonthOrNull(text: String): YearMonth? = runCatching { YearMonth.parse(text) }.getOrNull()
 
         private fun <T : Any> MutablePreferences.putOrRemove(key: Preferences.Key<T>, value: T?) {
             if (value == null) remove(key) else this[key] = value

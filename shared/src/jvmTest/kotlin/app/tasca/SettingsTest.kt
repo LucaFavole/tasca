@@ -1,16 +1,24 @@
 package app.tasca
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
+import app.tasca.domain.RentChoice
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.Prefs
 import app.tasca.ui.Settings
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.YearMonth
+import okio.Path.Companion.toPath
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class SettingsTest {
     private fun fresh() = Settings.at(Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString())
@@ -53,6 +61,36 @@ class SettingsTest {
         // Another setting written later leaves it off.
         settings.update { it.copy(currency = "CHF") }
         assertEquals(Prefs(currency = "CHF", hideAmounts = true, vibration = false), settings.current())
+    }
+
+    @Test fun theMonthRecapSettingsRoundTrip() = runTest {
+        val settings = fresh()
+        settings.update {
+            it.copy(monthRecap = false, recapClosed = YearMonth(2026, 11), recapCelebrated = YearMonth(2026, 10), rent = RentChoice.Picked(7))
+        }
+        assertEquals(
+            Prefs(monthRecap = false, recapClosed = YearMonth(2026, 11), recapCelebrated = YearMonth(2026, 10), rent = RentChoice.Picked(7)),
+            settings.current(),
+        )
+        settings.update { it.copy(recapClosed = null, rent = RentChoice.NoRent) }
+        assertNull(settings.current().recapClosed)
+        assertEquals(RentChoice.NoRent, settings.current().rent)
+        settings.update { it.copy(rent = RentChoice.Guessed) }
+        assertEquals(RentChoice.Guessed, settings.current().rent)
+    }
+
+    @Test fun theRentIsStoredAsACategoryIdAndABrokenMonthReadsAsNone() = runTest {
+        val store = PreferenceDataStoreFactory.createWithPath(
+            produceFile = { Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString().toPath() },
+        )
+        val settings = Settings(store)
+        assertEquals(RentChoice.Guessed, settings.current().rent)
+        store.edit { it[longPreferencesKey("rentCategory")] = 0 }
+        assertEquals(RentChoice.NoRent, settings.current().rent)
+        store.edit { it[longPreferencesKey("rentCategory")] = 7 }
+        assertEquals(RentChoice.Picked(7), settings.current().rent)
+        store.edit { it[stringPreferencesKey("recapClosed")] = "November" }
+        assertNull(settings.current().recapClosed)
     }
 
     @Test fun colorThemeStartsAsVioletAndKeepsTheChoice() = runTest {

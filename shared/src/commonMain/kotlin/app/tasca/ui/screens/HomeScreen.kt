@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.data.AccountBalance
 import app.tasca.data.TxnKind
@@ -127,6 +129,7 @@ fun HomeScreen(
     val categories by vm.categories.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val narrowed by vm.homeNarrowed.collectAsStateWithLifecycle()
+    val recap by vm.recap.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     val saved by vm.savedTxn.collectAsStateWithLifecycle()
     // The row just saved joins the list one frame after the rest, so that it slides in among them instead of being
@@ -136,6 +139,8 @@ fun HomeScreen(
         withFrameNanos { }
         landed = true
     }
+    // An app left in the background on the 30th comes back on the 1st on the new month, with the recap of the old one.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.newDay() }
     // Deprecated for NavigationEventHandler, but on Android this one is androidx.activity's BackHandler, and the app's
     // activity 1.9 does not dispatch navigation events.
     @OptIn(ExperimentalComposeUiApi::class)
@@ -162,6 +167,12 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 88.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Only on Home as it opens: this month, all accounts, the categories, no search.
+            recap?.takeIf { !narrowed && !searching }?.let { r ->
+                item(key = "recap", contentType = "recap") {
+                    RecapCard(r, celebrate = { vm.celebrate(r.month) }, onOpen = { vm.openRecapMonth(r.month) }, onClose = { vm.closeRecap(r.month) })
+                }
+            }
             if (searching) item {
                 OutlinedTextField(
                     value = query,

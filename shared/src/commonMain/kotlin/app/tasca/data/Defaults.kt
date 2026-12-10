@@ -105,6 +105,9 @@ object Defaults {
 
     private val CATCH_ALL = setOf("altro", "other")
 
+    /** The expense category a sale at a loss records the loss into, made by the first such sale. */
+    const val LOSSES = "Minusvalenze"
+
     private val expenseNames = listOf(
         "Casa", "Alimentari", "Caffè", "Svago", "Trasporti", "Salute", "Istruzione", "Regali",
         "Famiglia", "Attività fisica", "Roba da vestire", "Bollette", "Abbonamenti", "Viaggi", "Altro",
