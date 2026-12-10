@@ -56,7 +56,7 @@ import app.tasca.domain.Money
 import app.tasca.domain.NetWorthDay
 import app.tasca.domain.NetWorthLine
 import app.tasca.domain.NetWorthRange
-import app.tasca.domain.gridTicks
+import app.tasca.domain.chartScale
 import app.tasca.domain.netWorthSeries
 import app.tasca.domain.today
 import app.tasca.ui.AmountsText
@@ -178,8 +178,8 @@ private class Window(val all: List<NetWorthDay>, val start: Int, val lines: Set<
         }
         low to high
     }
-    val ticks = gridTicks(bounds.first, bounds.second)
-    val labels = if (hidden) emptyList() else ticks.map { Money.format(it, compact = true) }
+    val scale = chartScale(bounds.first, bounds.second)
+    val labels = if (hidden) emptyList() else scale.ticks.map { Money.format(it, compact = true) }
     /** Whether the gain is on and goes from a loss to a gain or back, which a zero line shows. */
     val gainCrossesZero = NetWorthLine.GAIN in lines && days.any { it.figures.gainCents < 0 } && days.any { it.figures.gainCents > 0 }
     val description = netWorthDescription(days, lines, hidden)
@@ -338,8 +338,8 @@ private fun mix(from: View, to: View, t: Float): View {
 }
 
 /**
- * The [window]'s lines on round grid lines that fit the lines that are on, with their amounts on the right. The net
- * worth is the thicker line, over a light tint, with a dot on today; a zero line shows when the gain goes from a loss
+ * The [window]'s lines on a scale that hugs the lines that are on, with round amounts on grid lines on the right. The
+ * net worth is the thicker line, over a light tint while it is the only one, with a dot on today; a zero line shows when the gain goes from a loss
  * to a gain. A drag picks the day under the finger into [picked], with a light tick at each new month, and lifting
  * the finger lets it go; a tap picks a day, or lets it go when it is the one picked.
  */
@@ -353,7 +353,7 @@ private fun Chart(window: Window, colors: Map<NetWorthLine, Color>, picked: Muta
         if (window.labels.isEmpty()) 0f else window.labels.maxOf { measurer.measure(it, labelStyle).size.width } + gap
     }
     val target = View(
-        window.start.toFloat(), window.ticks.first().toFloat(), window.ticks.last().toFloat(), gutter,
+        window.start.toFloat(), window.scale.low.toFloat(), window.scale.high.toFloat(), gutter,
         NetWorthLine.entries.map { if (it in window.lines) 1f else 0f },
     )
     val view = eased(target, ::mix)
@@ -423,16 +423,18 @@ private fun Chart(window: Window, colors: Map<NetWorthLine, Color>, picked: Muta
                 }
                 val texts = window.labels.map { measurer.measure(it, labelStyle) }
                 onDrawBehind {
-                    window.ticks.forEachIndexed { i, tick ->
+                    window.scale.ticks.forEachIndexed { i, tick ->
                         val at = y(tick)
                         drawLine(grid, Offset(0f, at), Offset(plotWidth, at), 1.dp.toPx())
                         texts.getOrNull(i)?.let { drawText(it, topLeft = Offset(size.width - it.size.width, at - it.size.height / 2f)) }
                     }
                     if (window.gainCrossesZero) drawLine(zero, Offset(0f, y(0)), Offset(plotWidth, y(0)), 1.dp.toPx())
                     clipRect(right = plotWidth) {
+                        // The tint only while the net worth is the one line, so it never covers the others; it fades as they come.
                         val netWorth = colors.getValue(NetWorthLine.NET_WORTH)
-                        val netAlpha = v.alpha[NetWorthLine.NET_WORTH.ordinal]
-                        if (netAlpha > 0f && window.end > window.start) drawPath(tint, netWorth.copy(alpha = TINT * netAlpha))
+                        val others = NetWorthLine.entries.filter { it != NetWorthLine.NET_WORTH }.maxOf { v.alpha[it.ordinal] }
+                        val tintAlpha = TINT * v.alpha[NetWorthLine.NET_WORTH.ordinal] * (1f - others)
+                        if (tintAlpha > 0f && window.end > window.start) drawPath(tint, netWorth.copy(alpha = tintAlpha))
                         // The net worth goes over its parts.
                         for (line in NetWorthLine.entries.reversed()) {
                             val alpha = v.alpha[line.ordinal]

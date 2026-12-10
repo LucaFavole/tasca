@@ -36,23 +36,28 @@ enum class NetWorthLine(val cents: (NetWorth) -> Long) {
 }
 
 /**
- * Round amounts for the chart's grid lines, from [low] or below up to [high] or above: equal steps of 1, 2, 2.5 or 5
- * times a power of ten euros, the smallest that needs at most three. A line that barely moves gets room around it, so
- * that its grid isn't a few cents apart.
+ * The chart's vertical scale: from [low] to [high], the lowest and highest amount drawn with a little room around them,
+ * and the [ticks], round amounts inside that the grid lines and their labels mark.
  */
-fun gridTicks(low: Long, high: Long): List<Long> {
-    val size = maxOf(abs(low), abs(high))
-    // Also when low and high are equal, so that the steps below always reach a span of one to three.
-    val pad = if (high == low || high - low < size / 50) maxOf(size / 20, 100L) else 0L
+data class ChartScale(val low: Long, val high: Long, val ticks: List<Long>)
+
+/**
+ * The scale for amounts from [low] to [high]: a twentieth of their span added on each side, so that the lines use the
+ * whole height, and grid lines at multiples of 1, 2, 2.5 or 5 times a power of ten euros, the smallest step that
+ * gives at most four of them. Zero is one of them whenever the amounts cross it. A line that never moves gets room
+ * around it, so that it sits in the middle.
+ */
+fun chartScale(low: Long, high: Long): ChartScale {
+    val pad = if (high == low) maxOf(maxOf(abs(low), abs(high)) / 20, 100L) else maxOf((high - low) / 20, 1L)
     val from = low - pad
     val to = high + pad
     var magnitude = 100L
     while (true) {
         for (mantissa in listOf(10L, 20L, 25L, 50L)) {
             val step = magnitude * mantissa / 10
-            val first = from.floorDiv(step)
-            val last = -(-to).floorDiv(step)
-            if (last - first in 1..3) return (first..last).map { it * step }
+            val first = -(-from).floorDiv(step)
+            val last = to.floorDiv(step)
+            if (last - first + 1 <= 4) return ChartScale(from, to, (first..last).map { it * step })
         }
         magnitude *= 10
     }
