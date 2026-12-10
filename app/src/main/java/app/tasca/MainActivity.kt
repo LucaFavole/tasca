@@ -24,6 +24,7 @@ import app.tasca.domain.CategoryGuesser
 import app.tasca.data.get
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
@@ -32,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -68,6 +70,17 @@ class TascaApp : Application() {
         }
         scope.launch {
             Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts) }.distinctUntilChanged().drop(1).collect { repaintWidgets() }
+        }
+    }
+
+    /**
+     * Takes the day's net worth point a few seconds after Tasca comes to the front, on the app's own scope, so that
+     * turning the phone can't stop it halfway.
+     */
+    fun takePointSoon() {
+        scope.launch {
+            delay(DailyPoint.AFTER_OPEN)
+            runCatching { DailyPoint.take(Ledger.get(this@TascaApp), Settings.get(this@TascaApp)) }
         }
     }
 
@@ -110,6 +123,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handle(intent)
         setContent { TascaUi(vm, AndroidPlatform, openRoute) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The app tests run the activity in a plain Application, which takes no point.
+        (application as? TascaApp)?.takePointSoon()
     }
 
     override fun onNewIntent(intent: Intent) {

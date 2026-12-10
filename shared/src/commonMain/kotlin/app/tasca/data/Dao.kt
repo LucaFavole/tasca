@@ -2,6 +2,7 @@ package app.tasca.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -20,10 +21,15 @@ private const val BALANCE = """
       FROM txn t WHERE t.accountId = a.id OR t.toAccountId = a.id), 0)
 """
 
+private const val BALANCES = "SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance FROM account a ORDER BY a.deleted, a.id"
+
 @Dao
 interface LedgerDao {
-    @Query("SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance FROM account a ORDER BY a.deleted, a.id")
+    @Query(BALANCES)
     fun balances(): Flow<List<AccountBalance>>
+
+    @Query(BALANCES)
+    suspend fun balanceList(): List<AccountBalance>
 
     @Query("SELECT $BALANCE FROM account a WHERE a.id = :id")
     suspend fun balance(id: Long): Long
@@ -176,6 +182,18 @@ interface LedgerDao {
     @Query("SELECT * FROM fund WHERE symbol = :symbol") suspend fun fund(symbol: String): Fund?
     @Upsert suspend fun upsertFund(f: Fund)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM net_worth_point WHERE date = :date)") suspend fun hasPoint(date: LocalDate): Boolean
+    @Query("SELECT * FROM net_worth_point ORDER BY date") suspend fun points(): List<NetWorthPoint>
+    @Query("SELECT * FROM holding_point ORDER BY date, accountId, symbol") suspend fun holdingPoints(): List<HoldingPoint>
+    @Query("SELECT COUNT(*) FROM holding_point WHERE accountId = :id") suspend fun holdingPointCount(id: Long): Int
+    /** A point already stored for its day stays as it is. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPoints(p: List<NetWorthPoint>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertHoldingPoints(p: List<HoldingPoint>)
+
+    /** Whether there is anything to show: a transaction, a holding or an opening balance. */
+    @Query("SELECT EXISTS(SELECT 1 FROM txn) OR EXISTS(SELECT 1 FROM holding) OR EXISTS(SELECT 1 FROM account WHERE initialCents != 0)")
+    suspend fun holdsAnything(): Boolean
+
     @Query("DELETE FROM holding") suspend fun clearHoldings()
     @Query("DELETE FROM txn") suspend fun clearTxns()
     @Query("DELETE FROM recurring") suspend fun clearRecurring()
@@ -183,4 +201,6 @@ interface LedgerDao {
     @Query("DELETE FROM account") suspend fun clearAccounts()
     @Query("DELETE FROM category") suspend fun clearCategories()
     @Query("DELETE FROM fund") suspend fun clearFunds()
+    @Query("DELETE FROM net_worth_point") suspend fun clearPoints()
+    @Query("DELETE FROM holding_point") suspend fun clearHoldingPoints()
 }

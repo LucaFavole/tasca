@@ -28,11 +28,9 @@ sealed interface WidgetFigure {
 }
 
 /** The name and amount of [figure], or null when its account no longer exists. Both phones' widgets show these. */
-suspend fun Ledger.figureOf(figure: WidgetFigure, accounts: List<AccountBalance>): Pair<String, Long>? {
-    val total = accounts.sumOf { it.balanceCents }
-    return when (figure) {
-        is WidgetFigure.Account -> accounts.firstOrNull { it.id == figure.id && !it.deleted }?.let { it.name to it.balanceCents }
-        WidgetFigure.Total -> "Total" to total
-        WidgetFigure.NetWorth -> "Net worth" to total + Portfolio.of(dao.holdings(), dao.quotes().associateBy { it.symbol }).gainCents
-    }
+suspend fun Ledger.figureOf(figure: WidgetFigure, accounts: List<AccountBalance>): Pair<String, Long>? = when (figure) {
+    is WidgetFigure.Account -> accounts.firstOrNull { it.id == figure.id && !it.deleted }?.let { it.name to it.balanceCents }
+    WidgetFigure.Total -> "Total" to accounts.sumOf { it.balanceCents }
+    WidgetFigure.NetWorth ->
+        "Net worth" to NetWorth.of(accounts, Portfolio.of(dao.holdings(), dao.quotes().associateBy { it.symbol })).netWorthCents
 }

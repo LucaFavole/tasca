@@ -43,22 +43,33 @@ flowchart TD
     Open["Android intent extras, tasca:// links"] -->|"openRoute"| UI
 ```
 
-- **`AppDb`** (`data/Ledger.kt`) is the Room database, with eight tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote` and `fund`. Amounts are `Long` cents.
+- **`AppDb`** (`data/Ledger.kt`) is the Room database, with ten tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote`, `fund`, `net_worth_point` and `holding_point`. Amounts are `Long` cents.
 - **`LedgerDao`** (`data/Dao.kt`) holds the queries. Reads return `Flow`s, so a screen updates whenever its tables change. `ledgerChanges()` emits on every change to accounts, transactions, regular payments, holdings, prices or fund data; the widgets listen to it.
 - **`Ledger`** owns the database. It exposes the DAO as `ledger.dao`, which the view model, the widgets and the typing window use for simple reads and single-row writes, and it adds the operations that need more: a change that touches several rows runs in one write transaction, and it records due regular payments, imports and exports Excel files, and fetches market data. Every market request goes through its `Http` function, so tests hand it a fake. `Ledger.open(builder)` opens the database the same way everywhere. Android uses the phone's own SQLite, which wrote the existing databases, and iOS and the tests use the bundled SQLite.
-- **`Settings`** (`ui/Settings.kt`) is a DataStore file with the theme, the colour theme, the currency, the tax rate on gains, the reminder and its time, the default accounts, whether amounts are hidden, whether the app vibrates, whether Home shows the month recap, the rent category it leaves out, the month whose recap was closed and the month whose confetti played, and what each balance widget shows. On Android its keys are those of the SharedPreferences file that earlier versions wrote.
+- **`Settings`** (`ui/Settings.kt`) is a DataStore file with the theme, the colour theme, the currency, the tax rate on gains, the reminder and its time, the default accounts, whether amounts are hidden, whether the app vibrates, whether Home shows the month recap, the rent category it leaves out, the month whose recap was closed and the month whose confetti played, what each balance widget shows, and the price fetches tried for the day's net worth point. On Android its keys are those of the SharedPreferences file that earlier versions wrote.
 - **`AppViewModel`** turns the DAO's flows into `StateFlow`s for the screens. It also holds what the screens share, such as Home's period and filters, and starts the work that does not belong to one screen: refreshing prices and fund data, Excel import and export, and recording due regular payments when it starts.
 - **`TascaUi`** (`ui/TascaUi.kt`) is the Compose UI: a `NavHost` with four tabs (Home, Accounts, Stats, Investments) and the routes `plan`, `txn`, `holding`, `category`, `recurring`, `settings` and `categories`. Each screen is in `ui/screens`.
 - **`Platform`** (`ui/Platform.kt`) is what the shared screens need from the phone: the receipt scanner, the file pickers for import and export, and the notification permission. `AndroidPlatform` (in `app/`) and `IosPlatform` (in `iosMain`) implement it.
 
 ### Start-up on each phone
 
-- **Android.** `TascaApp.onCreate` loads the stored currency, books the daily job, and starts listening to `ledgerChanges()`: half a second after the last change, it redraws the balance, recent activity and breakdown widgets. A change of theme or colour theme redraws every widget. `MainActivity` creates `AppViewModel` with `Ledger.get(application)` and `Settings.get(application)`, and shows `TascaUi` with `AndroidPlatform`.
-- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`, and again when Hide amounts, a default account or the colour theme changes. Each time the app comes to the foreground, it records due regular payments, writes `widget.json` and books the reminder again.
+- **Android.** `TascaApp.onCreate` loads the stored currency, books the daily job, and starts listening to `ledgerChanges()`: half a second after the last change, it redraws the balance, recent activity and breakdown widgets. A change of theme or colour theme redraws every widget. `MainActivity` creates `AppViewModel` with `Ledger.get(application)` and `Settings.get(application)`, and shows `TascaUi` with `AndroidPlatform`. Each time it comes to the front, it asks `TascaApp` to take the day's net worth point.
+- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`, and again when Hide amounts, a default account or the colour theme changes. Each time the app comes to the foreground, it records due regular payments, writes `widget.json`, books the reminder again and takes the day's net worth point.
+
+### The daily net worth point
+
+Each day Tasca stores one point of what the top of Accounts shows (`net_worth_point`): the cash not invested, what the holdings cost and what they gained or lost, which `NetWorth.of` works out for the headline, the Net worth widget and the point alike. In the same transaction it stores a row for each holding (`holding_point`): shares, cost, market value and whether it had a price. A point is written once, by `Ledger.storePoint`, and never changed, so a back-dated entry leaves past points as they were. Nothing is stored while Tasca holds nothing: no transaction, no holding and no opening balance.
+
+`DailyPoint.take` (`ui/DailyPoint.kt`) takes it three seconds after the app opens or comes back, off the main thread, and from the Android daily job:
+- When the day already has its point, it only checks that.
+- Otherwise, when there are holdings, it first fetches their prices with `refreshQuotes`, the same batch of requests as Refresh. A fetch that gets no price at all stores nothing, so a later take can try again, at most three times a day and an hour apart. The tries are counted in Settings, so a restart doesn't reset them.
+- Android's daily job takes the point with `lastChance`: when its fetch fails, or no try is left, it stores the point with the prices already stored.
+- On iPhone, a day the app is not opened has no point.
+- Fund data is never fetched here.
 
 ### The daily job
 
-On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Daily reminder (23:00 unless changed) and only while the reminder is on: it shows the reminder and books its next run. Changing the time books the reminder again, turning the reminder off removes its job, and neither touches the 23:00 job. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
+On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day, then takes the day's net worth point if the app hasn't. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Daily reminder (23:00 unless changed) and only while the reminder is on: it shows the reminder and books its next run. Changing the time books the reminder again, turning the reminder off removes its job, and neither touches the 23:00 job. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
 
 ### Market data
 
@@ -67,7 +78,7 @@ On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the reg
 - `ExtraEtfClient` gives a fund's countries, sectors, company sizes, currencies and largest positions, by ISIN.
 - `OnvistaClient` finds the ISIN of a fund that has none.
 
-`refreshQuotes` runs the first time Investments opens after the app starts, when the user taps Refresh, and after a holding is saved. `refreshFunds` runs only when the user taps Update fund data. Each source replaces only its own part of a `fund` row, and only with data: a failed or empty answer keeps what is stored. The one exception is a fund whose ISIN Tasca matched itself: when onvista answers but no longer matches it, the fund loses that ISIN and extraETF's data, and asks the user for an ISIN.
+`refreshQuotes` runs the first time Investments opens after the app starts, when the user taps Refresh, after a holding is saved, and before the day's net worth point is stored. `refreshFunds` runs only when the user taps Update fund data. Each source replaces only its own part of a `fund` row, and only with data: a failed or empty answer keeps what is stored. The one exception is a fund whose ISIN Tasca matched itself: when onvista answers but no longer matches it, the fund loses that ISIN and extraETF's data, and asks the user for an ISIN.
 
 ## Widgets
 
@@ -143,7 +154,7 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 
 ## Database versions
 
-`AppDb` is at version 5. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
+`AppDb` is at version 6. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
 
 | Version | Change | Migration |
 | --- | --- | --- |
@@ -152,8 +163,9 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | 3 | New tables `holding` and `quote`. | `AutoMigration(2, 3)` |
 | 4 | `account` gets `code`, filled with `A` and the account id. | `AutoMigration(3, 4)` with `AccountCodes` |
 | 5 | New table `fund`, for the investment breakdown, with separate columns for Yahoo's data, extraETF's data and what the user typed. App version 1.1. | `AutoMigration(4, 5)` |
+| 6 | New tables `net_worth_point` and `holding_point`, for the daily net worth point. | `AutoMigration(5, 6)` |
 
-`UpgradeTest` (`shared/src/jvmTest`) builds version 3 and version 4 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
+`UpgradeTest` (`shared/src/jvmTest`) builds version 3, 4 and 5 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
 
 To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrationSpec` for a renamed or deleted column), build once so Room exports the new schema, commit that file, and extend `UpgradeTest`. Never edit an exported schema or a migration that has shipped.
 

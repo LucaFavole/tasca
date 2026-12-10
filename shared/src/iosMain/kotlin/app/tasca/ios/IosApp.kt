@@ -18,6 +18,7 @@ import app.tasca.data.open
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
 import app.tasca.ui.Message
 import app.tasca.ui.Settings
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -149,7 +151,11 @@ object IosApp {
     }
 
     // To verify on a Mac: a payment due today is posted when the app opens or comes back to the foreground.
-    /** Builds the model once and starts what Android's TascaApp and daily job do: the widget, posting, the reminder. */
+    // To verify on a Mac: a few seconds after the app opens, the day's net worth point is stored, once a day.
+    /**
+     * Builds the model once and starts what Android's TascaApp and daily job do: the widget, posting, the reminder,
+     * the day's net worth point.
+     */
     @OptIn(FlowPreview::class)
     private fun start(): AppViewModel {
         Money.currency = runBlocking { settings.current().currency }
@@ -168,8 +174,18 @@ object IosApp {
                 runCatching { WidgetSnapshot.write(ledger, settings) }
                 settings.current().let { Reminder.schedule(it.reminder, it.reminderMinutes) }
             }
+            takePointSoon()
         }
+        takePointSoon()
         return model
+    }
+
+    /** Takes the day's net worth point a few seconds after the app opens or comes back, off the main thread. */
+    private fun takePointSoon() {
+        scope.launch(Dispatchers.IO) {
+            delay(DailyPoint.AFTER_OPEN)
+            runCatching { DailyPoint.take(ledger, settings) }
+        }
     }
 
     // To verify on a Mac: Siri's or Shortcuts' "Type an expense" saves "3,20 caffè" with Tasca closed, and the widgets show it.

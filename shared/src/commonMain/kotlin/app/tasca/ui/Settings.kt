@@ -20,8 +20,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import okio.Path.Companion.toPath
+import kotlin.time.Instant
 
 /** What the user chose in Settings. A value never stored reads as its default. */
 data class Prefs(
@@ -49,6 +51,8 @@ data class Prefs(
     val recapCelebrated: YearMonth? = null,
     /** The expense category the month recap leaves out as rent. */
     val rent: RentChoice = RentChoice.Guessed,
+    /** The price fetches tried for the latest day's net worth point, which [DailyPoint] limits. */
+    val pointTries: PointTries? = null,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -108,6 +112,9 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val RENT_CATEGORY = longPreferencesKey("rentCategory")
         private val DEFAULT_EXPENSE_ACCOUNT = longPreferencesKey("defaultExpenseAccount")
         private val DEFAULT_INCOME_ACCOUNT = longPreferencesKey("defaultIncomeAccount")
+        private val POINT_TRIES_DAY = stringPreferencesKey("pointTriesDay")
+        private val POINT_TRIES = intPreferencesKey("pointTries")
+        private val POINT_TRIED_AT = longPreferencesKey("pointTriedAt")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
         private const val WIDGET_FIGURE = "widgetAccount"
 
@@ -131,6 +138,9 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                     else -> RentChoice.Picked(id)
                 },
                 defaultAccounts = DefaultAccounts(this[DEFAULT_EXPENSE_ACCOUNT], this[DEFAULT_INCOME_ACCOUNT]),
+                pointTries = this[POINT_TRIES_DAY]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { day ->
+                    PointTries(day, this[POINT_TRIES] ?: 0, Instant.fromEpochMilliseconds(this[POINT_TRIED_AT] ?: 0))
+                },
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
                     val figure = (value as? Long)?.let(WidgetFigure::decode)
@@ -162,6 +172,9 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             )
             putOrRemove(DEFAULT_EXPENSE_ACCOUNT, p.defaultAccounts.expense)
             putOrRemove(DEFAULT_INCOME_ACCOUNT, p.defaultAccounts.income)
+            putOrRemove(POINT_TRIES_DAY, p.pointTries?.day?.toString())
+            putOrRemove(POINT_TRIES, p.pointTries?.count)
+            putOrRemove(POINT_TRIED_AT, p.pointTries?.lastAt?.toEpochMilliseconds())
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
             p.widgetFigures.forEach { (widget, figure) -> this[longPreferencesKey("$WIDGET_FIGURE$widget")] = figure.encode() }
         }

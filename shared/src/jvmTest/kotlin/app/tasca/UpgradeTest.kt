@@ -7,6 +7,7 @@ import androidx.sqlite.execSQL
 import app.tasca.data.AppDb
 import app.tasca.data.Fund
 import app.tasca.data.Ledger
+import app.tasca.data.NetWorth
 import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
 import app.tasca.io.LedgerSheets
@@ -22,6 +23,7 @@ import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The phone already holds a version 4 tasca.db written by Room 2.6 on Android's own SQLite.
@@ -96,14 +98,44 @@ class UpgradeTest {
         } finally {
             ledger.close()
         }
+        assertUpgraded(file)
+    }
+
+    @Test fun aVersion5DatabaseKeepsItsDataAndGetsTheNetWorthTables() = runTest {
+        val file = oldDatabase(5) {
+            execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code) VALUES (1, 'Main', 0, 'wallet', 100000, 0, 'A1')")
+            execSQL("INSERT INTO holding (id, accountId, symbol, name, quantity, investedCents) VALUES (1, 1, 'SPYY.DE', 'SPDR ACWI', 2.0, 50000)")
+            execSQL("INSERT INTO quote (symbol, price, previousClose, currency, rateToApp, fetchedAt) VALUES ('SPYY.DE', 300.0, NULL, 'EUR', 1.0, 0)")
+        }
+        val ledger = Ledger.open(Room.databaseBuilder<AppDb>(name = file.path))
+        try {
+            assertEquals(listOf(100_000L), ledger.dao.balances().first().map { it.balanceCents })
+            assertEquals(emptyList(), ledger.dao.points())
+            assertEquals(emptyList(), ledger.dao.holdingPoints())
+            assertTrue(ledger.storePoint(LocalDate(2026, 12, 10)))
+            assertEquals(listOf(NetWorth(50_000, 50_000, 10_000)), ledger.dao.points().map { it.figures })
+            assertEquals(listOf(60_000L), ledger.dao.holdingPoints().map { it.valueCents })
+        } finally {
+            ledger.close()
+        }
+        assertUpgraded(file)
+    }
+
+    /** [file] is now at the current version, with Room's identity hash for it, and Android's own table is still there. */
+    private fun assertUpgraded(file: File) {
         val connection = BundledSQLiteDriver().open(file.path)
         try {
-            assertEquals("5", connection.single("PRAGMA user_version"))
-            assertEquals(schema(5).getValue("identityHash").jsonPrimitive.content, connection.single("SELECT identity_hash FROM room_master_table WHERE id = 42"))
+            assertEquals(CURRENT.toString(), connection.single("PRAGMA user_version"))
+            assertEquals(schema(CURRENT).getValue("identityHash").jsonPrimitive.content, connection.single("SELECT identity_hash FROM room_master_table WHERE id = 42"))
             assertEquals("it_IT", connection.single("SELECT locale FROM android_metadata"))
         } finally {
             connection.close()
         }
+    }
+
+    private companion object {
+        /** The version `AppDb` is at. */
+        const val CURRENT = 6
     }
 
     @Test fun aVersion3DatabaseGetsAccountCodes() = runTest {

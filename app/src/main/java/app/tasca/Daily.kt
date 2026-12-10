@@ -16,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.tasca.data.Ledger
 import app.tasca.data.get
+import app.tasca.ui.DailyPoint
 import app.tasca.ui.Settings
 import app.tasca.ui.get
 import kotlinx.coroutines.CancellationException
@@ -24,14 +25,17 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /**
- * Once a day at 23:00: records the regular payments due today. Each run books the next one for the following 23:00,
- * so the time never drifts. The reminder has a job of its own, [ReminderWorker], so the time picked for it never moves this one.
+ * Once a day at 23:00: records the regular payments due today, then takes the day's net worth point if Tasca hasn't
+ * yet, with the last prices when no fresh ones come. Each run books the next one for the following 23:00, so the time
+ * never drifts. The reminder has a job of its own, [ReminderWorker], so the time picked for it never moves this one.
  */
 class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        Ledger.get(applicationContext).postDueRecurring()
+        val ledger = Ledger.get(applicationContext)
+        ledger.postDueRecurring()
         LeftWidget.refresh(applicationContext)
         RecentWidget.refresh(applicationContext)
+        DailyPoint.take(ledger, Settings.get(applicationContext), lastChance = true)
         Result.success()
     } catch (e: Exception) {
         if (e is CancellationException) throw e

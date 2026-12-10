@@ -28,7 +28,8 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 
 **Investments**
 - Stocks and ETFs, found by ISIN, ticker or name. Buy more and Sell record the fee, the gain and the tax on it for you.
-- Prices and exchange rates come from Yahoo Finance. They refresh when you open Investments or tap Refresh.
+- Prices and exchange rates come from Yahoo Finance. They refresh when you open Investments or tap Refresh, and once a day for the net worth record.
+- Once a day Tasca records your net worth: the cash not invested, what your investments cost and what they gained or lost, and each holding. It is stored a few seconds after you first open Tasca that day, or on Android at 23:00 at the latest. A record is never changed later.
 - The breakdown shows what your investments are made of: regions, countries, sectors, company sizes, currencies, largest companies, asset mix and fund costs (TER). This data is fetched only when you tap Update fund data. Yahoo gives a fund's asset mix, sectors and TER and a stock's country, sector and size. extraETF gives a fund's countries, sectors, company sizes, currencies and largest companies by its ISIN, and onvista helps find that ISIN.
 
 **Widgets**
@@ -36,7 +37,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - iPhone: quick add, balance, recent activity and investment breakdown widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
 
 **Your data**
-- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
+- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
 - Edit categories: names, icons and colours.
 - Colour themes: Violet, Tasca, Professional, Forest, Graphite, Wallpaper (Android only) and Midnight.
 - The app currency sets how amounts are shown. Holdings priced in another currency are converted into it at Yahoo's exchange rate.
