@@ -7,7 +7,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
-- Stats ends with a chart of your net worth over time, drawn from the daily record, below the sections the months picked at the top apply to.
+- Stats ends with a chart of your net worth over time, drawn from the daily record, below the sections the months picked at the top apply to. ([#51](https://github.com/LucaFavole/tasca/pull/51))
   - **Lines:** net worth, cash, invested and gain or loss. Chips under the chart, in each line's colour, turn them on and off. Only net worth is on at first, and the last line on stays on. The colours differ from each other in every colour theme, and a zero line shows when the gain turns into a loss or back.
   - **Ranges:** the last 1, 5 or 10 years, or all of it, which is where it starts. A range shows only once the record reaches further back than it.
   - **Remembered:** the lines and the range stay the same the next time you open Tasca.
