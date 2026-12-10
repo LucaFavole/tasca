@@ -82,12 +82,13 @@ expect object AppDbConstructor : RoomDatabaseConstructor<AppDb> {
 /**
  * [keptAccounts]: accounts already in use whose opening balance, state or investments in the file were ignored.
  * [fresh]: the phone had no transactions before, so the file's settings may replace the current ones.
- * [newPoints] and [keptPoints]: the file's net worth days that were added, and those the phone already had.
+ * [newPoints], [replacedPoints] and [unchangedPoints]: the file's net worth days that the phone didn't have, those it had
+ * with other figures, which the file's replaced, and those it had just the same.
  */
 data class ImportResult(
     val added: Int, val skipped: Int, val newAccounts: Int, val newCategories: Int, val keptAccounts: Int,
     val newRecurring: Int = 0, val newBudgets: Int = 0, val fresh: Boolean = false,
-    val newPoints: Int = 0, val keptPoints: Int = 0,
+    val newPoints: Int = 0, val replacedPoints: Int = 0, val unchangedPoints: Int = 0,
 )
 
 /** What deleting an account does with its balance, so a deleted account does not leave it in the Total. */
@@ -407,8 +408,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * look, a regular payment already present (same name, type, account and start) is skipped, and a budget is
      * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
      * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
-     * ISIN each fill in only a symbol the phone has none set for yet. Net worth points come in by day: a day the
-     * phone already has keeps its own point, and nothing is ever deleted.
+     * ISIN each fill in only a symbol the phone has none set for yet. Net worth points come in by day: a day in the file
+     * replaces the phone's point for it, so that a corrected history can be loaded, while a day not in the file stays
+     * and nothing is ever deleted. A backup of the app's own carries the points the phone recorded, so importing it
+     * again changes nothing.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -478,9 +481,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             if (accountId in empty) dao.upsertHolding(Holding(0, accountId, h.symbol, h.name, h.quantity, h.investedCents))
             else kept += accountId
         }
-        val pointDays = config.points.map { it.day }.toSet()
-        val keptPoints = (pointDays intersect dao.points().map { it.date }.toSet()).size
-        dao.insertPoints(config.points.map { NetWorthPoint(it.day, it.figures) })
+        // The file's day wins, the last row of it when the file has more than one.
+        val filePoints = config.points.associate { it.day to it.figures }
+        val stored = dao.points().associate { it.date to it.figures }
+        dao.upsertPoints(filePoints.map { (day, figures) -> NetWorthPoint(day, figures) })
         dao.insertTxns(toInsert)
 
         val recurring = dao.allRecurring().map { listOf(it.name.lowercase(), it.kind, it.accountId, it.startDate) }.toMutableSet()
@@ -511,7 +515,9 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         }
         ImportResult(
             toInsert.size, skipped, newAccounts, newCategories, kept.size, newRecurring, newBudgets, fresh,
-            newPoints = pointDays.size - keptPoints, keptPoints = keptPoints,
+            newPoints = filePoints.keys.count { it !in stored },
+            replacedPoints = filePoints.count { (day, figures) -> day in stored && stored[day] != figures },
+            unchangedPoints = filePoints.count { (day, figures) -> stored[day] == figures },
         )
     }
 

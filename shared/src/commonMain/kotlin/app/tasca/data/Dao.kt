@@ -185,8 +185,10 @@ interface LedgerDao {
     @Query("SELECT EXISTS(SELECT 1 FROM net_worth_point WHERE date = :date)") suspend fun hasPoint(date: LocalDate): Boolean
     @Query("SELECT * FROM net_worth_point ORDER BY date") fun pointsFlow(): Flow<List<NetWorthPoint>>
     @Query("SELECT * FROM net_worth_point ORDER BY date") suspend fun points(): List<NetWorthPoint>
-    /** A point already stored for its day stays as it is. */
+    /** A point already stored for its day stays as it is: the day's point, taken once. */
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPoints(p: List<NetWorthPoint>)
+    /** Each point replaces the one stored for its day: an import, which can correct the past. */
+    @Upsert suspend fun upsertPoints(p: List<NetWorthPoint>)
 
     /** Whether there is anything to show: a transaction, a holding or an opening balance. */
     @Query("SELECT EXISTS(SELECT 1 FROM txn) OR EXISTS(SELECT 1 FROM holding) OR EXISTS(SELECT 1 FROM account WHERE initialCents != 0)")
