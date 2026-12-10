@@ -57,6 +57,7 @@ import app.tasca.domain.NetWorthDay
 import app.tasca.domain.NetWorthLine
 import app.tasca.domain.NetWorthRange
 import app.tasca.domain.chartScale
+import app.tasca.domain.drawnIndices
 import app.tasca.domain.netWorthSeries
 import app.tasca.domain.today
 import app.tasca.ui.AmountsText
@@ -467,24 +468,6 @@ private fun Chart(window: Window, colors: Map<NetWorthLine, Color>, picked: Muta
 private val CHART_HEIGHT = 180.dp
 /** How strong the tint under the net worth line is: light, like a picked month behind Stats' bars. */
 private const val TINT = 0.12f
-
-/**
- * The days from [from] to [to] that a line [buckets] pixels wide draws: all of them while they fit, else the last day
- * of each pixel's share, so that a step a day with no point carried forward stays where it was. Always the first
- * and the last day.
- */
-internal fun drawnIndices(from: Int, to: Int, buckets: Int): List<Int> {
-    val count = to - from + 1
-    if (count <= 0) return emptyList()
-    if (count <= buckets.coerceAtLeast(1)) return (from..to).toList()
-    val out = ArrayList<Int>(buckets + 1)
-    out += from
-    for (b in 0 until buckets) {
-        val last = from + ((b + 1L) * count / buckets).toInt() - 1
-        if (last > out.last()) out += last
-    }
-    return out
-}
 
 /**
  * The dates under the chart. A window of two years or less shows its first and last date, with a light year at a new

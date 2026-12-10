@@ -28,6 +28,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.assertIsDisplayed
+import app.tasca.data.NetWorth
+import app.tasca.data.NetWorthPoint
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -391,6 +397,30 @@ class BreakdownWidgetLinkTest {
             compose.waitUntilAtLeastOneExists(hasText("Needs attention"), 30_000)
             compose.onNodeWithText("Breakdown").assertIsSelected()
             compose.waitUntil(30_000) { compose.onAllNodesWithText("Sectors").fetchSemanticsNodes().size == 2 }
+        }
+    }
+}
+
+/** Tapping the net worth widget opens Stats scrolled to the Net worth card, also on a cold start. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class NetWorthWidgetLinkTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun widgetOpensStatsAtTheNetWorthCard() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        runBlocking {
+            val ledger = Ledger.get(app)
+            ledger.ensureSeeded()
+            val today = today()
+            ledger.dao.insertPoints((0 until 30).map { NetWorthPoint(today.minus(29 - it, DateTimeUnit.DAY), NetWorth(100_000L + it * 1_000, 0, 0)) })
+        }
+        ActivityScenario.launch<MainActivity>(shadowOf(NetWorthWidget.opening(app)).savedIntent).use {
+            compose.waitUntilAtLeastOneExists(hasText("Gain or loss") and isSelectable(), 30_000)
+            compose.onNodeWithText("Stats").assertIsSelected()
+            compose.onNode(hasText("10Y") and isSelectable()).assertIsDisplayed()
+            compose.onNode(hasText("Gain or loss") and isSelectable()).assertIsDisplayed()
         }
     }
 }

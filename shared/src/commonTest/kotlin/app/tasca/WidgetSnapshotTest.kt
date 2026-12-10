@@ -1,24 +1,32 @@
 package app.tasca
 
+import androidx.compose.ui.graphics.toArgb
 import app.tasca.data.Account
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Fund
 import app.tasca.data.Holding
 import app.tasca.data.LookThrough
+import app.tasca.data.NetWorth
+import app.tasca.data.NetWorthPoint
 import app.tasca.data.Quote
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Money
+import app.tasca.domain.NetWorthRange
 import app.tasca.domain.Sector
 import app.tasca.domain.today
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.amountText
 import app.tasca.ui.theme.ColorTheme
+import app.tasca.ui.theme.look
 import app.tasca.ui.widgetSnapshot
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -34,6 +42,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -43,13 +52,24 @@ class WidgetSnapshotTest {
     private val ledger = inMemoryLedger()
     private val updated = Instant.parse("2026-10-14T21:00:00Z")
 
+    private val day = LocalDate(2026, 10, 14)
+
     @AfterTest fun close() {
         Features.investmentBreakdown = true
+        Features.netWorthChart = true
         ledger.close()
     }
 
-    private suspend fun snapshot(defaults: DefaultAccounts = DefaultAccounts(), hidden: Boolean = false, colors: ColorTheme = ColorTheme.VIOLET) =
-        Json.parseToJsonElement(widgetSnapshot(ledger, defaults, hidden, colors, updated)).jsonObject
+    private suspend fun snapshot(
+        defaults: DefaultAccounts = DefaultAccounts(),
+        hidden: Boolean = false,
+        colors: ColorTheme = ColorTheme.VIOLET,
+        range: NetWorthRange = NetWorthRange.ALL,
+    ) = Json.parseToJsonElement(widgetSnapshot(ledger, defaults, hidden, colors, range, day, updated)).jsonObject
+
+    private fun JsonObject.chart() = this["netWorthChart"]!!.jsonObject
+    private fun JsonObject.numbers(key: String) = this[key]!!.jsonArray.map { it.jsonPrimitive.double }
+    private fun JsonObject.long(key: String) = this[key]!!.jsonPrimitive.long
 
     private fun JsonObject.donut(chart: String) = this["breakdown"]!!.jsonObject[chart]!!.jsonObject
     private fun JsonObject.parts() = this["parts"]!!.jsonArray.map { it.jsonObject }
@@ -94,7 +114,7 @@ class WidgetSnapshotTest {
 
         val json = snapshot(DefaultAccounts(expense = card))
 
-        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "hidden", "updated"), json.keys.toList())
+        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "netWorthChart", "hidden", "updated"), json.keys.toList())
         assertEquals(JsonPrimitive(false), json["hidden"])
         assertEquals(JsonPrimitive(card), json["defaultId"])
         assertEquals(buildJsonArray { add(account(main, "Main", 10_000)); add(account(card, "Carta", -1_250)) }, json["accounts"])
@@ -229,6 +249,65 @@ class WidgetSnapshotTest {
             assertEquals("Not available", json.donut(chart).text("message"))
             assertEquals(emptyList(), json.donut(chart).parts())
         }
+    }
+
+    @Test fun theNetWorthLineFollowsTheRangeOnARoundScaleInTheThemesAccent() = runTest {
+        ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 4_590_070))
+        // Made-up points over two years, every seventh day missing, rising from 32.000 to 45.900,70 €.
+        ledger.dao.insertPoints(
+            (0 until 730).filter { it % 7 != 3 }.map { i ->
+                NetWorthPoint(day.minus(729 - i, DateTimeUnit.DAY), NetWorth(3_200_000L + i * 1_904L, 0, 0))
+            },
+        )
+
+        val year = snapshot(range = NetWorthRange.YEAR).chart()
+
+        assertEquals(listOf("range", "message", "x", "values", "low", "high", "lowLabel", "highLabel", "description", "color"), year.keys.toList())
+        assertEquals("1Y", year.text("range"))
+        assertEquals(JsonNull, year["message"])
+        val x = year.numbers("x")
+        assertEquals(x.size, year["values"]!!.jsonArray.size)
+        assertTrue(x.size <= 90 && x.first() == 0.0 && x.last() == 1.0, "$x")
+        assertEquals(3_200_000L + 729 * 1_904L, year["values"]!!.jsonArray.last().jsonPrimitive.long, "today's point, at the right")
+        assertEquals(listOf(Money.format(year.long("low"), compact = true), Money.format(year.long("high"), compact = true)), listOf(year.text("lowLabel"), year.text("highLabel")))
+        val accent = ColorTheme.VIOLET.look(dark = true, wallpaper = null).accent.toArgb() and 0xFFFFFF
+        assertEquals("#" + accent.toString(16).padStart(6, '0').uppercase(), year.text("color"))
+        assertTrue(year.text("description").startsWith("Net worth chart from"), year.text("description"))
+
+        // Ten years back, the two years of points start four fifths of the way across.
+        val ten = snapshot(range = NetWorthRange.TEN_YEARS).chart()
+        assertEquals("10Y", ten.text("range"))
+        assertEquals(0.8, ten.numbers("x").first(), 0.001)
+    }
+
+    @Test fun withAmountsHiddenTheNetWorthLineStaysWithNoAmountOnIt() = runTest {
+        ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 4_590_070))
+        ledger.dao.insertPoints((0 until 60).map { i -> NetWorthPoint(day.minus(59 - i, DateTimeUnit.DAY), NetWorth(4_000_000L + i * 10_000L, 0, 0)) })
+
+        val shown = snapshot().chart()
+        val hidden = snapshot(hidden = true)
+
+        assertEquals(amountText(4_590_070, hidden = true), hidden["netWorth"]!!.jsonObject.text("amount"))
+        val chart = hidden.chart()
+        for (key in listOf("x", "values", "low", "high", "color")) assertEquals(shown[key], chart[key], key)
+        assertEquals(JsonNull, chart["lowLabel"])
+        assertEquals(JsonNull, chart["highLabel"])
+        assertFalse("€" in chart.text("description"), chart.text("description"))
+    }
+
+    @Test fun withNoPointOrTheChartOffTheNetWorthWidgetSaysWhyInsteadOfALine() = runTest {
+        ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 1_000))
+        val none = snapshot().chart()
+        assertEquals("No days recorded yet", none.text("message"))
+        assertEquals(emptyList(), none["x"]!!.jsonArray.toList())
+        assertEquals(JsonNull, none["low"])
+
+        ledger.dao.insertPoints(listOf(NetWorthPoint(day, NetWorth(1_000, 0, 0))))
+        Features.netWorthChart = false
+        val off = snapshot()
+        assertEquals("Not available", off.chart().text("message"))
+        assertEquals(emptyList(), off.chart()["values"]!!.jsonArray.toList())
+        assertEquals(amount(1_000), off["netWorth"], "the figure still shows, as the balance widget's Net worth does")
     }
 
     @Test fun withoutAccountsThereIsNoDefault() = runTest {

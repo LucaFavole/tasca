@@ -34,8 +34,8 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - The breakdown shows what your investments are made of: regions, countries, sectors, company sizes, currencies, largest companies, asset mix and fund costs (TER). This data is fetched only when you tap Update fund data. Yahoo gives a fund's asset mix, sectors and TER and a stock's country, sector and size. extraETF gives a fund's countries, sectors, company sizes, currencies and largest companies by its ISIN, and onvista helps find that ISIN.
 
 **Widgets**
-- Android: quick add (keypad or voice), type an expense (a line like `3,20 caffè cornetto` becomes an amount, a category and a note), an account's balance (or the Total, or the Net worth), recent activity, and donuts for regions, sectors and company sizes.
-- iPhone: quick add, balance, recent activity and investment breakdown widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
+- Android: quick add (keypad or voice), type an expense (a line like `3,20 caffè cornetto` becomes an amount, a category and a note), an account's balance (or the Total, or the Net worth), recent activity, donuts for regions, sectors and company sizes, and your net worth with its line over time.
+- iPhone: quick add, balance, recent activity, investment breakdown and net worth widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
 
 **Your data**
 - Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.

@@ -1,5 +1,8 @@
 package app.tasca
 
+import androidx.compose.ui.test.assertIsDisplayed
+import app.tasca.ui.NET_WORTH_ROUTE
+import app.tasca.ui.TascaUi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -34,6 +37,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.tasca.data.CategoryKind
+import app.tasca.data.Txn
+import app.tasca.data.TxnKind
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.NetWorthPoint
@@ -280,6 +286,34 @@ class NetWorthChartTest {
                 assertEquals(1, count(net))
                 assertTrue(net in description, description)
             }
+        }
+    }
+
+    /** With and without the tips card above it, so that the card is found wherever it is in the list. */
+    @Test fun theWidgetsLinkOpensStatsScrolledToTheCard() {
+        for (tips in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val ledger = ledger()
+            // Last month's pay and one expense: "You save 90% of what you earn" makes a tip.
+            if (tips) runBlocking {
+                val main = ledger.dao.accounts().first().id
+                val categories = ledger.dao.categories()
+                val lastMonth = today.minus(1, DateTimeUnit.MONTH)
+                val pay = categories.first { it.kind == CategoryKind.INCOME }.id
+                val food = categories.first { it.kind == CategoryKind.EXPENSE }.id
+                ledger.dao.upsertTxn(Txn(kind = TxnKind.INCOME, amountCents = 100_000, date = lastMonth, accountId = main, categoryId = pay))
+                ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 10_000, date = lastMonth, accountId = main, categoryId = food))
+            }
+            val vm = AppViewModel(ledger, tempSettings())
+            val link = mutableStateOf<String?>(NET_WORTH_ROUTE)
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP)) { TascaUi(vm, NoPlatform, link) }
+            }
+            waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("Gain or loss") and isSelectable()).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(tips, vm.insights.value!!.tips.isNotEmpty(), "tips: $tips")
+            chip("10Y").assertIsDisplayed()
+            onNode(hasText("Gain or loss") and isSelectable()).assertIsDisplayed()
+            assertEquals(null, link.value, "the link is followed once")
         }
     }
 

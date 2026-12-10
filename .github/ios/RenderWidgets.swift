@@ -18,7 +18,9 @@ struct RenderWidgets {
         let recent = try JSONDecoder().decode(RecentSnapshot.self, from: data)
         let breakdown = try JSONDecoder().decode(BreakdownSnapshot.self, from: data)
         guard breakdown.breakdown != nil else { throw RenderError(name: "widget.json has no breakdown") }
-        print("decoded \(balance.accounts.count) accounts, \(recent.recent.count) recent rows and the breakdown donuts")
+        let worth = try JSONDecoder().decode(NetWorthSnapshot.self, from: data)
+        guard let written = worth.netWorthChart else { throw RenderError(name: "widget.json has no netWorthChart") }
+        print("decoded \(balance.accounts.count) accounts, \(recent.recent.count) recent rows, the breakdown donuts and \(written.values.count) net worth days")
 
         func draw(_ view: some View, _ name: String) throws -> UIImage {
             let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
@@ -96,6 +98,45 @@ struct RenderWidgets {
         try save(BreakdownView(entry: BreakdownEntry(date: .now, snapshot: old, chart: .regions)), small, "breakdown-file-from-before-the-widget")
         try save(BreakdownView(entry: BreakdownEntry(date: .now, snapshot: nil, chart: .sectors)), medium, "breakdown-before-first-launch")
 
+        // The net worth widget: what the app wrote, then made-up lines: a year, five years with the first two missing,
+        // amounts hidden, a single day, a long amount at the largest accessibility text, and the messages.
+        for (family, size) in [("small", small), ("medium", medium)] {
+            try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: worth)), size, "net-worth-as-written-\(family)")
+            try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: .sample)), size, "net-worth-sample-\(family)")
+        }
+        func madeUp(_ range: String, x: [Double], values: [Int64], amount: String = "45.900,70\u{A0}€", hidden: Bool = false, message: String? = nil) -> NetWorthSnapshot {
+            let step: Int64 = 500_000
+            let low: Int64? = values.min().map { (cents: Int64) -> Int64 in cents / step * step }
+            let high: Int64? = values.max().map { (cents: Int64) -> Int64 in (cents + step - 1) / step * step }
+            func label(_ cents: Int64?) -> String? {
+                guard let cents else { return nil }
+                return "\(cents / 100_000).000\u{A0}€"
+            }
+            let chart = NetWorthSnapshot.Chart(
+                range: range, message: message, x: x, values: values, low: low, high: high,
+                lowLabel: hidden ? nil : label(low), highLabel: hidden ? nil : label(high),
+                description: "Made-up net worth", color: "#8B7CFF"
+            )
+            return NetWorthSnapshot(netWorth: BalanceSnapshot.Amount(amount: hidden ? "****\u{A0}€" : amount, amountCents: 4_590_070), netWorthChart: chart, hidden: hidden)
+        }
+        let fiveYears: [Double] = (0...60).map { (day: Int) -> Double in 0.4 + 0.6 * Double(day) / 60 }
+        let rising: [Int64] = (0...60).map { (day: Int) -> Int64 in
+            let wave: Int64 = Int64(day % 7) * 40_000
+            return 2_400_000 + Int64(day) * 36_000 + wave
+        }
+        for (family, size) in [("small", small), ("medium", medium)] {
+            try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: madeUp("5Y", x: fiveYears, values: rising))), size, "net-worth-5y-partway-\(family)")
+            try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: madeUp("5Y", x: fiveYears, values: rising, hidden: true))), size, "net-worth-hidden-\(family)")
+        }
+        try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: madeUp("All", x: [1], values: [4_590_070]))), medium, "net-worth-one-day-medium")
+        let longWorth = madeUp("5Y", x: fiveYears, values: rising, amount: "1.234.567,89\u{A0}€")
+        try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: longWorth)).environment(\.dynamicTypeSize, .accessibility5), small, "net-worth-long-small-largest-accessibility-text")
+        try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: longWorth)).environment(\.dynamicTypeSize, .accessibility5), medium, "net-worth-long-medium-largest-accessibility-text")
+        try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: madeUp("All", x: [], values: [], message: "No days recorded yet"))), small, "net-worth-no-days-small")
+        let before = try JSONDecoder().decode(NetWorthSnapshot.self, from: Data(#"{"hidden": false}"#.utf8))
+        try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: before)), small, "net-worth-file-from-before-the-widget")
+        try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: nil)), medium, "net-worth-before-first-launch")
+
         // The balance widget from the file the app wrote while amounts were hidden, when there is one.
         if CommandLine.arguments.count > 3 {
             let hiddenData = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
@@ -105,6 +146,8 @@ struct RenderWidgets {
                 try save(BalanceView(entry: BalanceEntry(date: .now, snapshot: hidden, account: figure)), small, "balance-hidden-\(name)-small")
             }
             try save(RecentView(entry: RecentEntry(date: .now, snapshot: rows)), medium, "recent-with-amounts-hidden-medium")
+            let worthHidden = try JSONDecoder().decode(NetWorthSnapshot.self, from: hiddenData)
+            try save(NetWorthView(entry: NetWorthEntry(date: .now, snapshot: worthHidden)), medium, "net-worth-with-amounts-hidden-medium")
         }
     }
 }

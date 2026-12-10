@@ -294,6 +294,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** The donut a breakdown widget was showing when it was tapped; the dashboard opens it large and clears this. */
     val chartAskedLarge = MutableStateFlow<BreakdownChart?>(null)
 
+    /** Set when the net worth widget opens the app; Stats scrolls to the Net worth card once it shows, and clears it. */
+    val netWorthAsked = MutableStateFlow(false)
+
     val homeTotalsKnown = Known()
     val homeTotals = homeTotalsKnown.track(
         combine(selectedAccount, homePeriod, homeKind, ::Triple)

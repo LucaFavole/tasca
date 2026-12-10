@@ -10,10 +10,12 @@ import app.tasca.domain.NetWorthRange.FIVE_YEARS
 import app.tasca.domain.NetWorthRange.TEN_YEARS
 import app.tasca.domain.NetWorthRange.YEAR
 import app.tasca.domain.chartScale
+import app.tasca.domain.drawnIndices
 import app.tasca.domain.netWorthSeries
+import app.tasca.domain.widgetScale
+import app.tasca.domain.widgetSeries
 import app.tasca.ui.screens.netWorthDescription
 import app.tasca.ui.screens.MIN_HUE_APART
-import app.tasca.ui.screens.drawnIndices
 import app.tasca.ui.screens.fitLabels
 import app.tasca.ui.screens.yearLabels
 import app.tasca.ui.screens.hueDistance
@@ -25,10 +27,12 @@ import androidx.compose.ui.graphics.luminance
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NetWorthSeriesTest {
@@ -135,6 +139,61 @@ class NetWorthSeriesTest {
         assertEquals(500_000L, (flat.low + flat.high) / 2, "a line that never moves sits in the middle")
         assertTrue(flat.ticks.size in 2..4, "$flat")
     }
+
+    @Test fun aWidgetKeepsAtMostNinetyDaysFromTheFirstToTodayAtTheRight() {
+        val points = (0 until 400).filter { it % 7 != 3 }.map { point(today.minus(399 - it, DateTimeUnit.DAY), 100_000L + it * 1_000, gain = it * 10L) }
+        val days = netWorthSeries(points, ALL, today)
+        val line = widgetSeries(days, ALL, today)!!
+        assertEquals(90, line.values.size)
+        assertEquals(line.values.size, line.positions.size)
+        assertEquals(listOf(0f, 1f), listOf(line.positions.first(), line.positions.last()))
+        assertTrue(line.positions.zipWithNext().all { (a, b) -> a < b }, "left to right")
+        assertEquals(days.last().figures.netWorthCents, line.values.last(), "today's figure, carried from the last point")
+        assertEquals(days.first().figures.netWorthCents, line.values.first())
+        assertTrue(line.values.all { it in line.scale.low..line.scale.high })
+
+        val few = widgetSeries(days.takeLast(30), ALL, today)!!
+        assertEquals(days.takeLast(30).map { it.figures.netWorthCents }, few.values, "fewer days than that are all kept")
+    }
+
+    @Test fun aWidgetsLineStartsPartwayWhenTheRangeIsLongerThanThePoints() {
+        val first = today.minus(1, DateTimeUnit.YEAR)
+        val points = listOf(point(first, 1_000_000), point(today.minus(30, DateTimeUnit.DAY), 1_200_000))
+        val five = widgetSeries(netWorthSeries(points, FIVE_YEARS, today), FIVE_YEARS, today)!!
+        val start = FIVE_YEARS.windowStart(today, first)
+        assertEquals(start.daysUntil(first).toFloat() / start.daysUntil(today), five.positions.first(), "four years in, of five")
+        assertEquals(1f, five.positions.last())
+        assertEquals(0f, widgetSeries(netWorthSeries(points, ALL, today), ALL, today)!!.positions.first(), "All starts at the first point")
+
+        val one = widgetSeries(netWorthSeries(listOf(point(today, 5_000)), ALL, today), ALL, today)!!
+        assertEquals(listOf(1f) to listOf(5_000L), one.positions to one.values, "a single day is today, at the right")
+        assertNull(widgetSeries(emptyList(), YEAR, today))
+    }
+
+    @Test fun aWidgetsScaleIsRoundAtItsBottomAndTopAndHoldsTheLine() {
+        val steps = (2..8).flatMap { power -> listOf(10L, 20L, 25L, 50L).map { it * pow10(power) / 10 } }
+        val cases = listOf(
+            3_200_000L to 4_590_070L, -93_908L to 4_590_070L, 1_000L to 98_000L, 0L to 98_000L, -7L to 3L, 12_345L to 12_399L,
+            -9_999_999L to -1_000L, 0L to 0L,
+        )
+        for ((low, high) in cases) {
+            val scale = widgetScale(low, high)
+            assertTrue(scale.low <= low && scale.high >= high && scale.high > scale.low, "$low..$high: $scale")
+            assertEquals(listOf(scale.low, scale.high), scale.ticks)
+            assertTrue(
+                steps.any { step -> scale.low % step == 0L && scale.high % step == 0L && (scale.high - scale.low) / step <= 6 },
+                "$low..$high: both ends on a round step, at most six apart, $scale",
+            )
+            if (low >= 0 && high > low) assertTrue(scale.low >= 0, "$low..$high: amounts above zero keep the scale above it, $scale")
+            if (high <= 0 && high > low) assertTrue(scale.high <= 0, "$low..$high: amounts below zero keep the scale below it, $scale")
+        }
+        assertEquals(3_000_000L to 5_000_000L, widgetScale(3_200_000, 4_590_070).let { it.low to it.high }, "30.000 and 50.000 €")
+        assertEquals(0L to 120_000L, widgetScale(1_000, 98_000).let { it.low to it.high }, "0 and 1.200 €, not a scale reaching below zero")
+        val flat = widgetScale(500_000, 500_000)
+        assertEquals(500_000L, (flat.low + flat.high) / 2, "a line that never moves sits in the middle")
+    }
+
+    private fun pow10(power: Int) = (1..power).fold(1L) { n, _ -> n * 10 }
 
     @Test fun everyLineStandsOutFromTheCardInEveryTheme() {
         for (theme in ColorTheme.entries) for (dark in listOf(false, true)) {

@@ -110,10 +110,13 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 /** The [TascaUi] route a breakdown widget opens: Investments, switched to Breakdown; with the breakdown off, just the app. */
 const val INVESTMENTS_ROUTE = "investments/breakdown"
 
+/** The [TascaUi] route the net worth widget opens: Stats, scrolled to the Net worth card; with the chart off, just the app. */
+const val NET_WORTH_ROUTE = "stats/networth"
+
 /**
  * The whole app, the same on every phone. Setting [openRoute] opens that screen, such as "txn" for the keypad,
- * "txn?id=7" for a transaction or [INVESTMENTS_ROUTE] (followed by "/" and a [BreakdownChart]'s name to open that donut
- * large), and clears the request.
+ * "txn?id=7" for a transaction, [INVESTMENTS_ROUTE] (followed by "/" and a [BreakdownChart]'s name to open that donut
+ * large) or [NET_WORTH_ROUTE], and clears the request.
  */
 @Composable
 fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String?>) {
@@ -143,6 +146,11 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         nav.currentBackStackEntryFlow.first()
         openRoute.value = null
         when {
+            route == NET_WORTH_ROUTE -> if (Features.netWorthChart) {
+                vm.netWorthAsked.value = true
+                landingOn = Tab.STATS.route
+                nav.goTab(Tab.STATS.route)
+            }
             !route.startsWith(INVESTMENTS_ROUTE) -> nav.navigate(route)
             Features.investmentBreakdown -> {
                 vm.breakdownAsked.value = true
