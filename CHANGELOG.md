@@ -7,7 +7,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 ## Unreleased
 
 ### Added
-- Tasca keeps a daily record of your net worth: the cash not invested, what your investments cost and what they gained or lost, so that a chart can later show how it moves.
+- Tasca keeps a daily record of your net worth: the cash not invested, what your investments cost and what they gained or lost, so that a chart can later show how it moves. ([#50](https://github.com/LucaFavole/tasca/pull/50))
   - **When:** the first time you open Tasca each day. A few seconds after the app opens, with no spinner, it fetches today's prices from Yahoo, then stores the record. A holding Yahoo has no price for counts at its last price, or at cost.
   - **If there is no connection:** it stores nothing and tries again on a later open, at most three times a day and an hour apart. The third try stores the record with the last prices.
   - **Android:** if the day has no record yet, the 23:00 job tries a price update first, and uses the last prices only if that fails, so there is a record every day. On iPhone, a day you don't open Tasca has none.
@@ -25,7 +25,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, the balance widget's digits roll to the new amount when the app updates it, the breakdown widget's percents do the same, and a new transaction slides in at the top of the recent activity widget. A hidden amount stays `**** €` and never rolls, and with Reduce Motion on they crossfade instead. On a Clear or Tinted Home Screen, quick add's and the typing widget's buttons keep their symbol on a translucent disc instead of turning into solid white circles, and the donut's parts are shades of white that fade in the legend's order, with the grey Other and No data parts faintest, instead of one white ring. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Fixed
-- Restoring a backup no longer fails when it holds an account with no transactions, such as one with only an opening balance.
+- Restoring a backup no longer fails when it holds an account with no transactions, such as one with only an opening balance. ([#50](https://github.com/LucaFavole/tasca/pull/50))
 - At large text, the keypad no longer cuts off its digits or Save's word, for a transaction and a regular payment: each digit shows whole in its key, which grows taller only if the digit needs more than its usual 44 dp, and Save grows with its word. A date or repeat chip that doesn't fit beside the others moves to the next line instead of breaking its word, as in "Pic-k" or "Ye-arly". ([#49](https://github.com/LucaFavole/tasca/pull/49))
 - At very large text, the Expense, Income and Transfer buttons of a transaction or a regular payment keep their word on one line, shrinking it if they must, instead of breaking it as "Expens-e", and the selected one keeps its check mark and word inside the button. ([#44](https://github.com/LucaFavole/tasca/pull/44))
 - On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": it shrinks to fit, also on an iPhone SE, while a short one still grows with the text. ([#45](https://github.com/LucaFavole/tasca/pull/45))
