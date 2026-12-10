@@ -14,6 +14,7 @@ import app.tasca.domain.netWorthSeries
 import app.tasca.ui.screens.netWorthDescription
 import app.tasca.ui.screens.MIN_HUE_APART
 import app.tasca.ui.screens.drawnIndices
+import app.tasca.ui.screens.fitLabels
 import app.tasca.ui.screens.hueDistance
 import app.tasca.ui.screens.hueOf
 import app.tasca.ui.screens.netWorthLineColors
@@ -68,6 +69,14 @@ class NetWorthSeriesTest {
         val points = listOf(point(first, 1), point(LocalDate(2026, 3, 1), 2))
         for (range in listOf(FIVE_YEARS, TEN_YEARS, ALL)) assertEquals(first, netWorthSeries(points, range, today).first().date, "$range")
         assertEquals(LocalDate(2025, 12, 10), netWorthSeries(points, YEAR, today).first().date)
+    }
+
+    @Test fun aYearLabelIsLeftOutOnlyWhenItWouldOverlapAnother() {
+        // The first date ends at 92 and the last starts at 500; each year is 52 wide and keeps 8 from its neighbours.
+        assertEquals(listOf(null, 104, 221, null), fitLabels(92, 500, listOf(10f, 130f, 247f, 490f), List(4) { 52 }, 8))
+        assertEquals(listOf(100), fitLabels(92, 500, listOf(126f), listOf(52), 8), "just the gap after the first date: it stays")
+        assertEquals(listOf(null), fitLabels(92, 500, listOf(125f), listOf(52), 8), "a pixel closer: it would touch")
+        assertEquals(listOf(0, null, 120), fitLabels(-100, 500, listOf(26f, 60f, 146f), List(3) { 52 }, 8), "only the one that overlaps goes")
     }
 
     @Test fun eachLineDrawsItsPartOfTheDay() {

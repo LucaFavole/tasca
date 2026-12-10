@@ -384,14 +384,15 @@ class NetWorthChartTest {
             png("net-worth-411-light-100-1y")
         }
         // Five and ten years across, with 420 days of points: the line starts partway, with nothing before it.
-        for ((label, years) in listOf("5Y" to 5, "10Y" to 10)) for (lines in listOf(setOf(NetWorthLine.NET_WORTH), NetWorthLine.entries.toSet())) {
-            runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        for ((label, years) in listOf("5Y" to 5, "10Y" to 10)) for ((width, height) in sizes) for (lines in listOf(setOf(NetWorthLine.NET_WORTH), NetWorthLine.entries.toSet())) {
+            if (width == 360 && lines.size > 1) continue
+            runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (height * PX_PER_DP).toInt()) {
                 val vm = AppViewModel(ledger(), tempSettings())
                 vm.setTheme(ThemeMode.LIGHT)
                 card(vm, lines, 1f)
                 tapChip(label)
                 waitFor(axisDate(today.minus(years, DateTimeUnit.YEAR)))
-                png("net-worth-411-light-100-${label.lowercase()}-${if (lines.size == 1) "net_worth" else "all"}")
+                png("net-worth-$width-light-100-${label.lowercase()}-${if (lines.size == 1) "net_worth" else "all"}")
             }
         }
     }

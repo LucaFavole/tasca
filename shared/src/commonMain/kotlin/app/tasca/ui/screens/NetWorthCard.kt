@@ -488,7 +488,7 @@ internal fun drawnIndices(from: Int, to: Int, buckets: Int): List<Int> {
 
 /**
  * The first and the last date under the chart, and a light year at each new year between them when the window is
- * longer than a year. A year that would crowd another label is left out, as Stats' month names are. [gutter] is the
+ * longer than a year. A year that would overlap another label is left out, as Stats' month names are. [gutter] is the
  * room the grid's amounts take on the right, which the dates keep out of.
  */
 @Composable
@@ -508,23 +508,35 @@ private fun AxisDates(window: Window, gutter: Float) {
     ) { parts, constraints ->
         val width = constraints.maxWidth
         val plot = (width - gutter).roundToInt().coerceAtLeast(1)
-        val space = 12.dp.roundToPx()
+        val gap = LABEL_GAP.roundToPx()
         val placed = parts.map { it.measure(Constraints()) }
         val start = placed[0]
         val end = placed[1]
-        val endX = (plot - end.width).coerceAtLeast(start.width + space)
+        val endX = (plot - end.width).coerceAtLeast(start.width + gap)
         val days = first.daysUntil(last).coerceAtLeast(1)
-        var reach = start.width + space
-        val shownYears = years.mapIndexedNotNull { i, date ->
-            val p = placed[2 + i]
-            val x = (plot.toFloat() * first.daysUntil(date) / days - p.width / 2f).roundToInt()
-            if (x >= reach && x + p.width + space <= endX) { reach = x + p.width + space; p to x } else null
-        }
+        val yearParts = placed.drop(2)
+        val yearX = fitLabels(start.width, endX, years.map { plot.toFloat() * first.daysUntil(it) / days }, yearParts.map { it.width }, gap)
         layout(width, placed.maxOf { it.height }) {
             start.placeRelative(0, 0)
             if (endX + end.width <= width) end.placeRelative(endX, 0)
-            shownYears.forEach { (p, x) -> p.placeRelative(x, 0) }
+            yearParts.forEachIndexed { i, p -> yearX[i]?.let { p.placeRelative(it, 0) } }
         }
+    }
+}
+
+/** The least room between two labels under the chart: enough that they never touch, and no more. */
+private val LABEL_GAP = 4.dp
+
+/**
+ * Where the labels centred at [centres], [widths] wide, go between a first label ending at [from] and a last one
+ * starting at [to]: their left edges, in order, or null for a label left out because it would overlap the one before
+ * it or the last one, which [gap] keeps apart.
+ */
+internal fun fitLabels(from: Int, to: Int, centres: List<Float>, widths: List<Int>, gap: Int): List<Int?> {
+    var reach = from + gap
+    return centres.indices.map { i ->
+        val x = (centres[i] - widths[i] / 2f).roundToInt()
+        if (x >= reach && x + widths[i] + gap <= to) x.also { reach = x + widths[i] + gap } else null
     }
 }
 
