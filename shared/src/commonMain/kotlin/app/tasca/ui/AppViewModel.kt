@@ -13,6 +13,7 @@ import app.tasca.data.Fund
 import app.tasca.data.FundRefresh
 import app.tasca.data.FundSource
 import app.tasca.data.Holding
+import app.tasca.data.ImportResult
 import app.tasca.data.Ledger
 import app.tasca.data.Recurring
 import app.tasca.data.Txn
@@ -598,13 +599,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         val parsed = LedgerSheets.read(sheets)
         val r = ledger.import(parsed)
         if (r.fresh) applySettings(parsed.config.settings)
-        val extra = if (parsed.problems.isEmpty()) "" else ", ${parsed.problems.size} rows unreadable"
-        val kept = if (r.keptAccounts == 0) "" else ". ${r.keptAccounts} accounts already in use kept their current balance and investments"
-        val config = listOfNotNull(
-            "${r.newRecurring} regular payments".takeIf { r.newRecurring > 0 },
-            "${r.newBudgets} budgets".takeIf { r.newBudgets > 0 },
-        ).joinToString("") { ", $it" }
-        say("Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept")
+        say(importMessage(r, parsed.problems.size))
     }
 
     /** [write] returns false when the user backed out of saving. */
@@ -640,6 +635,22 @@ fun defaultAccount(chosen: DefaultAccounts, accounts: List<AccountBalance>, kind
     val picked = chosen.of(kind)?.takeIf { id -> active.any { it.id == id } }
     val expense = named("Main") ?: active.firstOrNull()?.id
     return picked ?: if (kind == TxnKind.INCOME) named("Risparmi") ?: expense else expense
+}
+
+/** What an Excel import did; [unreadable] is the number of problems found reading the file. */
+internal fun importMessage(r: ImportResult, unreadable: Int): String {
+    val extra = if (unreadable == 0) "" else ", $unreadable rows unreadable"
+    val kept = if (r.keptAccounts == 0) "" else ". ${r.keptAccounts} accounts already in use kept their current balance and investments"
+    val config = listOfNotNull(
+        "${r.newRecurring} regular payments".takeIf { r.newRecurring > 0 },
+        "${r.newBudgets} budgets".takeIf { r.newBudgets > 0 },
+    ).joinToString("") { ", $it" }
+    val points = when {
+        r.newPoints + r.keptPoints == 0 -> ""
+        r.keptPoints == 0 -> ". Net worth: ${r.newPoints} days added"
+        else -> ". Net worth: ${r.newPoints} days added, ${r.keptPoints} already present"
+    }
+    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points"
 }
 
 /**

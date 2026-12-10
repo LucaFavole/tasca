@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import app.tasca.data.Account
 import app.tasca.data.AccountBalance
 import app.tasca.data.Closing
+import app.tasca.data.NetWorth
 import app.tasca.data.Palette
 import app.tasca.data.Portfolio
 import app.tasca.data.TxnKind
@@ -93,8 +94,7 @@ fun AccountsScreen(
     val stuck = balances.filter { it.deleted && it.balanceCents != 0L }
     val bySymbol = quotes.associateBy { it.symbol }
     val invested = holdings.groupBy { it.accountId }.mapValues { Portfolio.of(it.value, bySymbol) }
-    val all = Portfolio.of(holdings, bySymbol)
-    val total = balances.sumOf { it.balanceCents }
+    val worth = NetWorth.of(balances, Portfolio.of(holdings, bySymbol))
 
     Column {
         TopAppBar(
@@ -109,11 +109,11 @@ fun AccountsScreen(
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (holdings.isEmpty()) "Total" else "Net worth", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Amount(total + all.gainCents, MaterialTheme.typography.displaySmall)
+                    Amount(worth.netWorthCents, MaterialTheme.typography.displaySmall)
                     if (holdings.isNotEmpty()) SideBySideOrStacked(
                         // Centred, like the stack, when a figure wraps at large text.
                         first = {
-                            val cash = "Cash ${money(total - all.investedCents)}"
+                            val cash = "Cash ${money(worth.cashCents)}"
                             AmountsText(
                                 cash, Modifier.padding(8.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -121,7 +121,7 @@ fun AccountsScreen(
                         },
                         separator = { Text("|", color = MaterialTheme.colorScheme.outlineVariant) },
                         second = {
-                            val investments = "Investments ${money(all.valueCents)}"
+                            val investments = "Investments ${money(worth.valueCents)}"
                             AmountsText(
                                 investments,
                                 Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onInvestments).padding(8.dp),

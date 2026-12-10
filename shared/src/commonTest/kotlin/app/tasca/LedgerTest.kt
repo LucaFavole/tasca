@@ -226,6 +226,21 @@ class LedgerTest {
         }
     }
 
+    @Test fun aBackupRestoresAnAccountWithNoTransactions() = runTest {
+        ledger.ensureSeeded()
+        ledger.saveAccount(Account(name = "Savings", color = 0, initialCents = 500_000))
+        val backup = Xlsx.write(ledger.exportBook("EUR"))
+
+        val restored = inMemoryLedger()
+        try {
+            restored.ensureSeeded()
+            restored.import(LedgerSheets.read(Xlsx.read(backup)))
+            assertEquals(listOf("Main" to 0L, "Savings" to 500_000L), restored.dao.balances().first().map { it.name to it.balanceCents })
+        } finally {
+            restored.close()
+        }
+    }
+
     @Test fun theUsersFundDetailsAreSavedForTheSymbolAndChecked() = runTest {
         val yahoo = FundProfile(type = "ETF", yahooTerPct = 0.2, fetchedAt = 1)
         dao.upsertFund(Fund("SWDA.MI", yahoo))

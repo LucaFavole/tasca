@@ -1,6 +1,7 @@
 package app.tasca.io
 
 import app.tasca.data.CategoryKind
+import app.tasca.data.NetWorth
 import app.tasca.data.TypedDetails
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
@@ -56,6 +57,9 @@ data class FundSheetRow(val symbol: String, val typed: TypedDetails)
 /** A monthly limit on an expense category. */
 data class BudgetSheetRow(val category: String, val monthlyCents: Long)
 
+/** One day's net worth point. */
+data class PointSheetRow(val day: LocalDate, val figures: NetWorth)
+
 /** Everything a backup holds besides the transactions; empty in files from the previous app. */
 data class Config(
     val accounts: List<AccountSheetRow> = emptyList(),
@@ -66,6 +70,7 @@ data class Config(
     /** App settings by key, e.g. "currency" to "EUR". */
     val settings: Map<String, String> = emptyMap(),
     val funds: List<FundSheetRow> = emptyList(),
+    val points: List<PointSheetRow> = emptyList(),
 )
 
 data class ParsedWorkbook(val rows: List<SheetRow>, val problems: List<String>, val config: Config = Config())
@@ -119,8 +124,16 @@ object LedgerSheets {
      */
     private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %", "Rejected ISIN")
 
+    /**
+     * The daily net worth points, read by position. The first column is "Day", not "Date", so that versions of the
+     * app from before this sheet don't read it as transactions. Net worth is written for reading only.
+     */
+    private val POINTS_HEADER = listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth")
+
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
-    private val CONFIG_SHEETS = setOf("accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details")
+    private val CONFIG_SHEETS = setOf(
+        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details", "net worth by day",
+    )
 
     private fun table(name: String, header: List<String>, rows: List<List<Cell>>) =
         Sheet(name, listOf(listOf(Cell.Text(name.lowercase())), header.map { Cell.Text(it) }) + rows)
@@ -176,6 +189,10 @@ object LedgerSheets {
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
             table("Fund details", FUNDS_HEADER, config.funds.map { f ->
                 listOf(text(f.symbol), text(f.typed.isin), f.typed.terPct.cell(), text(f.typed.rejectedIsin))
+            }),
+            table("Net worth by day", POINTS_HEADER, config.points.map {
+                val f = it.figures
+                listOf(Cell.Date(it.day), money(f.cashCents), money(f.investedCents), money(f.gainCents), money(f.netWorthCents))
             }),
         )
     }
@@ -239,7 +256,8 @@ object LedgerSheets {
                 rows += row
             }
         }
-        if (rows.isEmpty() && problems.isEmpty()) problems += "No sheet with a Date column was found"
+        // A file of net worth days alone has nothing missing.
+        if (rows.isEmpty() && problems.isEmpty() && body(sheets, "Net worth by day", "Day").isEmpty()) problems += "No sheet with a Date column was found"
         val accounts = body(sheets, "Accounts", "Account").mapNotNull { r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val opening = r.getOrNull(1)?.num()
@@ -310,7 +328,16 @@ object LedgerSheets {
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
             FundSheetRow(symbol, typed).takeIf { valid }
         }
-        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds))
+        val points = body(sheets, "Net worth by day", "Day").mapIndexedNotNull { i, r ->
+            val day = dateOf(r.getOrNull(0) ?: Cell.Empty)
+            val (cash, invested, gain) = (1..3).map { r.getOrNull(it)?.num() }
+            if (day == null || cash == null || invested == null || gain == null) {
+                problems += "Net worth by day row ${i + 3}: unreadable"
+                return@mapIndexedNotNull null
+            }
+            PointSheetRow(day, NetWorth(Money.fromDouble(cash), Money.fromDouble(invested), Money.fromDouble(gain)))
+        }
+        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points))
     }
 
     private fun Field.matches(s: String) = names.contains(s.trim().lowercase())

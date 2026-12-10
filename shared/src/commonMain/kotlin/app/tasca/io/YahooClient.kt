@@ -11,7 +11,8 @@ class YahooClient(private val http: Http = ::httpGet) {
     /** Kept for the life of the client, until Yahoo refuses its crumb. */
     private var session: Session? = null
 
-    private fun get(url: String): String = http(url, null).body
+    /** [url]'s body, error bodies too; [NoResponse] when no answer came at all. */
+    private fun get(url: String): String = http.answer(url).body
 
     /**
      * An ISIN search often returns only a foreign listing, so the fund's name is searched too and the
