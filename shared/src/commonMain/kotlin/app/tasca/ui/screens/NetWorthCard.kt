@@ -70,9 +70,11 @@ import app.tasca.ui.money
 import app.tasca.ui.percent
 import app.tasca.ui.signedAmountText
 import app.tasca.ui.signedMoney
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atTime
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 import kotlin.math.floor
@@ -98,8 +100,6 @@ internal fun NetWorthCard(
 ) {
     val haptics = rememberHaptics()
     val today = today()
-    val offered = NetWorthRange.offered(points.firstOrNull()?.date, today)
-    val shown = range.takeIf { it in offered } ?: NetWorthRange.ALL
     // Every day recorded: a range is a window on it, so that a new range eases there instead of starting over.
     val all = remember(points, today) { netWorthSeries(points, NetWorthRange.ALL, today) }
     SectionCard(title = if (accountPicked) "Net worth, all accounts" else "Net worth") {
@@ -110,19 +110,18 @@ internal fun NetWorthCard(
         val scheme = MaterialTheme.colorScheme
         val colors = remember(scheme) { netWorthLineColors(scheme) }
         val hidden = LocalAmountsHidden.current
-        val start = all.first().date.daysUntil(shown.start(today, all.first().date))
+        // Before the first point when the range is longer than the points: the line starts partway across.
+        val start = all.first().date.daysUntil(range.windowStart(today, all.first().date))
         val window = remember(all, start, lines, hidden) { Window(all, start, lines, hidden) }
-        if (offered.size > 1) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                offered.forEach { r ->
-                    FilterChip(r == shown, {
-                        if (r != shown) haptics.tick()
-                        onRange(r)
-                    }, label = { Text(r.label) })
-                }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            NetWorthRange.entries.forEach { r ->
+                FilterChip(r == range, {
+                    if (r != range) haptics.tick()
+                    onRange(r)
+                }, label = { Text(r.label) })
             }
-            Spacer(Modifier.height(8.dp))
         }
+        Spacer(Modifier.height(8.dp))
         // Read only where it shows, so that a finger along the chart redraws the figures and the chart, and nothing else.
         val picked = remember(all, start) { mutableStateOf<Int?>(null) }
         Readout(window, picked, colors)
@@ -160,11 +159,14 @@ internal val NetWorthLine.label: String
 
 /**
  * The days of [all] from [start] on, with the [lines] that are on: what the readout, the chart and the dates under it
- * show. What depends on the days alone is worked out once here, not at each new day a finger picks.
+ * show. [start] counts from the first point and is below zero when the range begins before it; [days] are the ones
+ * with a point or after one. What depends on the days alone is worked out once here, not at each new day a finger picks.
  */
 private class Window(val all: List<NetWorthDay>, val start: Int, val lines: Set<NetWorthLine>, val hidden: Boolean) {
     val end = all.lastIndex
-    val days = all.subList(start, all.size)
+    val days = all.subList(start.coerceAtLeast(0), all.size)
+    /** The range's first day, which comes before the first point when the range is the longer. */
+    val firstDate: LocalDate = all.first().date.plus(start, DateTimeUnit.DAY)
     val drawn = NetWorthLine.entries.filter { it in lines }
 
     /** The lowest and highest amount of the lines that are on, without a list of every amount. */
@@ -361,7 +363,8 @@ private fun Chart(window: Window, colors: Map<NetWorthLine, Color>, picked: Muta
     var width by remember { mutableFloatStateOf(1f) }
     val plot = (width - gutter).coerceAtLeast(1f)
     val span = window.end - window.start
-    fun indexAt(x: Float) = window.start + if (span == 0) 0 else (x.coerceIn(0f, plot) / plot * span).roundToInt()
+    // Before the first point there is no day to pick: the finger picks the first one.
+    fun indexAt(x: Float) = (window.start + if (span == 0) 0 else (x.coerceIn(0f, plot) / plot * span).roundToInt()).coerceAtLeast(0)
     /** Picks the day under [x]; while dragging, a tick marks each new month the finger reaches. */
     fun pick(x: Float, dragging: Boolean) {
         val i = indexAt(x)
@@ -484,44 +487,101 @@ internal fun drawnIndices(from: Int, to: Int, buckets: Int): List<Int> {
 }
 
 /**
- * The first and the last date under the chart, and a light year at each new year between them when the window is
- * longer than a year. A year that would crowd another label is left out, as Stats' month names are. [gutter] is the
- * room the grid's amounts take on the right, which the dates keep out of.
+ * The dates under the chart. A window of two years or less shows its first and last date, with a light year at a new
+ * year between them when it fits. A longer one shows only the years, at their first day, every one, two, five or more
+ * years, the smallest step that keeps them [LABEL_GAP] apart at this width and text size: evenly spaced, so that no
+ * year goes missing in the middle. The exact day is in the figures above the chart. [gutter] is the room the grid's
+ * amounts take on the right, which the dates keep out of.
  */
 @Composable
 private fun AxisDates(window: Window, gutter: Float) {
-    val first = window.days.first().date
+    val first = window.firstDate
     val last = window.days.last().date
-    val years = if (first.daysUntil(last) > 366) (first.year + 1..last.year).map { LocalDate(it, 1, 1) } else emptyList()
+    val long = first.daysUntil(last) > YEARS_ONLY_DAYS
+    val years = (first.year..last.year).map { LocalDate(it, 1, 1) }.filter { it > first && it <= last }
     val style = MaterialTheme.typography.labelSmall
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     Layout(
         content = {
-            Text(axisDate(first), style = style, color = grey, maxLines = 1)
-            Text(axisDate(last), style = style, color = grey, maxLines = 1)
-            years.forEach { Text(it.year.toString(), style = style, color = grey.copy(alpha = 0.7f), maxLines = 1) }
+            if (!long) {
+                Text(axisDate(first), style = style, color = grey, maxLines = 1)
+                Text(axisDate(last), style = style, color = grey, maxLines = 1)
+            }
+            years.forEach { Text(it.year.toString(), style = style, color = if (long) grey else grey.copy(alpha = 0.7f), maxLines = 1) }
         },
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     ) { parts, constraints ->
         val width = constraints.maxWidth
         val plot = (width - gutter).roundToInt().coerceAtLeast(1)
-        val space = 12.dp.roundToPx()
+        val gap = LABEL_GAP.roundToPx()
         val placed = parts.map { it.measure(Constraints()) }
-        val start = placed[0]
-        val end = placed[1]
-        val endX = (plot - end.width).coerceAtLeast(start.width + space)
         val days = first.daysUntil(last).coerceAtLeast(1)
-        var reach = start.width + space
-        val shownYears = years.mapIndexedNotNull { i, date ->
-            val p = placed[2 + i]
-            val x = (plot.toFloat() * first.daysUntil(date) / days - p.width / 2f).roundToInt()
-            if (x >= reach && x + p.width + space <= endX) { reach = x + p.width + space; p to x } else null
+        val centres = years.map { plot.toFloat() * first.daysUntil(it) / days }
+        val height = placed.maxOfOrNull { it.height } ?: 0
+        if (long) {
+            val lefts = yearLabels(years.map { it.year }, centres, placed.maxOfOrNull { it.width } ?: 0, plot, gap)
+            layout(width, height) { placed.forEachIndexed { i, p -> lefts[i]?.let { p.placeRelative(it, 0) } } }
+        } else {
+            val start = placed[0]
+            val end = placed[1]
+            val endX = (plot - end.width).coerceAtLeast(start.width + gap)
+            val yearParts = placed.drop(2)
+            val yearX = fitLabels(start.width, endX, centres, yearParts.map { it.width }, gap)
+            layout(width, height) {
+                start.placeRelative(0, 0)
+                if (endX + end.width <= width) end.placeRelative(endX, 0)
+                yearParts.forEachIndexed { i, p -> yearX[i]?.let { p.placeRelative(it, 0) } }
+            }
         }
-        layout(width, placed.maxOf { it.height }) {
-            start.placeRelative(0, 0)
-            if (endX + end.width <= width) end.placeRelative(endX, 0)
-            shownYears.forEach { (p, x) -> p.placeRelative(x, 0) }
-        }
+    }
+}
+
+/** The least room between two labels under the chart, so that each reads on its own. */
+private val LABEL_GAP = 12.dp
+
+/** Longer than this, the dates under the chart are years alone. */
+private const val YEARS_ONLY_DAYS = 2 * 366
+
+/** The steps, in years, the year labels under a long window can take: the smallest that leaves room is used. */
+private val YEAR_STEPS = listOf(1, 2, 5, 10, 20, 50, 100)
+
+/**
+ * Where the [years] under a long window go, each label [width] wide and centred at its year's first day in [centres],
+ * on a chart [plot] wide: their left edges, or null for a year left out. Only the years that are multiples of a step
+ * show, the smallest step that keeps every two of them at least [gap] apart, so they stay evenly spaced. A label is
+ * moved in to keep inside the chart, or left out at the end when that would bring it too close to the next one. When
+ * no year in the window is a multiple of the step, the last year shows alone.
+ */
+internal fun yearLabels(years: List<Int>, centres: List<Float>, width: Int, plot: Int, gap: Int): List<Int?> {
+    if (years.isEmpty()) return emptyList()
+    val perYear = if (years.size > 1) (centres.last() - centres.first()) / (years.last() - years.first()) else plot.toFloat()
+    val step = YEAR_STEPS.firstOrNull { it * perYear >= width + gap } ?: YEAR_STEPS.last()
+    val lefts: MutableList<Int?> = years.indices.map { i ->
+        if (years[i] % step != 0) null else (centres[i] - width / 2f).roundToInt().coerceIn(0, (plot - width).coerceAtLeast(0))
+    }.toMutableList()
+    // Moved in at an edge, a label may come too close to its neighbour: then the edge one goes.
+    val shown = lefts.indices.filter { lefts[it] != null }
+    if (shown.size > 1) {
+        val (a, b) = shown[0] to shown[1]
+        if (lefts[b]!! - (lefts[a]!! + width) < gap) lefts[a] = null
+        val (c, d) = shown[shown.size - 2] to shown.last()
+        if (lefts[c] != null && lefts[d]!! - (lefts[c]!! + width) < gap) lefts[d] = null
+    }
+    // A step no year in the window is a multiple of: the last year alone, so the dates are never blank.
+    if (lefts.all { it == null }) lefts[years.lastIndex] = (centres.last() - width / 2f).roundToInt().coerceIn(0, (plot - width).coerceAtLeast(0))
+    return lefts
+}
+
+/**
+ * Where the labels centred at [centres], [widths] wide, go between a first label ending at [from] and a last one
+ * starting at [to]: their left edges, in order, or null for a label left out because it would overlap the one before
+ * it or the last one, which [gap] keeps apart.
+ */
+internal fun fitLabels(from: Int, to: Int, centres: List<Float>, widths: List<Int>, gap: Int): List<Int?> {
+    var reach = from + gap
+    return centres.indices.map { i ->
+        val x = (centres[i] - widths[i] / 2f).roundToInt()
+        if (x >= reach && x + widths[i] + gap <= to) x.also { reach = x + widths[i] + gap } else null
     }
 }
 

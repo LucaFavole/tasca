@@ -8,21 +8,15 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.math.abs
 
-/** How far back the net worth chart looks: [years] before today, or every day recorded for [ALL]. */
+/**
+ * How far back the net worth chart looks: [years] before today, or every day recorded for [ALL]. Every range can be
+ * picked whatever the points cover; one longer than them keeps its whole span, with no line before the first point.
+ */
 enum class NetWorthRange(val label: String, val years: Int?) {
     YEAR("1Y", 1), FIVE_YEARS("5Y", 5), TEN_YEARS("10Y", 10), ALL("All", null);
 
-    /** The first day this range shows up to [today], when the first point is on [first]. */
-    fun start(today: LocalDate, first: LocalDate): LocalDate = years?.let { maxOf(first, today.minus(it, DateTimeUnit.YEAR)) } ?: first
-
-    companion object {
-        /**
-         * The ranges to offer for points recorded since [first]: a range only when the points reach further back than
-         * it, so that it never shows the same days as All, and All always.
-         */
-        fun offered(first: LocalDate?, today: LocalDate): List<NetWorthRange> =
-            entries.filter { r -> r.years == null || (first != null && first < today.minus(r.years, DateTimeUnit.YEAR)) }
-    }
+    /** The first day this range spans up to [today], when the first point is on [first]: it may come before it. */
+    fun windowStart(today: LocalDate, first: LocalDate): LocalDate = years?.let { today.minus(it, DateTimeUnit.YEAR) } ?: first
 }
 
 /** A line of the net worth chart and the part of a day's [NetWorth] it draws. */
@@ -67,14 +61,14 @@ fun chartScale(low: Long, high: Long): ChartScale {
 data class NetWorthDay(val date: LocalDate, val figures: NetWorth)
 
 /**
- * Every day of [range] up to [today], each with its point or, on a day with none, the last point before it. It starts
- * on the range's first day, or on the first point when that is later. Points after [today] are left out, and with
- * none on or before it the list is empty.
+ * Every day of [range] up to [today] that has a point or comes after one, each with its point or, on a day with none,
+ * the last point before it. It starts on the range's first day, or on the first point when that is later: there is no
+ * line before it. Points after [today] are left out, and with none on or before it the list is empty.
  */
 fun netWorthSeries(points: List<NetWorthPoint>, range: NetWorthRange, today: LocalDate): List<NetWorthDay> {
     val known = points.filter { it.date <= today }.sortedBy { it.date }
     if (known.isEmpty()) return emptyList()
-    val start = range.start(today, known.first().date)
+    val start = maxOf(range.windowStart(today, known.first().date), known.first().date)
     var at = known.indexOfLast { it.date <= start }
     val days = ArrayList<NetWorthDay>()
     var day = start

@@ -14,6 +14,8 @@ import app.tasca.domain.netWorthSeries
 import app.tasca.ui.screens.netWorthDescription
 import app.tasca.ui.screens.MIN_HUE_APART
 import app.tasca.ui.screens.drawnIndices
+import app.tasca.ui.screens.fitLabels
+import app.tasca.ui.screens.yearLabels
 import app.tasca.ui.screens.hueDistance
 import app.tasca.ui.screens.hueOf
 import app.tasca.ui.screens.netWorthLineColors
@@ -22,6 +24,7 @@ import app.tasca.ui.theme.look
 import androidx.compose.ui.graphics.luminance
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,15 +60,58 @@ class NetWorthSeriesTest {
         assertEquals(listOf(today to 5L), days.map { it.date to it.figures.cashCents })
     }
 
-    @Test fun aRangeIsOfferedOnlyWhenThePointsReachFurtherBackThanIt() {
-        val first = LocalDate(2023, 6, 15)
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, today))
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(first, LocalDate(2028, 6, 15)), "exactly five years: All shows the same days")
-        assertEquals(listOf(YEAR, FIVE_YEARS, ALL), NetWorthRange.offered(first, LocalDate(2028, 6, 16)))
-        assertEquals(listOf(YEAR, FIVE_YEARS, TEN_YEARS, ALL), NetWorthRange.offered(LocalDate(2016, 12, 9), today))
-        assertEquals(listOf(ALL), NetWorthRange.offered(LocalDate(2025, 12, 10), today), "exactly one year")
-        assertEquals(listOf(YEAR, ALL), NetWorthRange.offered(LocalDate(2025, 12, 9), today))
-        assertEquals(listOf(ALL), NetWorthRange.offered(null, today))
+    @Test fun theFourRangesAreAlwaysThereAndALongerOneKeepsItsWholeSpan() {
+        assertEquals(listOf("1Y", "5Y", "10Y", "All"), NetWorthRange.entries.map { it.label })
+        val first = LocalDate(2025, 6, 15)
+        assertEquals(LocalDate(2021, 12, 10), FIVE_YEARS.windowStart(today, first), "five years back, before the first point")
+        assertEquals(LocalDate(2016, 12, 10), TEN_YEARS.windowStart(today, first))
+        assertEquals(LocalDate(2025, 12, 10), YEAR.windowStart(today, first))
+        assertEquals(first, ALL.windowStart(today, first), "All starts at the first point")
+        // The days with a line still start at the first point: nothing is drawn before it.
+        val points = listOf(point(first, 1), point(LocalDate(2026, 3, 1), 2))
+        for (range in listOf(FIVE_YEARS, TEN_YEARS, ALL)) assertEquals(first, netWorthSeries(points, range, today).first().date, "$range")
+        assertEquals(LocalDate(2025, 12, 10), netWorthSeries(points, YEAR, today).first().date)
+    }
+
+    @Test fun aYearLabelIsLeftOutOnlyWhenItWouldOverlapAnother() {
+        // The first date ends at 92 and the last starts at 500; each year is 52 wide and keeps 8 from its neighbours.
+        assertEquals(listOf(null, 104, 221, null), fitLabels(92, 500, listOf(10f, 130f, 247f, 490f), List(4) { 52 }, 8))
+        assertEquals(listOf(100), fitLabels(92, 500, listOf(126f), listOf(52), 8), "just the gap after the first date: it stays")
+        assertEquals(listOf(null), fitLabels(92, 500, listOf(125f), listOf(52), 8), "a pixel closer: it would touch")
+        assertEquals(listOf(0, null, 120), fitLabels(-100, 500, listOf(26f, 60f, 146f), List(3) { 52 }, 8), "only the one that overlaps goes")
+    }
+
+    /** The years [yearLabels] shows under a window from [first] to [last] on a chart [plot] wide, with their left edges. */
+    private fun axis(first: LocalDate, last: LocalDate, plot: Int, width: Int, gap: Int): Map<Int, Int> {
+        val years = (first.year..last.year).map { LocalDate(it, 1, 1) }.filter { it > first && it <= last }
+        val lefts = yearLabels(years.map { it.year }, years.map { plot.toFloat() * first.daysUntil(it) / first.daysUntil(last) }, width, plot, gap)
+        return years.indices.filter { lefts[it] != null }.associate { years[it].year to lefts[it]!! }
+    }
+
+    /** Every two labels at least [gap] apart, and the ones not moved in at an edge evenly spaced. */
+    private fun assertEven(shown: Map<Int, Int>, width: Int, gap: Int) {
+        val lefts = shown.values.toList()
+        assertTrue(lefts.zipWithNext().all { (a, b) -> b - (a + width) >= gap }, "at least the gap apart: $shown")
+        val inner = lefts.drop(1).dropLast(1).zipWithNext { a, b -> b - a }
+        assertTrue(inner.isEmpty() || inner.max() - inner.min() <= 2, "evenly spaced: $shown")
+    }
+
+    @Test fun aLongWindowShowsYearsAloneEvenlySpacedAndAtLeastTheGapApart() {
+        // 411 dp: 300 dp of chart at two pixels a dp, years 26 dp wide, 12 dp apart.
+        val five = axis(LocalDate(2021, 12, 10), today, plot = 600, width = 52, gap = 24)
+        assertEquals(listOf(2022, 2023, 2024, 2025, 2026), five.keys.toList())
+        assertEven(five, 52, 24)
+        val ten = axis(LocalDate(2016, 12, 10), today, plot = 600, width = 52, gap = 24)
+        assertEquals(listOf(2018, 2020, 2022, 2024, 2026), ten.keys.toList(), "every two years: one would leave less than the gap")
+        assertEven(ten, 52, 24)
+        // 360 dp at 200 % text: less chart, and labels twice as wide.
+        val tenLarge = axis(LocalDate(2016, 12, 10), today, plot = 380, width = 104, gap = 24)
+        assertEquals(listOf(2020, 2025), tenLarge.keys.toList(), "every five years")
+        assertEven(tenLarge, 104, 24)
+        val fiveLarge = axis(LocalDate(2021, 12, 10), today, plot = 380, width = 104, gap = 24)
+        assertEquals(listOf(2024, 2026), fiveLarge.keys.toList(), "every two years; 2022, moved in at the edge, would crowd 2024")
+        assertEven(fiveLarge, 104, 24)
+        assertEquals(listOf(2023), axis(LocalDate(2021, 3, 1), LocalDate(2023, 6, 1), plot = 40, width = 52, gap = 24).keys.toList(), "never blank")
     }
 
     @Test fun eachLineDrawsItsPartOfTheDay() {
