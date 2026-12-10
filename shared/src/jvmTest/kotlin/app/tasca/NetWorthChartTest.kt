@@ -83,14 +83,16 @@ class NetWorthChartTest {
     )
 
     private val todays = figures(span - 1)
-    private val points = (0 until span).filter { it % 7 != 3 }.map { i -> NetWorthPoint(today.minus(span - 1 - i, DateTimeUnit.DAY), figures(i)) }
+    /** Made-up points over [days] days up to today, every seventh one missing. */
+    private fun pointsOver(days: Int) = (0 until days).filter { it % 7 != 3 }.map { i -> NetWorthPoint(today.minus(days - 1 - i, DateTimeUnit.DAY), figures(i)) }
+    private val points = pointsOver(span)
     /** Every day the chart shows at All, carried over where a point is missing. */
     private val all = netWorthSeries(points, NetWorthRange.ALL, today)
 
-    private fun ledger(withPoints: Boolean = true): Ledger = inMemoryLedger().also { ledger ->
+    private fun ledger(withPoints: Boolean = true, days: Int = span): Ledger = inMemoryLedger().also { ledger ->
         runBlocking {
             ledger.ensureSeeded()
-            if (withPoints) ledger.dao.insertPoints(points)
+            if (withPoints) ledger.dao.insertPoints(pointsOver(days))
         }
     }
 
@@ -132,7 +134,9 @@ class NetWorthChartTest {
         tapChip("1Y")
         waitFor(axisDate(today.minus(1, DateTimeUnit.YEAR)))
         tapChip("10Y")
-        waitFor(axisDate(today.minus(10, DateTimeUnit.YEAR)))
+        // Over two years, the dates under the chart are years alone, evenly spaced.
+        waitFor((today.year - 2).toString())
+        assertEquals(0, count(axisDate(today.minus(10, DateTimeUnit.YEAR))))
         waitFor(longDate(today))
     }
 
@@ -142,7 +146,7 @@ class NetWorthChartTest {
         val vm = AppViewModel(ledger(), settings)
         stats(vm)
         chip("5Y").assert(isSelected())
-        waitFor(axisDate(today.minus(5, DateTimeUnit.YEAR)))
+        waitFor((today.year - 2).toString())
         assertEquals(NetWorthRange.FIVE_YEARS, vm.netWorthRange.value)
     }
 
@@ -384,15 +388,24 @@ class NetWorthChartTest {
             png("net-worth-411-light-100-1y")
         }
         // Five and ten years across, with 420 days of points: the line starts partway, with nothing before it.
-        for ((label, years) in listOf("5Y" to 5, "10Y" to 10)) for ((width, height) in sizes) for (lines in listOf(setOf(NetWorthLine.NET_WORTH), NetWorthLine.entries.toSet())) {
+        for (label in listOf("5Y", "10Y")) for ((width, height) in sizes) for (lines in listOf(setOf(NetWorthLine.NET_WORTH), NetWorthLine.entries.toSet())) {
             if (width == 360 && lines.size > 1) continue
             runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (height * PX_PER_DP).toInt()) {
                 val vm = AppViewModel(ledger(), tempSettings())
                 vm.setTheme(ThemeMode.LIGHT)
                 card(vm, lines, 1f)
                 tapChip(label)
-                waitFor(axisDate(today.minus(years, DateTimeUnit.YEAR)))
+                waitForIdle()
                 png("net-worth-$width-light-100-${label.lowercase()}-${if (lines.size == 1) "net_worth" else "all"}")
+            }
+        }
+        // All, with about three years of points: years alone under the chart.
+        for ((width, height) in sizes) for (scale in listOf(1f, 2f)) {
+            runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (height * PX_PER_DP).toInt()) {
+                val vm = AppViewModel(ledger(days = 3 * 365 + 40), tempSettings())
+                vm.setTheme(ThemeMode.LIGHT)
+                card(vm, setOf(NetWorthLine.NET_WORTH), scale)
+                png("net-worth-$width-light-${(scale * 100).toInt()}-all-3y")
             }
         }
     }

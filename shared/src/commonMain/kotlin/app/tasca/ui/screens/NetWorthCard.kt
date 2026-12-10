@@ -487,22 +487,27 @@ internal fun drawnIndices(from: Int, to: Int, buckets: Int): List<Int> {
 }
 
 /**
- * The first and the last date under the chart, and a light year at each new year between them when the window is
- * longer than a year. A year that would overlap another label is left out, as Stats' month names are. [gutter] is the
- * room the grid's amounts take on the right, which the dates keep out of.
+ * The dates under the chart. A window of two years or less shows its first and last date, with a light year at a new
+ * year between them when it fits. A longer one shows only the years, at their first day, every one, two, five or more
+ * years, the smallest step that keeps them [LABEL_GAP] apart at this width and text size: evenly spaced, so that no
+ * year goes missing in the middle. The exact day is in the figures above the chart. [gutter] is the room the grid's
+ * amounts take on the right, which the dates keep out of.
  */
 @Composable
 private fun AxisDates(window: Window, gutter: Float) {
     val first = window.firstDate
     val last = window.days.last().date
-    val years = if (first.daysUntil(last) > 366) (first.year + 1..last.year).map { LocalDate(it, 1, 1) } else emptyList()
+    val long = first.daysUntil(last) > YEARS_ONLY_DAYS
+    val years = (first.year..last.year).map { LocalDate(it, 1, 1) }.filter { it > first && it <= last }
     val style = MaterialTheme.typography.labelSmall
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     Layout(
         content = {
-            Text(axisDate(first), style = style, color = grey, maxLines = 1)
-            Text(axisDate(last), style = style, color = grey, maxLines = 1)
-            years.forEach { Text(it.year.toString(), style = style, color = grey.copy(alpha = 0.7f), maxLines = 1) }
+            if (!long) {
+                Text(axisDate(first), style = style, color = grey, maxLines = 1)
+                Text(axisDate(last), style = style, color = grey, maxLines = 1)
+            }
+            years.forEach { Text(it.year.toString(), style = style, color = if (long) grey else grey.copy(alpha = 0.7f), maxLines = 1) }
         },
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     ) { parts, constraints ->
@@ -510,22 +515,62 @@ private fun AxisDates(window: Window, gutter: Float) {
         val plot = (width - gutter).roundToInt().coerceAtLeast(1)
         val gap = LABEL_GAP.roundToPx()
         val placed = parts.map { it.measure(Constraints()) }
-        val start = placed[0]
-        val end = placed[1]
-        val endX = (plot - end.width).coerceAtLeast(start.width + gap)
         val days = first.daysUntil(last).coerceAtLeast(1)
-        val yearParts = placed.drop(2)
-        val yearX = fitLabels(start.width, endX, years.map { plot.toFloat() * first.daysUntil(it) / days }, yearParts.map { it.width }, gap)
-        layout(width, placed.maxOf { it.height }) {
-            start.placeRelative(0, 0)
-            if (endX + end.width <= width) end.placeRelative(endX, 0)
-            yearParts.forEachIndexed { i, p -> yearX[i]?.let { p.placeRelative(it, 0) } }
+        val centres = years.map { plot.toFloat() * first.daysUntil(it) / days }
+        val height = placed.maxOfOrNull { it.height } ?: 0
+        if (long) {
+            val lefts = yearLabels(years.map { it.year }, centres, placed.maxOfOrNull { it.width } ?: 0, plot, gap)
+            layout(width, height) { placed.forEachIndexed { i, p -> lefts[i]?.let { p.placeRelative(it, 0) } } }
+        } else {
+            val start = placed[0]
+            val end = placed[1]
+            val endX = (plot - end.width).coerceAtLeast(start.width + gap)
+            val yearParts = placed.drop(2)
+            val yearX = fitLabels(start.width, endX, centres, yearParts.map { it.width }, gap)
+            layout(width, height) {
+                start.placeRelative(0, 0)
+                if (endX + end.width <= width) end.placeRelative(endX, 0)
+                yearParts.forEachIndexed { i, p -> yearX[i]?.let { p.placeRelative(it, 0) } }
+            }
         }
     }
 }
 
-/** The least room between two labels under the chart: enough that they never touch, and no more. */
-private val LABEL_GAP = 4.dp
+/** The least room between two labels under the chart, so that each reads on its own. */
+private val LABEL_GAP = 12.dp
+
+/** Longer than this, the dates under the chart are years alone. */
+private const val YEARS_ONLY_DAYS = 2 * 366
+
+/** The steps, in years, the year labels under a long window can take: the smallest that leaves room is used. */
+private val YEAR_STEPS = listOf(1, 2, 5, 10, 20, 50, 100)
+
+/**
+ * Where the [years] under a long window go, each label [width] wide and centred at its year's first day in [centres],
+ * on a chart [plot] wide: their left edges, or null for a year left out. Only the years that are multiples of a step
+ * show, the smallest step that keeps every two of them at least [gap] apart, so they stay evenly spaced. A label is
+ * moved in to keep inside the chart, or left out at the end when that would bring it too close to the next one. When
+ * no year in the window is a multiple of the step, the last year shows alone.
+ */
+internal fun yearLabels(years: List<Int>, centres: List<Float>, width: Int, plot: Int, gap: Int): List<Int?> {
+    if (years.isEmpty()) return emptyList()
+    val perYear = if (years.size > 1) (centres.last() - centres.first()) / (years.last() - years.first()) else plot.toFloat()
+    val step = YEAR_STEPS.firstOrNull { it * perYear >= width + gap } ?: YEAR_STEPS.last()
+    val lefts: MutableList<Int?> = years.indices.map { i ->
+        if (years[i] % step != 0) null else (centres[i] - width / 2f).roundToInt().coerceIn(0, (plot - width).coerceAtLeast(0))
+    }.toMutableList()
+    // Moved in at an edge, a label may come too close to its neighbour: then the edge one goes.
+    val shown = lefts.indices.filter { lefts[it] != null }
+    if (shown.size > 1) {
+        val (a, b) = shown[0] to shown[1]
+        if (lefts[b]!! - (lefts[a]!! + width) < gap) lefts[a] = null
+        val (c, d) = shown[shown.size - 2] to shown.last()
+        if (lefts[c] != null && lefts[d]!! - (lefts[c]!! + width) < gap) lefts[d] = null
+    }
+    // A step no year in the window is a multiple of: the last year alone, so the dates are never blank.
+    if (lefts.all { it == null }) lefts[years.lastIndex] = (centres.last() - width / 2f).roundToInt().coerceIn(0, (plot - width).coerceAtLeast(0))
+    return lefts
+}
 
 /**
  * Where the labels centred at [centres], [widths] wide, go between a first label ending at [from] and a last one
