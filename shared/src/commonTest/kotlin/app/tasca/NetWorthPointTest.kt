@@ -2,10 +2,9 @@ package app.tasca
 
 import app.tasca.data.Account
 import app.tasca.data.CategoryKind
+import app.tasca.data.Closing
 import app.tasca.data.Defaults
 import app.tasca.data.Holding
-import app.tasca.data.HoldingPoint
-import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.NetWorthPoint
 import app.tasca.data.Portfolio
@@ -54,7 +53,7 @@ class NetWorthPointTest {
     }
 
     @Test fun aPointIsWhatAccountsAndTheNetWorthWidgetShow() = runTest {
-        val ids = fill()
+        fill()
         assertTrue(ledger.storePoint(day))
 
         val accounts = ledger.dao.balances().first()
@@ -65,19 +64,12 @@ class NetWorthPointTest {
         assertEquals(headline, point.figures, "the figures on top of Accounts")
         assertEquals(194_150, point.figures.valueCents, "Investments on Accounts")
         assertEquals("Net worth" to point.figures.netWorthCents, ledger.figureOf(WidgetFigure.NetWorth, accounts))
-        assertEquals(
-            listOf(
-                HoldingPoint(day, ids.broker, "NEW.MI", "New fund", 2.0, 20_000, 20_000, priced = false),
-                HoldingPoint(day, ids.broker, "VWRA.L", "All-World", 10.0, 150_000, 174_150, priced = true),
-            ),
-            ledger.dao.holdingPoints(),
-        )
     }
 
     @Test fun aDayKeepsItsFirstPointWhateverChangesLater() = runTest {
         val ids = fill()
         assertTrue(ledger.storePoint(day))
-        val first = ledger.dao.points() to ledger.dao.holdingPoints()
+        val first = ledger.dao.points()
 
         ledger.dao.upsertQuotes(listOf(Quote("VWRA.L", 250.0, 193.5, "USD", 0.9, 1)))
         ledger.dao.deleteHolding(ledger.dao.holdings().first { it.symbol == "NEW.MI" }.id)
@@ -85,11 +77,10 @@ class NetWorthPointTest {
         ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 4_000, date = day.plus(-3, DateTimeUnit.DAY), accountId = ids.main, categoryId = home))
 
         assertFalse(ledger.storePoint(day), "taken twice in a day")
-        assertEquals(first, ledger.dao.points() to ledger.dao.holdingPoints(), "the first values stay, and a back-dated entry changes nothing")
+        assertEquals(first, ledger.dao.points(), "the first values stay, and a back-dated entry changes nothing")
         assertTrue(ledger.storePoint(nextDay))
         // The Total loses the back-dated 40 €, the fund is gone, and the ETF is worth 10 × 250 $ × 0.9 = 2,250 €.
         assertEquals(NetWorth(57_500, 150_000, 75_000), ledger.dao.points().last().figures)
-        assertEquals(listOf("VWRA.L"), ledger.dao.holdingPoints().filter { it.date == nextDay }.map { it.symbol })
     }
 
     @Test fun nothingIsStoredWhileTascaHoldsNothing() = runTest {
@@ -101,7 +92,6 @@ class NetWorthPointTest {
         ledger.saveAccount(main.copy(initialCents = 500))
         assertTrue(ledger.storePoint(day), "an opening balance is something to show")
         assertEquals(listOf(NetWorthPoint(day, NetWorth(500, 0, 0))), ledger.dao.points())
-        assertEquals(emptyList(), ledger.dao.holdingPoints())
     }
 
     @Test fun eraseAllClearsThePoints() = runTest {
@@ -109,44 +99,27 @@ class NetWorthPointTest {
         ledger.storePoint(day)
         ledger.eraseAll()
         assertEquals(emptyList(), ledger.dao.points())
-        assertEquals(emptyList(), ledger.dao.holdingPoints())
     }
 
-    @Test fun anAccountWhoseHoldingsAreInAPointIsHiddenNotRemoved() = runTest {
-        val trial = ledger.saveAccount(Account(name = "Trial", color = 0))
-        ledger.dao.upsertHolding(Holding(accountId = trial, symbol = "X.MI", name = "X", quantity = 1.0, investedCents = 1_000))
+    @Test fun mergingAnInvestmentAccountAfterAPointKeepsTheTotal() = runTest {
+        val ids = fill()
         ledger.storePoint(day)
-        ledger.dao.deleteHolding(ledger.dao.holdings().single().id)
+        val before = ledger.dao.balances().first()
 
-        ledger.deleteAccount(trial)
-        assertEquals(listOf(true), ledger.dao.accounts().map { it.deleted })
-        assertEquals(listOf(trial), ledger.dao.holdingPoints().map { it.accountId })
+        ledger.deleteAccount(ids.broker, Closing.MergeInto(ids.main))
+        val after = ledger.dao.balances().first()
+        assertEquals(before.sumOf { it.balanceCents }, after.sumOf { it.balanceCents })
+        assertEquals(listOf("Main" to 209_000L, "Old" to 2_500L), after.map { it.name to it.balanceCents }, "Broker is gone, its money in Main")
+        assertEquals(listOf(ids.main), ledger.dao.holdings().map { it.accountId }.distinct())
+        assertEquals(1, ledger.dao.points().size, "the day's point stays as it was")
     }
 
-    @Test fun theDailySheetsHaveLiteralHeaders() = runTest {
+    @Test fun theDailySheetHasALiteralHeader() = runTest {
         fill()
         ledger.storePoint(day)
-        val sheets = ledger.exportBook("EUR")
-
-        val points = sheets.single { it.name == "Net worth by day" }
-        assertEquals(listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth"), points.rows[1].map { (it as Cell.Text).value })
-        assertEquals(listOf(Cell.Date(day), Cell.Num(415.0), Cell.Num(1_700.0), Cell.Num(241.5), Cell.Num(2_356.5)), points.rows[2])
-
-        val holdings = sheets.single { it.name == "Investments by day" }
-        assertEquals(
-            listOf("Day", "Account", "Account code", "Symbol", "Name", "Shares", "Total paid", "Market value"),
-            holdings.rows[1].map { (it as Cell.Text).value },
-        )
-        assertEquals(
-            listOf(Cell.Date(day), Cell.Text("Broker"), Cell.Text("A2"), Cell.Text("NEW.MI"), Cell.Text("New fund"), Cell.Num(2.0), Cell.Num(200.0), Cell.Empty),
-            holdings.rows[2],
-            "a holding with no price has no market value",
-        )
-    }
-
-    /** Each holding row with the code of its account in place of the id, which differs between phones. */
-    private suspend fun Ledger.recordedHoldings() = dao.accounts().associate { it.id to it.code }.let { codes ->
-        dao.holdingPoints().map { codes.getValue(it.accountId) to it.copy(accountId = 0) }
+        val sheet = ledger.exportBook("EUR").single { it.name == "Net worth by day" }
+        assertEquals(listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth"), sheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf(Cell.Date(day), Cell.Num(415.0), Cell.Num(1_700.0), Cell.Num(241.5), Cell.Num(2_356.5)), sheet.rows[2])
     }
 
     @Test fun aBackupBringsThePointsBackAndKeepsTheDaysThePhoneHas() = runTest {
@@ -156,7 +129,7 @@ class NetWorthPointTest {
         ledger.storePoint(nextDay)
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(ledger.exportBook("EUR"))))
         assertEquals(emptyList(), parsed.problems)
-        assertEquals(1, parsed.rows.size, "the daily sheets are not read as transactions")
+        assertEquals(1, parsed.rows.size, "the daily sheet is not read as transactions")
 
         val phone = inMemoryLedger()
         try {
@@ -169,7 +142,6 @@ class NetWorthPointTest {
                 phone.dao.points(),
                 "the day the phone has keeps its own point",
             )
-            assertEquals(ledger.recordedHoldings().filter { it.second.date == day }, phone.recordedHoldings())
             assertEquals(listOf("A1", "A2", "A3"), phone.dao.accounts().sortedBy { it.id }.map { it.code })
         } finally {
             phone.close()

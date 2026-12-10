@@ -60,18 +60,6 @@ data class BudgetSheetRow(val category: String, val monthlyCents: Long)
 /** One day's net worth point. */
 data class PointSheetRow(val day: LocalDate, val figures: NetWorth)
 
-/** A holding in one day's net worth point; [valueCents] is null when it had no price, so the point counted it at cost. */
-data class HoldingPointSheetRow(
-    val day: LocalDate,
-    val account: String,
-    val accountCode: String?,
-    val symbol: String,
-    val name: String,
-    val shares: Double,
-    val investedCents: Long,
-    val valueCents: Long?,
-)
-
 /** Everything a backup holds besides the transactions; empty in files from the previous app. */
 data class Config(
     val accounts: List<AccountSheetRow> = emptyList(),
@@ -83,7 +71,6 @@ data class Config(
     val settings: Map<String, String> = emptyMap(),
     val funds: List<FundSheetRow> = emptyList(),
     val points: List<PointSheetRow> = emptyList(),
-    val holdingPoints: List<HoldingPointSheetRow> = emptyList(),
 )
 
 data class ParsedWorkbook(val rows: List<SheetRow>, val problems: List<String>, val config: Config = Config())
@@ -138,17 +125,14 @@ object LedgerSheets {
     private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %", "Rejected ISIN")
 
     /**
-     * The daily net worth points, read by position. Their first column is "Day", not "Date", so that versions of the
-     * app from before these sheets don't read them as transactions. Net worth is written for reading only.
+     * The daily net worth points, read by position. The first column is "Day", not "Date", so that versions of the
+     * app from before this sheet don't read it as transactions. Net worth is written for reading only.
      */
     private val POINTS_HEADER = listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth")
-    /** Market value is blank for a holding that had no price that day. */
-    private val HOLDING_POINTS_HEADER = listOf("Day", "Account", "Account code", "Symbol", "Name", "Shares", "Total paid", "Market value")
 
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
     private val CONFIG_SHEETS = setOf(
-        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details",
-        "net worth by day", "investments by day",
+        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details", "net worth by day",
     )
 
     private fun table(name: String, header: List<String>, rows: List<List<Cell>>) =
@@ -209,12 +193,6 @@ object LedgerSheets {
             table("Net worth by day", POINTS_HEADER, config.points.map {
                 val f = it.figures
                 listOf(Cell.Date(it.day), money(f.cashCents), money(f.investedCents), money(f.gainCents), money(f.netWorthCents))
-            }),
-            table("Investments by day", HOLDING_POINTS_HEADER, config.holdingPoints.map {
-                listOf(
-                    Cell.Date(it.day), text(it.account), text(it.accountCode), text(it.symbol), text(it.name), Cell.Num(it.shares),
-                    money(it.investedCents), it.valueCents?.let { value -> money(value) } ?: Cell.Empty,
-                )
             }),
         )
     }
@@ -358,24 +336,7 @@ object LedgerSheets {
             }
             PointSheetRow(day, NetWorth(Money.fromDouble(cash), Money.fromDouble(invested), Money.fromDouble(gain)))
         }
-        val holdingPoints = body(sheets, "Investments by day", "Day").mapIndexedNotNull { i, r ->
-            fun at(c: Int) = r.getOrNull(c) ?: Cell.Empty
-            val day = dateOf(at(0))
-            val shares = at(5).num()
-            val paid = at(6).num()
-            val value = at(7).num()
-            val account = at(1).text()
-            val symbol = at(3).text()
-            if (day == null || account.isEmpty() || symbol.isEmpty() || shares == null || paid == null || (value == null && at(7).text().isNotEmpty())) {
-                problems += "Investments by day row ${i + 3}: unreadable"
-                return@mapIndexedNotNull null
-            }
-            HoldingPointSheetRow(
-                day, account, at(2).text().ifEmpty { null }, symbol, at(4).text().ifEmpty { symbol }, shares,
-                Money.fromDouble(paid), value?.let(Money::fromDouble),
-            )
-        }
-        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points, holdingPoints))
+        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points))
     }
 
     private fun Field.matches(s: String) = names.contains(s.trim().lowercase())

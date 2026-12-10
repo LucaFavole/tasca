@@ -10,32 +10,40 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import app.tasca.data.Ledger
 import app.tasca.data.get
+import app.tasca.domain.today
 import app.tasca.ui.DailyPoint
 import app.tasca.ui.Settings
 import app.tasca.ui.get
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.LocalDate
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /**
  * Once a day at 23:00: records the regular payments due today, then takes the day's net worth point if Tasca hasn't
- * yet, with the last prices when no fresh ones come. Each run books the next one for the following 23:00, so the time
- * never drifts. The reminder has a job of its own, [ReminderWorker], so the time picked for it never moves this one.
+ * yet: it tries a price update first, and uses the last prices only when that fails. A run that Doze held past
+ * midnight does this for the day it was booked for, then records what falls due on the new day. Each run books the
+ * next one for the following 23:00, so the time never drifts. The reminder has a job of its own, [ReminderWorker], so
+ * the time picked for it never moves this one.
  */
 class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         val ledger = Ledger.get(applicationContext)
+        val day = Daily.bookedDay(inputData, today())
+        ledger.postDueRecurring(day)
+        DailyPoint.take(ledger, Settings.get(applicationContext), lastChance = true, day = day)
         ledger.postDueRecurring()
         LeftWidget.refresh(applicationContext)
         RecentWidget.refresh(applicationContext)
-        DailyPoint.take(ledger, Settings.get(applicationContext), lastChance = true)
         Result.success()
     } catch (e: Exception) {
         if (e is CancellationException) throw e
@@ -76,13 +84,25 @@ internal fun nextAt(now: ZonedDateTime, at: LocalTime): ZonedDateTime {
 
 object Daily {
     private val AT: LocalTime = LocalTime.of(23, 0)
+    /** The input that carries the day a run is booked for, as yyyy-MM-dd. */
+    private const val DAY = "day"
 
     /** [ExistingWorkPolicy.KEEP] leaves a run that is already booked alone, so calling it on every launch is safe. */
     fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val now = ZonedDateTime.now()
-        val run = OneTimeWorkRequestBuilder<DailyWorker>().setInitialDelay(Duration.between(now, nextAt(now, AT))).build()
+        val run = OneTimeWorkRequestBuilder<DailyWorker>()
+            .setInitialDelay(Duration.between(now, nextAt(now, AT)))
+            .setInputData(input(now))
+            .build()
         WorkManager.getInstance(context).enqueueUniqueWork("daily", policy, run)
     }
+
+    /** The input of the run booked at [now]: the day of the next 23:00. */
+    internal fun input(now: ZonedDateTime): Data = workDataOf(DAY to nextAt(now, AT).toLocalDate().toString())
+
+    /** The day the run with [input] was booked for, never after [today]; [today] for a run booked without one. */
+    internal fun bookedDay(input: Data, today: LocalDate): LocalDate =
+        input.getString(DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { minOf(it, today) } ?: today
 }
 
 object Reminder {

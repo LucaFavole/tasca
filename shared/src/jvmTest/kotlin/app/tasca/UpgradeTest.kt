@@ -101,7 +101,7 @@ class UpgradeTest {
         assertUpgraded(file)
     }
 
-    @Test fun aVersion5DatabaseKeepsItsDataAndGetsTheNetWorthTables() = runTest {
+    @Test fun aVersion5DatabaseKeepsItsDataAndGetsTheNetWorthTable() = runTest {
         val file = oldDatabase(5) {
             execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code) VALUES (1, 'Main', 0, 'wallet', 100000, 0, 'A1')")
             execSQL("INSERT INTO holding (id, accountId, symbol, name, quantity, investedCents) VALUES (1, 1, 'SPYY.DE', 'SPDR ACWI', 2.0, 50000)")
@@ -111,10 +111,8 @@ class UpgradeTest {
         try {
             assertEquals(listOf(100_000L), ledger.dao.balances().first().map { it.balanceCents })
             assertEquals(emptyList(), ledger.dao.points())
-            assertEquals(emptyList(), ledger.dao.holdingPoints())
             assertTrue(ledger.storePoint(LocalDate(2026, 12, 10)))
             assertEquals(listOf(NetWorth(50_000, 50_000, 10_000)), ledger.dao.points().map { it.figures })
-            assertEquals(listOf(60_000L), ledger.dao.holdingPoints().map { it.valueCents })
         } finally {
             ledger.close()
         }

@@ -21,7 +21,6 @@ import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
 import app.tasca.io.Config
 import app.tasca.io.FundSheetRow
-import app.tasca.io.HoldingPointSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
@@ -29,6 +28,7 @@ import app.tasca.io.PointSheetRow
 import app.tasca.io.ExtraEtfClient
 import app.tasca.io.FundName
 import app.tasca.io.Http
+import app.tasca.io.NoResponse
 import app.tasca.io.OnvistaClient
 import app.tasca.io.RecurringSheetRow
 import app.tasca.io.SheetRow
@@ -48,7 +48,7 @@ import kotlin.time.Clock
 @Database(
     entities = [
         Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class,
-        NetWorthPoint::class, HoldingPoint::class,
+        NetWorthPoint::class,
     ],
     version = 6,
     exportSchema = true,
@@ -102,6 +102,12 @@ sealed interface Closing {
      */
     data class MergeInto(val accountId: Long) : Closing
 }
+
+/**
+ * A price refresh got no price for any held symbol. [answered] is whether Yahoo answered at least one request, such
+ * as with "no such symbol", rather than the network giving no response at all.
+ */
+class NoPrices(val answered: Boolean, cause: Throwable) : Exception("No price for any held symbol", cause)
 
 /** Where fund data comes from. */
 enum class FundSource(val label: String) { YAHOO("Yahoo Finance"), EXTRA_ETF("extraETF"), ONVISTA("onvista") }
@@ -161,8 +167,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         "A" + ((accounts.mapNotNull { it.code.removePrefix("A").toIntOrNull() }.maxOrNull() ?: 0) + 1)
 
     /**
-     * Removes an unused account; an account with history is hidden instead, so its history stays intact. Its history
-     * includes its holdings in past net worth points.
+     * Removes an unused account; an account with history is hidden instead, so its history stays intact.
      * [closing] first deals with what it holds; without one, its balance stays in the Total. An account already
      * deleted can be closed again this way, which is how a balance left in the Total is settled later.
      */
@@ -189,42 +194,49 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 dao.addToOpening(to, dao.accounts().first { it.id == id }.initialCents)
             }
         }
-        if (dao.accountUsage(id) == 0 && dao.holdingCount(id) == 0 && dao.holdingPointCount(id) == 0) dao.removeAccount(id)
+        if (dao.accountUsage(id) == 0 && dao.holdingCount(id) == 0) dao.removeAccount(id)
         else {
             dao.hideAccount(id)
             dao.pauseRecurringOf(id)
         }
     }
 
-    /** Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that failed. */
+    /**
+     * Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that
+     * failed, which keep their last price; throws [NoPrices] when none got a price.
+     */
     suspend fun refreshQuotes(appCurrency: String): List<String> {
         val rates = HashMap<String, Double>()
         val failed = mutableListOf<String>()
         var lastError: Throwable? = null
+        var answered = false
         val symbols = dao.heldSymbols()
         val quotes = symbols.mapNotNull { symbol ->
             runCatching {
                 val p = yahoo.price(symbol)
+                answered = true
                 val rate = rates.getOrPut(p.currency) { yahoo.rate(p.currency, appCurrency) }
                 Quote(symbol, p.price, p.previousClose, p.currency, rate, Clock.System.now().toEpochMilliseconds())
-            }.onFailure { failed += symbol; lastError = it }.getOrNull()
+            }.onFailure {
+                failed += symbol
+                lastError = it
+                if (it !is NoResponse) answered = true
+            }.getOrNull()
         }
-        if (symbols.isNotEmpty() && quotes.isEmpty()) throw lastError!!
+        if (symbols.isNotEmpty() && quotes.isEmpty()) throw NoPrices(answered, lastError!!)
         dao.upsertQuotes(quotes)
         return failed
     }
 
     /**
-     * Stores [day]'s net worth point, the figures on top of Accounts, and a row for each holding, at the prices stored
-     * now. A day keeps the first point stored for it, and nothing is stored while there is nothing to show: no
-     * transaction, no holding and no opening balance. Returns whether it stored the point.
+     * Stores [day]'s net worth point, the figures on top of Accounts at the prices stored now. A day keeps the first
+     * point stored for it, and nothing is stored while there is nothing to show: no transaction, no holding and no
+     * opening balance. Returns whether it stored the point.
      */
     suspend fun storePoint(day: LocalDate): Boolean = transaction {
         if (dao.hasPoint(day) || !dao.holdsAnything()) return@transaction false
-        val holdings = dao.holdings()
-        val quotes = dao.quotes().associateBy { it.symbol }
-        dao.insertPoints(listOf(NetWorthPoint(day, NetWorth.of(dao.balanceList(), Portfolio.of(holdings, quotes)))))
-        dao.insertHoldingPoints(HoldingPoint.of(day, holdings, quotes))
+        val portfolio = Portfolio.of(dao.holdings(), dao.quotes().associateBy { it.symbol })
+        dao.insertPoints(listOf(NetWorthPoint(day, NetWorth.of(dao.balanceList(), portfolio))))
         true
     }
 
@@ -380,7 +392,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     suspend fun eraseAll() = transaction {
         dao.clearHoldings(); dao.clearTxns(); dao.clearRecurring(); dao.clearBudgets(); dao.clearAccounts(); dao.clearCategories()
-        dao.clearFunds(); dao.clearPoints(); dao.clearHoldingPoints()
+        dao.clearFunds(); dao.clearPoints()
     }
 
     /**
@@ -394,7 +406,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
      * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
      * ISIN each fill in only a symbol the phone has none set for yet. Net worth points come in by day: a day the
-     * phone already has keeps its own point and holdings, and nothing is ever deleted.
+     * phone already has keeps its own point, and nothing is ever deleted.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -464,14 +476,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             if (accountId in empty) dao.upsertHolding(Holding(0, accountId, h.symbol, h.name, h.quantity, h.investedCents))
             else kept += accountId
         }
-        val pointDays = dao.points().map { it.date }.toSet()
-        dao.insertPoints(config.points.filter { it.day !in pointDays }.map { NetWorthPoint(it.day, it.figures) })
-        dao.insertHoldingPoints(config.holdingPoints.filter { it.day !in pointDays }.map {
-            HoldingPoint(
-                it.day, account(it.account, it.accountCode), it.symbol, it.name, it.shares, it.investedCents,
-                it.valueCents ?: it.investedCents, priced = it.valueCents != null,
-            )
-        })
+        dao.insertPoints(config.points.map { NetWorthPoint(it.day, it.figures) })
         dao.insertTxns(toInsert)
 
         val recurring = dao.allRecurring().map { listOf(it.name.lowercase(), it.kind, it.accountId, it.startDate) }.toMutableSet()
@@ -531,12 +536,6 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 settings = settings,
                 funds = dao.funds().filter { !it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
                 points = dao.points().map { PointSheetRow(it.date, it.figures) },
-                holdingPoints = dao.holdingPoints().map {
-                    val a = byId.getValue(it.accountId)
-                    HoldingPointSheetRow(
-                        it.date, a.name, a.code, it.symbol, it.name, it.shares, it.investedCents, if (it.priced) it.valueCents else null,
-                    )
-                },
             ),
         )
     }
