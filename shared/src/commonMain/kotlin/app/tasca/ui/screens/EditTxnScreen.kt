@@ -244,7 +244,7 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
             DraftFields(vm, draft)
             if (txnId == null) {
                 Label("Repeat")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(repeat == null, { repeat = null }, label = { Text("Never") })
                     listOf(Frequency.WEEKLY, Frequency.MONTHLY, Frequency.YEARLY).forEach { f ->
                         FilterChip(repeat == f, { repeat = f }, label = { Text(f.label) })
@@ -472,7 +472,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         val today = today()
         val yesterday = today.minus(1, DateTimeUnit.DAY)
         // At large text a chip that doesn't fit beside the others moves to the next line instead of breaking its word.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(draft.date == today, { draft.date = today }, label = { Text("Today") })
             FilterChip(draft.date == yesterday, { draft.date = yesterday }, label = { Text("Yesterday") })
             val custom = draft.date != today && draft.date != yesterday
@@ -620,7 +620,8 @@ fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Bo
         draft.expr = typed
     }
     // Every key is 44 dp tall, or as tall as its label's line when the phone's text size needs more, so the digits keep
-    // that size and are never cut off. The line has room above and below a digit, so the label needs no padding.
+    // that size and are never cut off. The line has room above and below a digit, so the label needs no padding. Where
+    // the font's own height sets the line, as on the desktop, it passes 44 dp from about 170 %.
     val keyLabel = MaterialTheme.typography.labelLarge.copy(fontSize = 20.sp)
     val measurer = rememberTextMeasurer()
     val keyHeight = with(LocalDensity.current) { maxOf(44.dp, measurer.measure("0", keyLabel).size.height.toDp()) }
