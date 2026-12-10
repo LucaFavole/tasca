@@ -24,6 +24,8 @@ import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.LearnedGuesser
 import app.tasca.domain.InsightsCalc
 import app.tasca.domain.MonthRecap
+import app.tasca.domain.NetWorthLine
+import app.tasca.domain.NetWorthRange
 import app.tasca.domain.Recap
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
@@ -308,6 +310,32 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             dao.categoryTotals(TxnKind.EXPENSE, p.start, p.end, acc)
         }
         .state(emptyList())
+
+    /** The daily net worth points, oldest first, for the chart in Stats. */
+    val netWorthKnown = Known()
+    val netWorthPoints = netWorthKnown.track(dao.pointsFlow()).state(emptyList())
+
+    private val _netWorthLines = MutableStateFlow(stored.netWorthLines)
+    /** The lines the net worth chart draws, kept in Settings; never empty. */
+    val netWorthLines = _netWorthLines.asStateFlow()
+
+    /** Turns [line] on or off, unless it is the only line on, which stays. */
+    fun toggleNetWorthLine(line: NetWorthLine) {
+        val lines = _netWorthLines.value
+        val next = if (line in lines) lines - line else lines + line
+        if (next.isEmpty()) return
+        _netWorthLines.value = next
+        save { it.copy(netWorthLines = next) }
+    }
+
+    private val _netWorthRange = MutableStateFlow(stored.netWorthRange)
+    /** The range picked for the net worth chart, kept in Settings. */
+    val netWorthRange = _netWorthRange.asStateFlow()
+
+    fun setNetWorthRange(range: NetWorthRange) {
+        _netWorthRange.value = range
+        save { it.copy(netWorthRange = range) }
+    }
 
     /** How many complete months the Stats averages look back over. */
     val statsRange = MutableStateFlow(StatsRange.last(6))

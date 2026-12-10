@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
 import app.tasca.domain.CategoryMonth
@@ -98,6 +99,10 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val picked by vm.statsMonth.collectAsStateWithLifecycle()
     val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
+    val points by vm.netWorthPoints.collectAsStateWithLifecycle()
+    val pointsKnown by vm.netWorthKnown.state.collectAsStateWithLifecycle()
+    val lines by vm.netWorthLines.collectAsStateWithLifecycle()
+    val worthRange by vm.netWorthRange.collectAsStateWithLifecycle()
 
     Column {
         TopRow(
@@ -121,6 +126,9 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
             settings = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
         )
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (Features.netWorthChart && pointsKnown) item {
+                NetWorthCard(points, allAccounts = selected != null, lines, worthRange, vm::toggleNetWorthLine, vm::setNetWorthRange)
+            }
             if (ins == null) return@LazyColumn
             item { ThisMonth(ins) }
             item { Months(range, totals, month) { vm.statsMonth.value = it } }

@@ -8,4 +8,10 @@ object Features {
      * assigns it.
      */
     var investmentBreakdown = true
+
+    /**
+     * The net worth chart at the top of Stats. Off, the card is gone, while the daily points are still taken and kept
+     * in the backup. A `var` only so tests can turn it off; the app never assigns it.
+     */
+    var netWorthChart = true
 }
