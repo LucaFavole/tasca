@@ -54,6 +54,8 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 Or copy the APK to the phone, open it there, and allow your file manager to install apps.
 
+On an iPhone without a Mac, a workflow builds an unsigned `Tasca.ipa` on GitHub, and Sideloadly installs it from Windows with a free Apple Account. See "Install on an iPhone without a Mac" in `docs/ios-testing.md`.
+
 ## Build
 
 You need JDK 17 or newer and the Android SDK with platform 37. Point Gradle at the SDK with `ANDROID_HOME`, or with `sdk.dir` in a `local.properties` file at the repository root.
