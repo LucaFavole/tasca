@@ -9,9 +9,9 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
 import kotlin.math.roundToInt
 
-/** What the month recap card says about a month that has ended. */
+/** The month recap's verdict on a month that has ended: its spending against a usual month. */
 sealed interface Recap {
-    /** The month the card is about. */
+    /** The month the recap is about. */
     val month: YearMonth
     /** The counted categories that took the most in [month], largest first: one or two names. */
     val top: List<String>
@@ -31,7 +31,7 @@ sealed interface Recap {
         val usualOf: Int,
     ) : Recap
 
-    /** At least [MonthRecap.THRESHOLD_PCT]% over a usual month. It carries no figure on purpose: the card shows none. */
+    /** At least [MonthRecap.THRESHOLD_PCT]% over a usual month. It carries no figure on purpose: the recap shows none. */
     data class More(
         override val month: YearMonth, override val top: List<String>, override val rent: String?, override val losses: String?,
         val usualOf: Int,
@@ -61,17 +61,15 @@ object MonthRecap {
     const val USUAL_MONTHS = 6
     const val MIN_USUAL_MONTHS = 3
 
-    /** The first and last day of the rows [of] needs for [month]: the 12 months before it, and the month itself. */
+    /** The first and last day of the rows [judge] needs for [month]: the 12 months before it, and the month itself. */
     fun window(month: YearMonth): Pair<LocalDate, LocalDate> = month.minus(LOOKBACK_MONTHS, DateTimeUnit.MONTH).firstDay to month.lastDay
 
     /**
-     * The recap of [month] from [rows], each category's expenses per month as `dao.categoryMonths` gives them over
-     * [window]. Rows of [rent] and [losses] are left out. Null when there is nothing to recap: [month] has no counted
-     * expense, or nothing was counted in the 12 months before it (the first month of use).
+     * The verdict on [month] from [rows], each category's expenses per month as `dao.categoryMonths` gives them over
+     * [window], with the months its usual month is the middle of, which the recap's moves compare each category with.
+     * Rows of [rent] and [losses] are left out. Null when there is nothing to judge: [month] has no counted expense, or
+     * nothing was counted in the 12 months before it (the first month of use).
      */
-    fun of(month: YearMonth, rows: List<CategoryMonth>, rent: Category?, losses: Category?): Recap? = judge(month, rows, rent, losses)?.recap
-
-    /** [of], with the months the usual month was the middle of, which the recap's moves compare each category with. */
     fun judge(month: YearMonth, rows: List<CategoryMonth>, rent: Category?, losses: Category?): Judged? {
         val leftOut = setOfNotNull(rent?.id, losses?.id)
         val byMonth = rows.filter { it.categoryId !in leftOut }.groupBy { it.month }

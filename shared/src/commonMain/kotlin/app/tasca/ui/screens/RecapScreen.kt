@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
@@ -40,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -65,15 +67,22 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.tasca.domain.Biggest
 import app.tasca.domain.CategoryShare
 import app.tasca.domain.Money
@@ -86,19 +95,24 @@ import app.tasca.domain.RecapPage
 import app.tasca.domain.monthName
 import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.LocalReduceMotion
+import app.tasca.ui.backClosesPages
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.chartColors
 import app.tasca.ui.formatDate
+import app.tasca.ui.keepEdgeGesturesOff
 import app.tasca.ui.percent
 import app.tasca.ui.signedAmountText
 import app.tasca.ui.theme.LocalMoneyColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.atTime
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -114,25 +128,42 @@ internal fun RecapScreen(review: MonthReview, celebrate: () -> Boolean, onClose:
     val pager = rememberPagerState { review.pages.size }
     val still = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
-    val close by rememberUpdatedState(onClose)
+    val onClosed by rememberUpdatedState(onClose)
+    // Once closing has started, Back and a second tap are the screen's below, during the fade out.
+    var closing by remember { mutableStateOf(false) }
+    fun close() {
+        if (closing) return
+        closing = true
+        onClosed()
+    }
     fun go(page: Int) {
         if (page in review.pages.indices) scope.launch { if (still) pager.scrollToPage(page) else pager.animateScrollToPage(page) }
     }
-    // Deprecated for NavigationEventHandler, as on Home: on Android this is androidx.activity's BackHandler.
+    // Deprecated for NavigationEventHandler, as on Home: on Android this is androidx.activity's BackHandler. On iPhone
+    // Back is the swipe from the left edge, which is taken and does nothing, so that the recap isn't left by accident.
     @Suppress("DEPRECATION")
-    BackHandler { close() }
+    BackHandler(enabled = !closing) { if (backClosesPages) close() }
     val limit = with(LocalDensity.current) { PULL_TO_CLOSE.toPx() }
     val pull = remember(limit, still) { PullDown(limit, still) { close() } }
+    val titles = review.pages.map { it.title(review.month) }
     Surface(Modifier.fillMaxSize().graphicsLayer { translationY = pull.offset }.nestedScroll(pull), color = MaterialTheme.colorScheme.background) {
         Box {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Progress(pager.currentPage, review.pages.size, Modifier.weight(1f))
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close recap") }
+                    Progress(pager.currentPage, titles, Modifier.weight(1f))
+                    IconButton(onClick = ::close) { Icon(Icons.Outlined.Close, "Close recap") }
                 }
                 HorizontalPager(
                     pager,
-                    Modifier.weight(1f).fillMaxWidth().pointerInput(review.pages.size, still) {
+                    Modifier.weight(1f).fillMaxWidth().keepEdgeGesturesOff()
+                        .semantics {
+                            // What a tap on either side does, for a screen reader.
+                            customActions = listOfNotNull(
+                                CustomAccessibilityAction("Next page") { go(pager.currentPage + 1); true }.takeIf { pager.currentPage < review.pages.lastIndex },
+                                CustomAccessibilityAction("Previous page") { go(pager.currentPage - 1); true }.takeIf { pager.currentPage > 0 },
+                            )
+                        }
+                        .pointerInput(review.pages.size, still) {
                         detectTapGestures { at ->
                             when {
                                 at.x < size.width / 3f -> go(pager.currentPage - 1)
@@ -145,7 +176,7 @@ internal fun RecapScreen(review: MonthReview, celebrate: () -> Boolean, onClose:
                     PageLayout(
                         review.month, page.title(review.month),
                         footer = if (i == review.pages.lastIndex) {
-                            { FilledTonalButton(onClick = onClose, Modifier.fillMaxWidth()) { Text("Done") } }
+                            { FilledTonalButton(onClick = ::close, Modifier.fillMaxWidth()) { Text("Done") } }
                         } else null,
                     ) {
                         when (page) {
@@ -202,12 +233,19 @@ private class PullDown(private val limit: Float, private val still: Boolean, pri
     }
 }
 
-/** One segment per page, filled up to the [current] one. */
+/** One segment per page, filled up to the [current] one; a screen reader hears the page's number and title as it changes. */
 @Composable
-private fun Progress(current: Int, count: Int, modifier: Modifier) {
+private fun Progress(current: Int, titles: List<String>, modifier: Modifier) {
     val filled = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
-    Row(modifier.clearAndSetSemantics { contentDescription = "Page ${current + 1} of $count" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val count = titles.size
+    Row(
+        modifier.clearAndSetSemantics {
+            contentDescription = "Page ${current + 1} of $count, ${titles[current]}"
+            liveRegion = LiveRegionMode.Polite
+        },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         repeat(count) { i ->
             Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (i <= current) filled else track))
         }
@@ -308,7 +346,7 @@ internal fun verdictWords(recap: Recap, hidden: Boolean): VerdictWords {
             usual(recap.usualOf),
         )
         is Recap.Usual -> VerdictWords(null, "A usual month for spending.", "The most went to ${names(recap.top)}.", usual(recap.usualOf))
-        is Recap.More -> VerdictWords(null, "The most went to ${names(recap.top)}.", "See where it went on the next page.", usual(recap.usualOf))
+        is Recap.More -> VerdictWords(null, "More than a usual month.", "The most went to ${names(recap.top)}.", usual(recap.usualOf))
         is Recap.NoVerdict -> VerdictWords(
             null, "See where it went on the next page.", null,
             when (recap.why) {
@@ -367,7 +405,8 @@ private fun MovesCard(title: String, moves: List<Move>, arrow: ImageVector) {
         moves.forEachIndexed { i, m ->
             if (i > 0) Spacer(Modifier.height(12.dp))
             val usual = when {
-                m.usualCents == 0L -> "New this month"
+                m.new -> "New this month"
+                m.usualCents == 0L -> "Usually nothing"
                 hidden -> null
                 else -> "A usual month: ${Money.format(m.usualCents, compact = true)}"
             }
@@ -376,12 +415,16 @@ private fun MovesCard(title: String, moves: List<Move>, arrow: ImageVector) {
     }
 }
 
-/** How much [m] moved: its change in euros, or in percent of its usual month while amounts are hidden; "New" from nothing. */
+/**
+ * How much [m] moved: its change in euros, or in percent of its usual month while amounts are hidden. From a usual
+ * month of nothing there is no percent: "New" when it never had any, else "Up".
+ */
 internal fun moveText(m: Move, hidden: Boolean): String {
     val sign = if (m.cents >= m.usualCents) "+" else "−"
     val change = abs(m.cents - m.usualCents)
     return when {
-        hidden && m.usualCents == 0L -> "New"
+        hidden && m.new -> "New"
+        hidden && m.usualCents == 0L -> "Up"
         hidden -> sign + percent(change * 100.0 / m.usualCents, 0)
         else -> sign + Money.format(change, compact = true)
     }
@@ -472,7 +515,6 @@ private fun NetWorthPage(page: RecapPage.NetWorthMonth, month: YearMonth) {
     val hidden = LocalAmountsHidden.current
     val income = LocalMoneyColors.current.income
     val change = page.end.netWorthCents - page.start.netWorthCents
-    val before = monthName(month.minus(1, DateTimeUnit.MONTH).month).replaceFirstChar(Char::uppercase)
     val pct = if (page.start.netWorthCents != 0L) change * 100.0 / abs(page.start.netWorthCents) else null
     val pctText = pct?.let { (if (it >= 0) "+" else "−") + percent(abs(it), 1) }
     val big = if (hidden) pctText else Money.signed(change)
@@ -481,7 +523,7 @@ private fun NetWorthPage(page: RecapPage.NetWorthMonth, month: YearMonth) {
         Spacer(Modifier.height(4.dp))
     }
     Text(
-        listOfNotNull(if (hidden) null else pctText, "since the end of $before").joinToString(" "),
+        listOfNotNull(if (hidden) null else pctText, netWorthSince(page, month)).joinToString(" "),
         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(16.dp))
@@ -513,6 +555,14 @@ private fun NetWorthPage(page: RecapPage.NetWorthMonth, month: YearMonth) {
         }
     }
 }
+
+/**
+ * Where the net worth page's change counts from: the end of the month before, or, when the first point is in the
+ * month itself, that point's day.
+ */
+internal fun netWorthSince(page: RecapPage.NetWorthMonth, month: YearMonth): String =
+    if (page.startDate < month.firstDay) "since the end of ${monthName(month.minus(1, DateTimeUnit.MONTH).month).replaceFirstChar(Char::uppercase)}"
+    else "since ${formatDate(page.startDate.atTime(0, 0), "d MMM")}"
 
 /** The first part of a bar in [first], the rest in [rest]. */
 @Composable
@@ -612,8 +662,8 @@ private fun BiggestCard(b: Biggest, spent: Long, rent: String?, hidden: Boolean)
 }
 
 /**
- * [month] as a small grid of dots, a week a row from Monday, with the [spending] days filled in the primary colour.
- * Only a picture: the number above it says it.
+ * [month] as a grid of dots across the card, a week a row from Monday under the weekdays' initials in the phone's
+ * language, with the [spending] days filled in the primary colour. Only a picture: the number above it says it.
  */
 @Composable
 private fun MonthDots(spending: Set<Int>, days: Int, month: YearMonth) {
@@ -621,31 +671,47 @@ private fun MonthDots(spending: Set<Int>, days: Int, month: YearMonth) {
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val skip = month.firstDay.dayOfWeek.ordinal
     val rows = (skip + days + 6) / 7
-    Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        repeat(rows) { r ->
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(7) { c ->
-                    val day = r * 7 + c - skip + 1
-                    Box(Modifier.size(12.dp).clip(CircleShape).background(if (day !in 1..days) Color.Transparent else if (day in spending) filled else empty))
+    // A known Monday and the six days after it, named as the phone names them, as narrowly as it can.
+    val initials = remember { (0..6).map { formatDate(LocalDate(2024, 1, 1).plus(it, DateTimeUnit.DAY).atTime(0, 0), "EEEEE") } }
+    BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
+        // Two thirds of a column, up to 32 dp: about 32 dp on a 411 dp phone, smaller on a narrower one.
+        val dot = minOf(maxWidth / 7 * 0.66f, 32.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row {
+                initials.forEach {
+                    Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(filled))
-            Spacer(Modifier.width(6.dp))
-            Text("A day with spending", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            repeat(rows) { r ->
+                Row {
+                    repeat(7) { c ->
+                        val day = r * 7 + c - skip + 1
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            if (day in 1..days) Box(Modifier.size(dot).clip(CircleShape).background(if (day in spending) filled else empty))
+                        }
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(filled))
+                Spacer(Modifier.width(6.dp))
+                Text("A day with spending", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 /**
  * Confetti over the cover the first time [month] shows as good, after [celebrate] says so, unless the phone reduces
- * motion. [celebrate] is asked either way, so that with reduced motion the moment is spent too.
+ * motion. [celebrate] is asked either way, once the recap is in front, so that with reduced motion the moment is spent too.
  */
 @Composable
 private fun ConfettiOnce(month: YearMonth, celebrate: () -> Boolean, still: Boolean, modifier: Modifier) {
     val burst = remember(month) { Animatable(0f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(month) {
+        // Only once the recap is on screen and in front: never spent out of sight.
+        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
         if (celebrate() && !still) burst.animateTo(1f, tween(1600, easing = LinearEasing))
     }
     // Composed only while the burst is under way, and recomposed only as it starts and ends.

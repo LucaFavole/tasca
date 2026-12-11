@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -170,9 +171,12 @@ class RecapTest {
     /** Taps on the UI thread, where Navigation can start a screen. */
     private fun ComposeUiTest.tap(description: String) = onNode(hasContentDescription(description)).performSemanticsAction(SemanticsActions.OnClick)
 
-    /** The page on show, as the progress bar reads it: "Page 2 of 4". */
-    private fun ComposeUiTest.page(): String =
+    /** What the progress bar says, such as "Page 2 of 4, Where it went". */
+    private fun ComposeUiTest.progress(): String =
         onNode(hasContentDescription("Page ", substring = true)).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+
+    /** The page on show, as the progress bar numbers it: "Page 2 of 4". */
+    private fun ComposeUiTest.page(): String = progress().substringBefore(",")
 
     private fun ComposeUiTest.next() {
         onRoot().performTouchInput { swipeLeft() }
@@ -188,7 +192,7 @@ class RecapTest {
 
     @Test fun eachStateOpensByItselfWithItsWords() {
         for (variant in listOf(Last.GOOD, Last.USUAL, Last.MORE, Last.THIN, Last.SHORT)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            val vm = AppViewModel(ledger(variant), tempSettings())
+            val vm = AppViewModel(ledger(variant), tempSettings(recap = true))
             showApp(vm)
             assertOpens(expected(variant))
             assertEquals(RecapPage.Verdict(expected(variant)), vm.lastRecap.value!!.pages.first())
@@ -197,7 +201,7 @@ class RecapTest {
 
     @Test fun noRecapForAnEmptyOrFirstMonth() {
         for (variant in listOf(Last.NONE, Last.FIRST)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            val vm = AppViewModel(ledger(variant), tempSettings())
+            val vm = AppViewModel(ledger(variant), tempSettings(recap = true))
             showApp(vm)
             assertNoRecap()
             assertEquals(null, vm.lastRecap.value)
@@ -216,7 +220,7 @@ class RecapTest {
         )
         for ((way, close) in ways) {
             val ledger = ledger(Last.GOOD)
-            val settings = tempSettings()
+            val settings = tempSettings(recap = true)
             runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
                 showApp(AppViewModel(ledger, settings))
                 assertOpens(expected(Last.GOOD))
@@ -234,7 +238,7 @@ class RecapTest {
     }
 
     @Test fun aShortSwipeDownLeavesItOpen() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        showApp(AppViewModel(ledger(Last.GOOD), tempSettings()))
+        showApp(AppViewModel(ledger(Last.GOOD), tempSettings(recap = true)))
         assertOpens(expected(Last.GOOD))
         onRoot().performTouchInput { swipeDown(startY = height * 0.4f, endY = height * 0.4f + 100f) }
         waitForIdle()
@@ -242,7 +246,7 @@ class RecapTest {
     }
 
     @Test fun settingsReopensItAndWithTheSwitchOffItWaitsThere() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        val vm = AppViewModel(ledger(Last.USUAL), tempSettings())
+        val vm = AppViewModel(ledger(Last.USUAL), tempSettings(recap = true))
         vm.setMonthRecap(false)
         showApp(vm)
         assertNoRecap()
@@ -257,7 +261,7 @@ class RecapTest {
     }
 
     @Test fun settingsSaysWhenThereIsNothingToShow() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        showApp(AppViewModel(ledger(Last.NONE), tempSettings()))
+        showApp(AppViewModel(ledger(Last.NONE), tempSettings(recap = true)))
         waitFor("Expenses")
         tap("Settings")
         waitFor("Default accounts")
@@ -266,7 +270,7 @@ class RecapTest {
     }
 
     @Test fun rentIsLeftOutAndCanBeChanged() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        val vm = AppViewModel(ledger(Last.USUAL), tempSettings())
+        val vm = AppViewModel(ledger(Last.USUAL), tempSettings(recap = true))
         showApp(vm)
         assertOpens(expected(Last.USUAL))
         tap("Close recap")
@@ -289,7 +293,7 @@ class RecapTest {
     @Test fun pagesWithoutDataAreLeftOut() {
         runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
             // No pay and no net worth points: the verdict, where it went, the spending and the extras.
-            showApp(AppViewModel(ledger(Last.GOOD), tempSettings()))
+            showApp(AppViewModel(ledger(Last.GOOD), tempSettings(recap = true)))
             assertOpens(expected(Last.GOOD))
             assertEquals("Page 1 of 4", page())
             val titles = listOf("$lastName is done", "Where it went", "Earned, spent, saved", "Net worth", "Also in $lastName")
@@ -302,14 +306,14 @@ class RecapTest {
             assertEquals("Page 4 of 4", page())
         }
         runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            showApp(AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings()))
+            showApp(AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings(recap = true)))
             assertOpens(expected(Last.GOOD))
             assertEquals("Page 1 of 5", page())
         }
     }
 
     @Test fun tapsOnTheSidesAndSwipesMoveBetweenPages() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        showApp(AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings()))
+        showApp(AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings(recap = true)))
         assertOpens(expected(Last.GOOD))
         fun tapAt(x: Float) {
             onRoot().performTouchInput { click(percentOffset(x, 0.5f)) }
@@ -329,7 +333,7 @@ class RecapTest {
 
     @Test fun withReduceMotionATapChangesThePageAtOnce() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         reduceMotionForTests = true
-        showApp(AppViewModel(ledger(Last.GOOD), tempSettings()))
+        showApp(AppViewModel(ledger(Last.GOOD), tempSettings(recap = true)))
         assertOpens(expected(Last.GOOD))
         mainClock.autoAdvance = false
         onRoot().performTouchInput { click(percentOffset(0.9f, 0.5f)) }
@@ -346,7 +350,7 @@ class RecapTest {
             val ids = ledger.dao.categories().filter { it.kind == CategoryKind.EXPENSE }.associate { it.name to it.id }
             ledger.dao.insertTxns(usual(now, main, ids))
         }
-        val vm = AppViewModel(ledger, tempSettings())
+        val vm = AppViewModel(ledger, tempSettings(recap = true))
         showApp(vm)
         assertOpens(expected(Last.USUAL))
         tap("Close recap")
@@ -360,8 +364,9 @@ class RecapTest {
         assertEquals(Period.of(PeriodKind.MONTH, next.firstDay), vm.homePeriod.value)
     }
 
-    @Test fun aLinkAtLaunchIsNotCoveredByTheRecap() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        val vm = AppViewModel(ledger(Last.GOOD), tempSettings())
+    /** A link at launch opens its screen, and the recap stays away, also back on Home, until the app comes back on its own. */
+    @Test fun aLinkHoldsTheRecapUntilTheAppComesBackOnItsOwn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledger(Last.GOOD), tempSettings(recap = true))
         val link = mutableStateOf<String?>("txn")
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP)) { TascaUi(vm, NoPlatform, link) }
@@ -373,12 +378,80 @@ class RecapTest {
             assertFalse(open(), "the recap covers the keypad")
         }
         tap("Back")
-        // Back on Home, it opens.
+        // Back on Home after the entry, it still doesn't open: that's not what the app was opened for.
+        assertNoRecap()
+        assertTrue(vm.recapHeld.value)
+        // As the phone does when the app comes back from the background with nothing else asked for.
+        vm.releaseRecap()
         assertOpens(expected(Last.GOOD))
     }
 
+    /** iPhone's "Type an expense" and voice entry hold the recap while they cover Home, as a link does. */
+    @Test fun aQuickAddOverHomeHoldsTheRecap() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledger(Last.GOOD), tempSettings(recap = true))
+        vm.holdRecap()
+        showApp(vm)
+        assertNoRecap()
+        vm.releaseRecap()
+        assertOpens(expected(Last.GOOD))
+    }
+
+    /**
+     * A screen test that fills the five weeks up to today, run on the 2nd of a month, finds Home as it left it: the
+     * test settings start with the recap off. With it on, the same data would bring the recap up over Home.
+     */
+    @Test fun inTheFirstDaysOfAMonthScreenTestsFindHomeUncovered() {
+        val second = now.firstDay.plus(1, DateTimeUnit.DAY)
+        val ledger = inMemoryLedger().also { ledger ->
+            runBlocking {
+                ledger.ensureSeeded()
+                val main = ledger.dao.accounts().first().id
+                val food = ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE && it.name == "Alimentari" }.id
+                ledger.dao.insertTxns((0 until 35).map { d -> Txn(kind = TxnKind.EXPENSE, amountCents = 1_000, date = second.minus(d, DateTimeUnit.DAY), accountId = main, categoryId = food) })
+            }
+        }
+        runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = AppViewModel(ledger, tempSettings())
+            showApp(vm)
+            waitFor("Expenses")
+            vm.newDay(second)
+            assertNoRecap()
+            openTab("Stats")
+            waitFor("This month")
+        }
+        runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            // The control: with the recap on, it covers Home.
+            val vm = AppViewModel(ledger, tempSettings(recap = true))
+            showApp(vm)
+            vm.newDay(second)
+            waitUntil(timeoutMillis = 10_000) { open() }
+        }
+    }
+
+    /** A screen reader hears each page's number and title as it changes, and can go to the next and previous page. */
+    @Test fun aScreenReaderHearsThePageAndCanMoveBetweenPages() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        showApp(AppViewModel(ledger(Last.GOOD), tempSettings(recap = true)))
+        assertOpens(expected(Last.GOOD))
+        assertEquals("Page 1 of 4, $lastName is done", progress())
+        val bar = onNode(hasContentDescription("Page ", substring = true)).fetchSemanticsNode()
+        assertEquals(LiveRegionMode.Polite, bar.config[SemanticsProperties.LiveRegion])
+        fun action(label: String) {
+            val pager = onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+            val actions = pager.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            runOnUiThread { actions.single { it.label == label }.action() }
+            waitForIdle()
+        }
+        val labels = { onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label } }
+        assertEquals(listOf("Next page"), labels(), "no previous page on the first")
+        action("Next page")
+        assertEquals("Page 2 of 4, Where it went", progress())
+        assertEquals(listOf("Next page", "Previous page"), labels())
+        action("Previous page")
+        assertEquals("Page 1 of 4, $lastName is done", progress())
+    }
+
     @Test fun hiddenAmountsShowNoAmountOnAnyPage() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        val vm = AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings())
+        val vm = AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings(recap = true))
         vm.setAmountsHidden(true)
         showApp(vm)
         assertOpens(expected(Last.GOOD), hidden = true)
@@ -396,7 +469,7 @@ class RecapTest {
     }
 
     @Test fun everyPageKeepsItsWordsWholeAtTwiceTheTextSize() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        showApp(AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings()), fontScale = 2f)
+        showApp(AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings(recap = true)), fontScale = 2f)
         waitFor(verdictWords(expected(Last.GOOD), false).lead)
         repeat(5) { i ->
             if (i > 0) next()
@@ -455,7 +528,7 @@ class RecapTest {
 
     @Test fun celebrateIsTrueOnceAcrossRestarts() {
         val ledger = ledger(Last.GOOD)
-        val settings = tempSettings()
+        val settings = tempSettings(recap = true)
         val vm = AppViewModel(ledger, settings)
         assertTrue(vm.celebrate(last))
         assertFalse(vm.celebrate(last))
@@ -465,33 +538,36 @@ class RecapTest {
         assertTrue(AppViewModel(ledger, settings).celebrate(now), "another month")
     }
 
-    /** Every page, light and dark, with Hide amounts on and at 200 %; each other verdict's cover; then Settings › Month recap. */
+    /** A page's picture: its theme, Hide amounts, text size and phone width in dp. */
+    private data class Shot(val mode: ThemeMode, val hidden: Boolean = false, val scale: Float = 1f, val width: Int = 411)
+
+    /** Every page, light and dark, with Hide amounts on, at 200 % and on a 360 dp phone; each other verdict's cover; then Settings › Month recap. */
     @Test fun pictures() {
         if (shots == null) return
-        for ((mode, hidden, scale) in listOf(
-            Triple(ThemeMode.LIGHT, false, 1f), Triple(ThemeMode.DARK, false, 1f), Triple(ThemeMode.LIGHT, true, 1f), Triple(ThemeMode.DARK, true, 1f),
-            Triple(ThemeMode.LIGHT, false, 2f),
-        )) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            val vm = AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings())
+        for ((mode, hidden, scale, width) in listOf(
+            Shot(ThemeMode.LIGHT), Shot(ThemeMode.DARK), Shot(ThemeMode.LIGHT, hidden = true), Shot(ThemeMode.DARK, hidden = true),
+            Shot(ThemeMode.LIGHT, scale = 2f), Shot(ThemeMode.LIGHT, width = 360),
+        )) runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (width * 914 / 411 * PX_PER_DP).toInt()) {
+            val vm = AppViewModel(ledger(Last.GOOD, income = true, points = true), tempSettings(recap = true))
             vm.setTheme(mode)
             vm.setAmountsHidden(hidden)
             showApp(vm, scale)
             waitFor(verdictWords(expected(Last.GOOD), hidden).lead)
             // Past the confetti.
             mainClock.advanceTimeBy(3_000)
-            val variant = listOfNotNull(mode.name.lowercase(), "hidden".takeIf { hidden }, "200".takeIf { scale != 1f }).joinToString("-")
+            val variant = listOfNotNull(mode.name.lowercase(), "hidden".takeIf { hidden }, "200".takeIf { scale != 1f }, "360".takeIf { width == 360 }).joinToString("-")
             repeat(5) { i ->
                 if (i > 0) next()
                 png("recap-page-${i + 1}-$variant")
             }
         }
         for (variant in listOf(Last.USUAL, Last.MORE, Last.THIN, Last.SHORT)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            showApp(AppViewModel(ledger(variant), tempSettings()))
+            showApp(AppViewModel(ledger(variant), tempSettings(recap = true)))
             waitFor(verdictWords(expected(variant), false).lead)
             png("recap-cover-${variant.name.lowercase()}")
         }
         for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            val vm = AppViewModel(ledger(Last.USUAL), tempSettings())
+            val vm = AppViewModel(ledger(Last.USUAL), tempSettings(recap = true))
             vm.setTheme(mode)
             vm.setMonthRecap(false)
             showApp(vm)

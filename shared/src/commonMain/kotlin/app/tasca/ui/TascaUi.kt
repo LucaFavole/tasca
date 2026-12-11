@@ -146,6 +146,8 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     var landingOn by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(openRoute.value) {
         val route = openRoute.value ?: return@LaunchedEffect
+        // The app was opened to do something else: the month recap doesn't open beneath it.
+        vm.holdRecap()
         // The NavHost sets its graph when it is first laid out, which can come after this effect starts.
         nav.currentBackStackEntryFlow.first()
         openRoute.value = null
@@ -171,9 +173,11 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val tab = Tab.entries.firstOrNull { it.route == route }
-    // Last month's recap opens by itself over Home, once: after a link has opened its screen, and never again once closed.
+    // Last month's recap opens by itself over Home, once, when the app opens or comes back with nothing else to do:
+    // never beneath a link, a widget's screen or a quick add (vm.recapHeld), and never again once closed.
     val recapDue by vm.recapDue.collectAsStateWithLifecycle()
-    LaunchedEffect(recapDue, route) {
+    val recapHeld by vm.recapHeld.collectAsStateWithLifecycle()
+    LaunchedEffect(recapDue, route, recapHeld) {
         val month = recapDue ?: return@LaunchedEffect
         if (route == Tab.HOME.route && openRoute.value == null && vm.recapStillDue(month)) nav.navigate(RECAP_ROUTE)
     }

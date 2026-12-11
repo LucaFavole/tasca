@@ -36,10 +36,10 @@ sealed interface RecapPage {
     }
 
     /**
-     * Net worth from [start], the last point before the month or else its first, to [end], its last, with [days]: each
-     * day of the month from the first one with a point, the last point carried forward, for the line.
+     * Net worth from [start], taken on [startDate]: the last point before the month or, with none, its first; to [end],
+     * its last; with [days]: each day of the month from the first one with a point, the last point carried forward.
      */
-    data class NetWorthMonth(val start: NetWorth, val end: NetWorth, val days: List<NetWorthDay>) : RecapPage
+    data class NetWorthMonth(val start: NetWorth, val startDate: LocalDate, val end: NetWorth, val days: List<NetWorthDay>) : RecapPage
 
     /**
      * The [biggest] single expense, the [rent] category and losses on sales left out, with the month's [spentCents] it
@@ -59,8 +59,11 @@ sealed interface RecapPage {
 /** A category's [cents] in the month; [rent] marks the category the verdict leaves out as rent. */
 data class CategoryShare(val name: String, val color: Int, val icon: String, val cents: Long, val rent: Boolean)
 
-/** A category that took [cents] this month against [usualCents] in its own usual month, 0 when it is new. */
-data class Move(val name: String, val color: Int, val icon: String, val cents: Long, val usualCents: Long)
+/**
+ * A category that took [cents] this month against [usualCents] in its own usual month. [new] when it had nothing in
+ * any of the usual months; a category seen in only a few of them can have a usual month of 0 and not be new.
+ */
+data class Move(val name: String, val color: Int, val icon: String, val cents: Long, val usualCents: Long, val new: Boolean)
 
 /** One expense: [name] as Home writes it, its [category], its [date] and its [cents]. */
 data class Biggest(val name: String, val category: String, val color: Int, val icon: String, val date: LocalDate, val cents: Long)
@@ -131,7 +134,7 @@ private fun moves(now: String, counted: List<CategoryMonth>, usualMonths: List<S
         if (change < MOVE_MIN_CENTS || change * 100 < usual * MOVE_MIN_PCT) return@mapNotNull null
         // The rows carry each category's name, colour and icon as they are now.
         val c = months.first()
-        Move(c.name, c.color, c.icon, cents, usual)
+        Move(c.name, c.color, c.icon, cents, usual, new = months.none { it.month in usualMonths && it.totalCents > 0 })
     }
 }
 
@@ -148,7 +151,7 @@ private fun netWorthOf(month: YearMonth, points: List<NetWorthPoint>): RecapPage
     if (inMonth.isEmpty()) return null
     val start = sorted.lastOrNull { it.date < month.firstDay } ?: inMonth.first()
     val days = netWorthSeries(sorted, NetWorthRange.ALL, month.lastDay).filter { it.date >= month.firstDay }
-    return RecapPage.NetWorthMonth(start.figures, inMonth.last().figures, days)
+    return RecapPage.NetWorthMonth(start.figures, start.date, inMonth.last().figures, days)
 }
 
 private fun extrasOf(month: YearMonth, biggest: Biggest?, spent: Long, rent: Category?, spendingDays: List<LocalDate>): RecapPage.Extras? {

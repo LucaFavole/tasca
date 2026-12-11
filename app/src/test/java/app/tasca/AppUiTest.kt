@@ -39,6 +39,7 @@ import app.tasca.data.CategoryKind
 import app.tasca.ui.Settings
 import app.tasca.ui.get
 import kotlinx.datetime.yearMonth
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -547,19 +548,7 @@ class RecapBackTest {
 
     @Test fun backClosesTheRecapAndMarksTheMonthSeen() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val last = today().yearMonth.minus(1, DateTimeUnit.MONTH)
-        runBlocking {
-            val ledger = Ledger.get(app)
-            ledger.ensureSeeded()
-            val main = ledger.dao.accounts().single().id
-            val food = ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE && it.name == "Alimentari" }.id
-            // Something two months back, so that last month isn't the first one, and last month's expenses.
-            ledger.dao.insertTxns(
-                listOf(last.minus(1, DateTimeUnit.MONTH), last, last).map { m ->
-                    Txn(kind = TxnKind.EXPENSE, amountCents = 5_000, date = m.firstDay, accountId = main, categoryId = food)
-                },
-            )
-        }
+        val last = seedLastMonth(app)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.waitUntilAtLeastOneExists(hasContentDescription("Close recap"), 30_000)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -567,6 +556,67 @@ class RecapBackTest {
             compose.waitUntilAtLeastOneExists(hasText("Expenses"), 30_000)
             compose.waitUntil(30_000) { runBlocking { Settings.get(app).current() }.recapClosed == last }
             scenario.onActivity { assertFalse("Back closed the recap, not the app", it.isFinishing) }
+        }
+    }
+}
+
+/** Two months back, so that last month isn't the first one, and last month's expenses: last month has a recap. */
+private fun seedLastMonth(app: Application): kotlinx.datetime.YearMonth {
+    val last = today().yearMonth.minus(1, DateTimeUnit.MONTH)
+    runBlocking {
+        val ledger = Ledger.get(app)
+        ledger.ensureSeeded()
+        val main = ledger.dao.accounts().single().id
+        val food = ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE && it.name == "Alimentari" }.id
+        ledger.dao.insertTxns(
+            listOf(last.minus(1, DateTimeUnit.MONTH), last, last).map { m ->
+                Txn(kind = TxnKind.EXPENSE, amountCents = 5_000, date = m.firstDay, accountId = main, categoryId = food)
+            },
+        )
+    }
+    return last
+}
+
+/**
+ * Opened from quick add's +, Tasca shows the keypad and, back on Home after it, no recap: that's not what it was opened
+ * for. The recap opens once Tasca comes back from the background with nothing asked for.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class RecapHeldByQuickAddTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun theKeypadHoldsTheRecapUntilTascaComesBackOnItsOwn() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedLastMonth(app)
+        ActivityScenario.launch<MainActivity>(shadowOf(QuickAdd.KEYPAD.pending(app)).savedIntent).use { scenario ->
+            compose.waitUntilAtLeastOneExists(hasText("New transaction"), 30_000)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntilAtLeastOneExists(hasText("Expenses"), 30_000)
+            repeat(20) {
+                Thread.sleep(50)
+                compose.waitForIdle()
+                assertTrue("the recap opened beneath the keypad", compose.onAllNodes(hasContentDescription("Close recap")).fetchSemanticsNodes().isEmpty())
+            }
+            // To the background and back, as from the recent apps.
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Close recap"), 30_000)
+        }
+    }
+
+    @Test fun voiceEntryHoldsTheRecap() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        seedLastMonth(app)
+        ActivityScenario.launch<MainActivity>(shadowOf(QuickAdd.VOICE.pending(app)).savedIntent).use {
+            // Without a speech recognizer, as here, voice entry falls back to the keypad.
+            compose.waitUntilAtLeastOneExists(hasText("New transaction") or hasText("Expenses"), 30_000)
+            repeat(20) {
+                Thread.sleep(50)
+                compose.waitForIdle()
+                assertTrue("the recap opened beneath voice entry", compose.onAllNodes(hasContentDescription("Close recap")).fetchSemanticsNodes().isEmpty())
+            }
         }
     }
 }

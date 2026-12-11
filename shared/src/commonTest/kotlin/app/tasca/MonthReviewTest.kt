@@ -64,7 +64,7 @@ class MonthReviewTest {
             listOf(RecapPage.Verdict::class, RecapPage.WhereItWent::class, RecapPage.Totals::class, RecapPage.NetWorthMonth::class, RecapPage.Extras::class),
             r.pages.map { it::class },
         )
-        assertEquals(MonthRecap.of(nov, baseline + november, casa, losses), (r.pages[0] as RecapPage.Verdict).recap, "the month recap's own verdict")
+        assertEquals(MonthRecap.judge(nov, baseline + november, casa, losses)?.recap, (r.pages[0] as RecapPage.Verdict).recap, "the month recap's own verdict")
     }
 
     @Test fun theFirstMonthOfUseOrAMonthWithNothingHasNoRecap() {
@@ -97,14 +97,25 @@ class MonthReviewTest {
             row("2026-11", "Casa", 140_000, 2), // rent: never a move
         )
         val page = review(rows, baseTotals + novTotals)!!.pages.filterIsInstance<RecapPage.WhereItWent>().single()
-        assertEquals(listOf(Move("Regali", 4, "regali", 3_000, 0)), page.up)
-        assertEquals(listOf(Move("Svago", 3, "svago", 4_000, 10_000)), page.down)
+        assertEquals(listOf(Move("Regali", 4, "regali", 3_000, 0, new = true)), page.up)
+        assertEquals(listOf(Move("Svago", 3, "svago", 4_000, 10_000, new = false)), page.down)
 
         // 10% up is not a move, even at 20 €: both the amount and the share must be reached.
         val small = baseline.map { if (it.name == "Alimentari") it.copy(totalCents = 30_000) else it } +
             listOf(row("2026-11", "Alimentari", 33_000, 8), row("2026-11", "Svago", 10_000, 6))
         val none = review(small, baseTotals + novTotals)!!.pages.filterIsInstance<RecapPage.WhereItWent>().single()
         assertEquals(emptyList(), none.up + none.down)
+    }
+
+    @Test fun aCategorySeenInFewUsualMonthsIsNotNewThoughItsUsualMonthIsNothing() {
+        // Regali in 2 of the 6 usual months: the middle of its months is 0, but it isn't new.
+        val rows = baseline + listOf(row("2026-05", "Regali", 5_000, 1), row("2026-06", "Regali", 5_000, 1)) +
+            november + row("2026-11", "Regali", 8_000, 1) + row("2026-11", "Viaggi", 4_000, 1)
+        val page = review(rows, baseTotals + novTotals)!!.pages.filterIsInstance<RecapPage.WhereItWent>().single()
+        assertEquals(
+            listOf(Move("Regali", 4, "regali", 8_000, 0, new = false), Move("Viaggi", 7, "viaggi", 4_000, 0, new = true)),
+            page.up,
+        )
     }
 
     @Test fun upAndDownKeepTheThreeLargestMoves() {
@@ -138,6 +149,7 @@ class MonthReviewTest {
         )
         val page = review(points = points, totals = baseTotals + novTotals)!!.pages.filterIsInstance<RecapPage.NetWorthMonth>().single()
         assertEquals(100_000, page.start.netWorthCents)
+        assertEquals(LocalDate(2026, 10, 28), page.startDate)
         assertEquals(109_000, page.end.netWorthCents, "December's point is after the month")
         assertEquals((1..30).map { LocalDate(2026, 11, it) }, page.days.map { it.date }, "every day, carried forward")
         assertEquals(listOf(100_000L, 104_000L, 109_000L), listOf(page.days[0], page.days[2], page.days[29]).map { it.figures.netWorthCents })
@@ -147,6 +159,7 @@ class MonthReviewTest {
         val first = review(points = listOf(point(LocalDate(2026, 11, 10), 50_000)), totals = baseTotals + novTotals)!!
             .pages.filterIsInstance<RecapPage.NetWorthMonth>().single()
         assertEquals(first.start, first.end)
+        assertEquals(LocalDate(2026, 11, 10), first.startDate, "it starts on the month's first point")
         assertEquals(LocalDate(2026, 11, 10), first.days.first().date)
         assertEquals(21, first.days.size)
 

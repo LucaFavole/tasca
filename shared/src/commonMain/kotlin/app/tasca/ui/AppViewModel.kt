@@ -142,19 +142,42 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
      * say, and, until [lastRecapKnown], also while it isn't known yet.
      */
     val lastRecap: StateFlow<MonthReview?> = lastRecapKnown.track(
-        recapDay.map { it.yearMonth.minus(1, DateTimeUnit.MONTH) }.distinctUntilChanged().flatMapLatest(::review),
-    ).flowOn(Dispatchers.Default).state(null)
+        recapDay.map { it.yearMonth.minus(1, DateTimeUnit.MONTH) }.distinctUntilChanged().flatMapLatest(::review).flowOn(Dispatchers.Default),
+    ).state(null)
 
-    /** The month whose recap opens by itself over Home: last month, while the recap is on, not yet seen, and has something to say. */
-    val recapDue: StateFlow<YearMonth?> = combine(lastRecap, _monthRecap, _recapClosed) { review, on, closed ->
-        review?.month?.takeIf { on && it != closed }
+    private val _recapHeld = MutableStateFlow(false)
+
+    /**
+     * True from a link, a widget's screen or a quick add until the app next comes back on its own: the recap doesn't
+     * open by itself beneath what the user came to do, nor spend a good month's confetti out of sight.
+     */
+    val recapHeld = _recapHeld.asStateFlow()
+
+    /** Holds the recap back: the app was opened to do something else. */
+    fun holdRecap() {
+        _recapHeld.value = true
+    }
+
+    /** Lets the recap open again: the app came back from the background with nothing to do but show Home. */
+    fun releaseRecap() {
+        _recapHeld.value = false
+    }
+
+    /**
+     * The month whose recap opens by itself over Home: last month, while the recap is on, not yet seen, and has
+     * something to say. Off or seen, the recap's queries don't run for it.
+     */
+    val recapDue: StateFlow<YearMonth?> = combine(recapDay, _monthRecap, _recapClosed) { day, on, closed ->
+        day.yearMonth.minus(1, DateTimeUnit.MONTH).takeIf { on && it != closed }
+    }.distinctUntilChanged().flatMapLatest { month ->
+        if (month == null) flowOf(null) else lastRecap.map { review -> review?.month?.takeIf { it == month } }
     }.distinctUntilChanged().state(null)
 
     /**
      * Whether [month]'s recap is still to open by itself, read now: [recapDue] follows a close a moment later, so
      * Home coming back under a recap just closed must not open it again.
      */
-    fun recapStillDue(month: YearMonth): Boolean = _monthRecap.value && _recapClosed.value != month
+    fun recapStillDue(month: YearMonth): Boolean = _monthRecap.value && _recapClosed.value != month && !_recapHeld.value
 
     /** [month]'s recap, from all accounts, as the database changes. */
     private fun review(month: YearMonth): Flow<MonthReview?> {

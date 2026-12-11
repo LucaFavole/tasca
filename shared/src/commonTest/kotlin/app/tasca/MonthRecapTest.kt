@@ -24,6 +24,10 @@ import kotlin.test.assertNull
  * has Alimentari 200 € in 8 entries, Svago 100 € in 6 and the rent, Casa 700 € in 1: 300 € and 14 entries counted.
  */
 class MonthRecapTest {
+    /** The verdict alone, as the recap's first page shows it. */
+    private fun verdict(month: YearMonth, rows: List<CategoryMonth>, rent: Category?, losses: Category?) =
+        MonthRecap.judge(month, rows, rent, losses)?.recap
+
     private val nov = YearMonth(2026, 11)
     private val casa = Category(1, "Casa", CategoryKind.EXPENSE, 0, "home")
     private val losses = Category(9, "Minusvalenze", CategoryKind.EXPENSE, 0, "invest")
@@ -45,10 +49,10 @@ class MonthRecapTest {
     private val baseline = (1..6).flatMap(::before)
 
     /** November with [spent] counted in 14 entries, judged against [prior]. */
-    private fun judged(spent: Long, prior: List<CategoryMonth> = baseline) = MonthRecap.of(nov, prior + month(nov, spent), casa, null)
+    private fun judged(spent: Long, prior: List<CategoryMonth> = baseline) = verdict(nov, prior + month(nov, spent), casa, null)
 
     @Test fun aGoodMonthSaysByHowMuchAndWhichCategoryFell() {
-        val recap = MonthRecap.of(nov, baseline + alimentari(nov, 20_000) + svago(nov, 4_000, count = 5), casa, null)
+        val recap = verdict(nov, baseline + alimentari(nov, 20_000) + svago(nov, 4_000, count = 5), casa, null)
         assertEquals(Recap.Good(nov, listOf("Alimentari"), "Casa", null, pct = 20, fell = Fall("Svago", 6_000), usualOf = 6), recap)
     }
 
@@ -66,21 +70,21 @@ class MonthRecapTest {
 
     @Test fun rentIsLeftOut() {
         val twoRents = baseline + alimentari(nov, 20_000) + svago(nov, 10_000) + rent(nov, 140_000, 2)
-        assertEquals(Recap.Usual(nov, listOf("Alimentari"), "Casa", null, usualOf = 6), MonthRecap.of(nov, twoRents, casa, null))
-        assertIs<Recap.More>(MonthRecap.of(nov, twoRents, null, null))
+        assertEquals(Recap.Usual(nov, listOf("Alimentari"), "Casa", null, usualOf = 6), verdict(nov, twoRents, casa, null))
+        assertIs<Recap.More>(verdict(nov, twoRents, null, null))
     }
 
     @Test fun lossesOnSalesAreLeftOut() {
         val sold = baseline + month(nov) + row(nov, 9, "Minusvalenze", 50_000, 1)
-        assertEquals(Recap.Usual(nov, listOf("Alimentari"), "Casa", "Minusvalenze", usualOf = 6), MonthRecap.of(nov, sold, casa, losses))
-        assertIs<Recap.More>(MonthRecap.of(nov, sold, casa, null))
+        assertEquals(Recap.Usual(nov, listOf("Alimentari"), "Casa", "Minusvalenze", usualOf = 6), verdict(nov, sold, casa, losses))
+        assertIs<Recap.More>(verdict(nov, sold, casa, null))
     }
 
     @Test fun aThinMonthIsNotJudged() {
         // Every month before has 14 entries, so a month needs 7.
-        val six = MonthRecap.of(nov, baseline + alimentari(nov, 20_000, 3) + svago(nov, 10_000, 3), casa, null)
+        val six = verdict(nov, baseline + alimentari(nov, 20_000, 3) + svago(nov, 10_000, 3), casa, null)
         assertEquals(Recap.NoVerdict(nov, listOf("Alimentari", "Svago"), "Casa", null, Recap.Why.THIN_MONTH), six)
-        assertIs<Recap.Usual>(MonthRecap.of(nov, baseline + alimentari(nov, 20_000, 4) + svago(nov, 10_000, 3), casa, null))
+        assertIs<Recap.Usual>(verdict(nov, baseline + alimentari(nov, 20_000, 4) + svago(nov, 10_000, 3), casa, null))
     }
 
     @Test fun aThinMonthBeforeIsNotAUsualOne() {
@@ -92,7 +96,7 @@ class MonthRecapTest {
         val thin = listOf(alimentari(august, 100, 2), rent(august))
         assertEquals(
             Recap.Good(nov, listOf("Alimentari"), "Casa", null, pct = 15, fell = Fall("Alimentari", 4_500), usualOf = 5),
-            MonthRecap.of(nov, wellLogged + thin + month(nov, 25_500), casa, null),
+            verdict(nov, wellLogged + thin + month(nov, 25_500), casa, null),
         )
     }
 
@@ -121,23 +125,23 @@ class MonthRecapTest {
     }
 
     @Test fun nothingToRecapGivesNoCard() {
-        assertNull(MonthRecap.of(nov, baseline, casa, null), "no expense in November")
-        assertNull(MonthRecap.of(nov, baseline + rent(nov), casa, null), "only the rent in November")
-        assertNull(MonthRecap.of(nov, month(nov), casa, null), "the first month of use")
-        assertNull(MonthRecap.of(nov, before(13) + month(nov), casa, null), "only a month further back than a year")
+        assertNull(verdict(nov, baseline, casa, null), "no expense in November")
+        assertNull(verdict(nov, baseline + rent(nov), casa, null), "only the rent in November")
+        assertNull(verdict(nov, month(nov), casa, null), "the first month of use")
+        assertNull(verdict(nov, before(13) + month(nov), casa, null), "only a month further back than a year")
     }
 
     @Test fun theTopCategoriesGoByTheirTotalThenByName() {
-        val more = MonthRecap.of(nov, baseline + alimentari(nov, 20_000) + svago(nov, 30_000) + row(nov, 4, "Viaggi", 5_000, 1), casa, null)
+        val more = verdict(nov, baseline + alimentari(nov, 20_000) + svago(nov, 30_000) + row(nov, 4, "Viaggi", 5_000, 1), casa, null)
         assertEquals(listOf("Svago", "Alimentari"), assertIs<Recap.More>(more).top)
         val tied = baseline + row(nov, 3, "Svago", 20_000, 5) + row(nov, 2, "Alimentari", 20_000, 5) + row(nov, 5, "Bollette", 20_000, 4)
-        assertEquals(listOf("Alimentari", "Bollette"), assertIs<Recap.More>(MonthRecap.of(nov, tied, casa, null)).top)
-        val one = MonthRecap.of(nov, baseline + alimentari(nov, 40_000, 14), casa, null)
+        assertEquals(listOf("Alimentari", "Bollette"), assertIs<Recap.More>(verdict(nov, tied, casa, null)).top)
+        val one = verdict(nov, baseline + alimentari(nov, 40_000, 14), casa, null)
         assertEquals(listOf("Alimentari"), assertIs<Recap.More>(one).top)
     }
 
     @Test fun theCategoryThatFellIsTheOneThatFellTheMost() {
-        val recap = MonthRecap.of(nov, baseline + alimentari(nov, 15_000) + svago(nov, 4_000), casa, null)
+        val recap = verdict(nov, baseline + alimentari(nov, 15_000) + svago(nov, 4_000), casa, null)
         assertEquals(Fall("Svago", 6_000), assertIs<Recap.Good>(recap).fell)
     }
 
@@ -148,7 +152,7 @@ class MonthRecapTest {
             val m = nov.minus(n, DateTimeUnit.MONTH)
             listOf(row(m, 10L + (n - 1) / 2, "ABC"[(n - 1) / 2].toString(), 30_000, 14), rent(m))
         }
-        val recap = MonthRecap.of(nov, prior + row(nov, 10, "A", 8_000, 5) + row(nov, 11, "B", 8_000, 5) + row(nov, 12, "C", 8_000, 4), casa, null)
+        val recap = verdict(nov, prior + row(nov, 10, "A", 8_000, 5) + row(nov, 11, "B", 8_000, 5) + row(nov, 12, "C", 8_000, 4), casa, null)
         val good = assertIs<Recap.Good>(recap)
         assertEquals(20, good.pct)
         assertNull(good.fell)

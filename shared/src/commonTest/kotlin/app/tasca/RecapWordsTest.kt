@@ -1,16 +1,22 @@
 package app.tasca
 
+import app.tasca.data.NetWorth
 import app.tasca.domain.Fall
 import app.tasca.domain.Money
 import app.tasca.domain.Move
 import app.tasca.domain.Recap
+import app.tasca.domain.RecapPage
 import app.tasca.domain.monthName
 import app.tasca.ui.MASK
+import app.tasca.ui.formatDate
 import app.tasca.ui.screens.VerdictWords
 import app.tasca.ui.screens.moveText
+import app.tasca.ui.screens.netWorthSince
 import app.tasca.ui.screens.verdictWords
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.atTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,12 +43,12 @@ class RecapWordsTest {
         assertEquals(VerdictWords(null, "A usual month for spending.", "The most went to Svago.", counted), verdictWords(usual, hidden = false))
     }
 
-    @Test fun aMonthThatWentUpNamesWhereButGivesNoFigure() {
+    @Test fun aMonthThatWentUpSaysSoButGivesNoFigure() {
         assertEquals(
-            VerdictWords(null, "The most went to Svago and Alimentari.", "See where it went on the next page.", counted),
+            VerdictWords(null, "More than a usual month.", "The most went to Svago and Alimentari.", counted),
             verdictWords(more, hidden = false),
         )
-        assertEquals("The most went to Svago.", verdictWords(more.copy(top = listOf("Svago")), hidden = false).lead)
+        assertEquals("The most went to Svago.", verdictWords(more.copy(top = listOf("Svago")), hidden = false).detail)
     }
 
     @Test fun aMonthWithNoVerdictSaysWhy() {
@@ -82,14 +88,26 @@ class RecapWordsTest {
     }
 
     @Test fun aMoveReadsAsItsChangeOrAsAPercentOfItsUsualMonthWhileHidden() {
-        val up = Move("Regali", 0, "gift", 7_500, 2_000)
-        val down = Move("Svago", 0, "celebration", 12_450, 18_450)
-        val new = Move("Viaggi", 0, "plane", 30_000, 0)
+        val up = Move("Regali", 0, "gift", 7_500, 2_000, new = false)
+        val down = Move("Svago", 0, "celebration", 12_450, 18_450, new = false)
+        val new = Move("Viaggi", 0, "plane", 30_000, 0, new = true)
+        val fromNothing = Move("Salute", 0, "health", 6_000, 0, new = false)
         assertEquals("+" + Money.format(5_500, compact = true), moveText(up, hidden = false))
         assertEquals("−" + Money.format(6_000, compact = true), moveText(down, hidden = false))
         assertEquals("+" + Money.format(30_000, compact = true), moveText(new, hidden = false))
+        assertEquals("+" + Money.format(6_000, compact = true), moveText(fromNothing, hidden = false))
         assertEquals("+275%", moveText(up, hidden = true))
         assertEquals("−33%", moveText(down, hidden = true))
         assertEquals("New", moveText(new, hidden = true))
+        assertEquals("Up", moveText(fromNothing, hidden = true), "a usual month of nothing, but not new")
+    }
+
+    @Test fun netWorthCountsFromTheEndOfTheMonthBeforeOrFromTheMonthsFirstPoint() {
+        val figures = NetWorth(100_000, 0, 0)
+        val october = monthName(Month.OCTOBER).replaceFirstChar(Char::uppercase)
+        val before = RecapPage.NetWorthMonth(figures, LocalDate(2026, 10, 28), figures, emptyList())
+        assertEquals("since the end of $october", netWorthSince(before, nov))
+        val inside = before.copy(startDate = LocalDate(2026, 11, 10))
+        assertEquals("since " + formatDate(LocalDate(2026, 11, 10).atTime(0, 0), "d MMM"), netWorthSince(inside, nov))
     }
 }
