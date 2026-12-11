@@ -77,7 +77,7 @@ Do not move or delete a tag after it is pushed. If the release needs a fix, rele
 
    - The first command says "Verified using v3 scheme (APK Signature Scheme v3): true". Its signer's SHA-256 digest is the one of Tasca's key.
    - The second command lists the lineage: first the debug key's certificate, then Tasca's.
-   - If the signer is the debug key, or there is no lineage, the build printed a warning about it. See "The signing key" below.
+   - If the signer is the debug key, or there is no lineage, don't publish this APK. The build warns about either case while it packages the APK, but prints nothing when packaging was up to date. See "The signing key" below.
 
 3. Install it on a phone that has the previous version, and check that the data is still there:
 
@@ -116,13 +116,13 @@ apksigner rotate --out /path/to/tasca-release.lineage \
   --new-signer --ks /path/to/tasca-release.jks --ks-key-alias tasca
 ```
 
-It asks for the release keystore's password. The lineage holds the two certificates, not their private keys. It doesn't give the debug key the rollback capability. So on Android 9 and later, an APK signed with the debug key alone can't replace a Tasca that has moved to the new key.
+It asks for the release keystore's password. The lineage holds the two certificates, not their private keys. It doesn't give the debug key the rollback capability. So on Android 9 and later, an APK signed with the debug key alone can't replace a Tasca that has moved to the new key. That includes a debug build from `./gradlew :app:assembleDebug`, which has the same app ID: installing it fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. It installs only after Tasca is uninstalled, and uninstalling deletes Tasca's data, so export to Excel before any uninstall.
 
 #### What to back up
 
 Keep these together in a password manager or an encrypted backup, never in the repository:
 
-- **The release keystore and its two passwords.** If they are lost, no later APK installs over Tasca, and every phone has to move by hand, as Android 8 does below.
+- **The release keystore and its two passwords.** If they are lost, phones that have moved to Tasca's key take no later APK. They have to move by hand, with the steps under "Android 8" below. Phones on Android 8, and phones still on a version signed with the debug key, keep taking APKs signed with the debug key alone, because they still know Tasca by that key.
 - **The debug keystore that signed the old versions.** Every release still signs its v2 signature with it, for Android 8. If the file is deleted, the next Android build creates a new debug key without saying so. The release build then fails, because the new key is not in the lineage.
 - **The lineage file.** It can be created again from the two keystores.
 

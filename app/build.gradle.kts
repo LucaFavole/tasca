@@ -77,8 +77,9 @@ androidComponents {
 
         val sign = tasks.register<SignWithLineage>("signReleaseWithLineage") {
             val windows = System.getProperty("os.name").startsWith("Windows")
+            val buildTools = android.buildToolsVersion
             apksigner.set(androidComponents.sdkComponents.sdkDirectory.map {
-                it.file("build-tools/${android.buildToolsVersion}/apksigner${if (windows) ".bat" else ""}").asFile.path
+                it.file("build-tools/$buildTools/apksigner${if (windows) ".bat" else ""}").asFile.path
             })
             // The debug key must be the one that signed the installed app, and the first in the lineage.
             listOf("debug", "release").map { android.signingConfigs.getByName(it) }.forEachIndexed { i, key ->
