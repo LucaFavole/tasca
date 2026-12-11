@@ -30,6 +30,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
 ### Changed
+- The Android APK is signed with Tasca's own key, instead of the debug key of the computer that built it. It still installs over the Tasca already on the phone and keeps its data. From Android 9, the phone moves to the new key; Android 8 keeps the old one.
 - The month recap is now a full-screen recap instead of a card at the top of Home. The first time Tasca opens on or after the 1st, last month's recap covers Home, and you swipe or tap through its pages, each only when it has data:
   - **"<Month> is done":** spending against a usual month, as before, rent and losses on sales left out, with confetti when it went well.
   - **Where it went:** the top 5 categories with their amounts, and the categories that went up and down the most against their own usual month.

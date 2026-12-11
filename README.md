@@ -63,7 +63,7 @@ You need JDK 17 or newer and the Android SDK with platform 37. Point Gradle at t
 ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk, minified
 ```
 
-Release builds are signed with the debug key for now. A published release needs its own signing key.
+Release builds are signed with Tasca's own key, which only the project owner holds. Without it, they are signed with your machine's debug key, and the build warns. "The signing key" in `docs/release.md` explains the key and its rotation from the debug key.
 
 To run the tests:
 
