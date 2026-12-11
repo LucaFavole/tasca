@@ -2,6 +2,7 @@ package app.tasca.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -20,10 +21,15 @@ private const val BALANCE = """
       FROM txn t WHERE t.accountId = a.id OR t.toAccountId = a.id), 0)
 """
 
+private const val BALANCES = "SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance FROM account a ORDER BY a.deleted, a.id"
+
 @Dao
 interface LedgerDao {
-    @Query("SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance FROM account a ORDER BY a.deleted, a.id")
+    @Query(BALANCES)
     fun balances(): Flow<List<AccountBalance>>
+
+    @Query(BALANCES)
+    suspend fun balanceList(): List<AccountBalance>
 
     @Query("SELECT $BALANCE FROM account a WHERE a.id = :id")
     suspend fun balance(id: Long): Long
@@ -130,6 +136,21 @@ interface LedgerDao {
     )
     fun monthTotals(from: LocalDate, to: LocalDate, accountId: Long?): Flow<List<MonthTotal>>
 
+    /** The largest expense from [from] to [to] in all accounts, outside the [excluded] categories; ties go to the earliest. */
+    @Query(
+        """
+        SELECT t.note, t.date, t.amountCents, c.name AS categoryName, c.color, c.icon
+        FROM txn t JOIN category c ON c.id = t.categoryId
+        WHERE t.kind = 'EXPENSE' AND t.date BETWEEN :from AND :to AND t.categoryId NOT IN (:excluded)
+        ORDER BY t.amountCents DESC, t.date, t.id LIMIT 1
+        """
+    )
+    fun biggestExpense(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<ExpenseRow?>
+
+    /** The days from [from] to [to] with an expense in any account, outside the [excluded] categories. */
+    @Query("SELECT DISTINCT date FROM txn WHERE kind = 'EXPENSE' AND date BETWEEN :from AND :to AND categoryId NOT IN (:excluded) ORDER BY date")
+    fun spendingDays(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<List<LocalDate>>
+
     @Query(
         """
         SELECT strftime('%Y-%m', t.date * 86400, 'unixepoch') AS month, c.id AS categoryId, c.name, c.color, c.icon,
@@ -141,8 +162,8 @@ interface LedgerDao {
     )
     fun categoryMonths(from: LocalDate, to: LocalDate, accountId: Long?): Flow<List<app.tasca.domain.CategoryMonth>>
 
-    /** Emits on every change to accounts, transactions, regular payments, holdings, prices or fund data; the value itself means nothing. */
-    @Query("SELECT (SELECT COUNT(*) FROM account) + (SELECT COUNT(*) FROM txn) + (SELECT COUNT(*) FROM recurring) + (SELECT COUNT(*) FROM holding) + (SELECT COUNT(*) FROM quote) + (SELECT COUNT(*) FROM fund)")
+    /** Emits on every change to accounts, transactions, regular payments, holdings, prices, fund data or net worth points; the value itself means nothing. */
+    @Query("SELECT (SELECT COUNT(*) FROM account) + (SELECT COUNT(*) FROM txn) + (SELECT COUNT(*) FROM recurring) + (SELECT COUNT(*) FROM holding) + (SELECT COUNT(*) FROM quote) + (SELECT COUNT(*) FROM fund) + (SELECT COUNT(*) FROM net_worth_point)")
     fun ledgerChanges(): Flow<Int>
 
     @Query("SELECT * FROM recurring ORDER BY active DESC, name COLLATE NOCASE")
@@ -176,6 +197,18 @@ interface LedgerDao {
     @Query("SELECT * FROM fund WHERE symbol = :symbol") suspend fun fund(symbol: String): Fund?
     @Upsert suspend fun upsertFund(f: Fund)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM net_worth_point WHERE date = :date)") suspend fun hasPoint(date: LocalDate): Boolean
+    @Query("SELECT * FROM net_worth_point ORDER BY date") fun pointsFlow(): Flow<List<NetWorthPoint>>
+    @Query("SELECT * FROM net_worth_point ORDER BY date") suspend fun points(): List<NetWorthPoint>
+    /** A point already stored for its day stays as it is: the day's point, taken once. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPoints(p: List<NetWorthPoint>)
+    /** Each point replaces the one stored for its day: an import, which can correct the past. */
+    @Upsert suspend fun upsertPoints(p: List<NetWorthPoint>)
+
+    /** Whether there is anything to show: a transaction, a holding or an opening balance. */
+    @Query("SELECT EXISTS(SELECT 1 FROM txn) OR EXISTS(SELECT 1 FROM holding) OR EXISTS(SELECT 1 FROM account WHERE initialCents != 0)")
+    suspend fun holdsAnything(): Boolean
+
     @Query("DELETE FROM holding") suspend fun clearHoldings()
     @Query("DELETE FROM txn") suspend fun clearTxns()
     @Query("DELETE FROM recurring") suspend fun clearRecurring()
@@ -183,4 +216,5 @@ interface LedgerDao {
     @Query("DELETE FROM account") suspend fun clearAccounts()
     @Query("DELETE FROM category") suspend fun clearCategories()
     @Query("DELETE FROM fund") suspend fun clearFunds()
+    @Query("DELETE FROM net_worth_point") suspend fun clearPoints()
 }

@@ -18,7 +18,9 @@ import app.tasca.data.open
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
+import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.Message
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
@@ -31,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -43,6 +46,8 @@ import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSThread
 import platform.Foundation.NSUserDomainMask
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
 import platform.darwin.dispatch_async
@@ -67,6 +72,10 @@ object IosApp {
     private var vm: AppViewModel? = null
     /** A link that came before the UI existed, as on a cold launch from Siri, the control or a widget. */
     private var pendingLink: String? = null
+
+    /** The app went to the background since it last showed, and whether a link has brought it back since. */
+    private var left = false
+    private var linked = false
 
     init {
         // Apple asks for the delegate before the app finishes launching, so a tap that launched the app still arrives.
@@ -95,7 +104,7 @@ object IosApp {
         return controller
     }
 
-    // To verify on a Mac: tasca://add opens the keypad, tasca://txn/<id> that transaction and tasca://voice listens, and tasca://breakdown/sectors opens Investments › Breakdown, also on a cold launch.
+    // To verify on a Mac: tasca://add opens the keypad, tasca://txn/<id> that transaction and tasca://voice listens, tasca://breakdown/sectors opens Investments › Breakdown, and tasca://networth opens Stats at the Net worth card, also on a cold launch.
     fun open(url: String) {
         if (!NSThread.isMainThread) return dispatch_async(dispatch_get_main_queue()) { open(url) }
         val model = vm
@@ -104,6 +113,11 @@ object IosApp {
 
     private fun follow(url: String, model: AppViewModel) {
         val path = url.removePrefix("tasca://").substringBefore('?').split('/')
+        // A link came to do something else: the month recap waits until the app next comes back on its own.
+        if (path.first() != "open") {
+            model.holdRecap()
+            linked = true
+        }
         // Any other link opens a screen the typing sheet would cover.
         typing.value = path.first() == "type"
         when (path.first()) {
@@ -111,6 +125,8 @@ object IosApp {
             "txn" -> path.getOrNull(1)?.toLongOrNull()?.let { openRoute.value = "txn?id=$it" }
             // The breakdown widget: Investments › Breakdown with that donut large, as on Android.
             "breakdown" -> openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, path.getOrNull(1)?.uppercase()).joinToString("/")
+            // The net worth widget: Stats, scrolled to the Net worth card, as on Android.
+            "networth" -> openRoute.value = NET_WORTH_ROUTE
             "voice" -> Voice.listen(
                 onHeard = { text ->
                     scope.launch {
@@ -149,7 +165,11 @@ object IosApp {
     }
 
     // To verify on a Mac: a payment due today is posted when the app opens or comes back to the foreground.
-    /** Builds the model once and starts what Android's TascaApp and daily job do: the widget, posting, the reminder. */
+    // To verify on a Mac: a few seconds after the app opens, the day's net worth point is stored, once a day.
+    /**
+     * Builds the model once and starts what Android's TascaApp and daily job do: the widget, posting, the reminder,
+     * the day's net worth point.
+     */
     @OptIn(FlowPreview::class)
     private fun start(): AppViewModel {
         Money.currency = runBlocking { settings.current().currency }
@@ -160,7 +180,17 @@ object IosApp {
         }
         scope.launch { settings.prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().collect { (on, minutes) -> Reminder.schedule(on, minutes) } }
         scope.launch(Dispatchers.IO) {
-            settings.prefs.map { Triple(it.widgetsHideAmounts, it.defaultAccounts, it.colors) }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
+            settings.prefs.map { listOf(it.widgetsHideAmounts, it.defaultAccounts, it.colors, it.netWorthRange) }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
+        }
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ ->
+            left = true
+            linked = false
+        }
+        // Back from the background with no link since: the month recap may open again. An alert going away, as for a
+        // permission, makes the app active again without it having left.
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue) { _ ->
+            if (left && !linked) model.releaseRecap()
+            left = false
         }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { _ ->
             scope.launch {
@@ -168,8 +198,18 @@ object IosApp {
                 runCatching { WidgetSnapshot.write(ledger, settings) }
                 settings.current().let { Reminder.schedule(it.reminder, it.reminderMinutes) }
             }
+            takePointSoon()
         }
+        takePointSoon()
         return model
+    }
+
+    /** Takes the day's net worth point a few seconds after the app opens or comes back, off the main thread. */
+    private fun takePointSoon() {
+        scope.launch(Dispatchers.IO) {
+            delay(DailyPoint.AFTER_OPEN)
+            runCatching { DailyPoint.take(ledger, settings) }
+        }
     }
 
     // To verify on a Mac: Siri's or Shortcuts' "Type an expense" saves "3,20 caffè" with Tasca closed, and the widgets show it.

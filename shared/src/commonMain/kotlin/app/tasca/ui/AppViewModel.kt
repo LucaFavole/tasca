@@ -13,6 +13,7 @@ import app.tasca.data.Fund
 import app.tasca.data.FundRefresh
 import app.tasca.data.FundSource
 import app.tasca.data.Holding
+import app.tasca.data.ImportResult
 import app.tasca.data.Ledger
 import app.tasca.data.Recurring
 import app.tasca.data.Txn
@@ -22,6 +23,14 @@ import app.tasca.data.TypedDetails
 import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.LearnedGuesser
 import app.tasca.domain.InsightsCalc
+import app.tasca.domain.MonthRecap
+import app.tasca.domain.NetWorthLine
+import app.tasca.domain.NetWorthRange
+import app.tasca.domain.Biggest
+import app.tasca.domain.MonthReview
+import app.tasca.domain.monthReview
+import app.tasca.domain.RentChoice
+import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
@@ -50,15 +59,20 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
 import kotlin.time.Clock
@@ -90,6 +104,13 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val vibration = _vibration.asStateFlow()
     private val _defaultAccounts = MutableStateFlow(stored.defaultAccounts)
     val defaultAccounts = _defaultAccounts.asStateFlow()
+    private val _monthRecap = MutableStateFlow(stored.monthRecap)
+    /** Whether the month recap opens by itself on the 1st; Settings › Month recap switches it. */
+    val monthRecap = _monthRecap.asStateFlow()
+    private val _recapClosed = MutableStateFlow(stored.recapClosed)
+    private val _rentChoice = MutableStateFlow(stored.rent)
+    /** The month whose recap already played its confetti; read and written on the main thread only. */
+    private var celebrated = stored.recapCelebrated
 
     val messages = MutableSharedFlow<Message>(extraBufferCapacity = 4)
 
@@ -98,8 +119,89 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val balances = dao.balances().state(emptyList())
     val categories = dao.categoriesFlow().state(emptyList())
-    val recurring = dao.recurringFlow().state(emptyList())
-    val budgets = dao.budgetsFlow().state(emptyList())
+
+    val rentCategoryKnown = Known()
+    /**
+     * The category the month recap leaves out as rent, for Settings. From the database's categories, not [categories],
+     * which starts empty: until [rentCategoryKnown], null means only that it isn't known yet.
+     */
+    val rentCategory = rentCategoryKnown.track(
+        combine(_rentChoice, dao.categoriesFlow()) { choice, cats -> app.tasca.domain.rentCategory(choice, cats) },
+    ).state(null)
+
+    /**
+     * Today, as Home last saw it ([newDay]): the month Home starts on and goes back to, and the one before it, which the
+     * month recap is about.
+     */
+    private val recapDay = MutableStateFlow(today())
+
+    val lastRecapKnown = Known()
+
+    /**
+     * The full-screen recap of the month before [recapDay], whether or not it was seen: null while it has nothing to
+     * say, and, until [lastRecapKnown], also while it isn't known yet.
+     */
+    val lastRecap: StateFlow<MonthReview?> = lastRecapKnown.track(
+        recapDay.map { it.yearMonth.minus(1, DateTimeUnit.MONTH) }.distinctUntilChanged().flatMapLatest(::review).flowOn(Dispatchers.Default),
+    ).state(null)
+
+    private val _recapHeld = MutableStateFlow(false)
+
+    /**
+     * True from a link, a widget's screen or a quick add until the app next comes back on its own: the recap doesn't
+     * open by itself beneath what the user came to do, nor spend a good month's confetti out of sight.
+     */
+    val recapHeld = _recapHeld.asStateFlow()
+
+    /** Holds the recap back: the app was opened to do something else. */
+    fun holdRecap() {
+        _recapHeld.value = true
+    }
+
+    /** Lets the recap open again: the app came back from the background with nothing to do but show Home. */
+    fun releaseRecap() {
+        _recapHeld.value = false
+    }
+
+    /**
+     * The month whose recap opens by itself over Home: last month, while the recap is on, not yet seen, and has
+     * something to say. Off or seen, the recap's queries don't run for it.
+     */
+    val recapDue: StateFlow<YearMonth?> = combine(recapDay, _monthRecap, _recapClosed) { day, on, closed ->
+        day.yearMonth.minus(1, DateTimeUnit.MONTH).takeIf { on && it != closed }
+    }.distinctUntilChanged().flatMapLatest { month ->
+        if (month == null) flowOf(null) else lastRecap.map { review -> review?.month?.takeIf { it == month } }
+    }.distinctUntilChanged().state(null)
+
+    /**
+     * Whether [month]'s recap is still to open by itself, read now: [recapDue] follows a close a moment later, so
+     * Home coming back under a recap just closed must not open it again.
+     */
+    fun recapStillDue(month: YearMonth): Boolean = _monthRecap.value && _recapClosed.value != month && !_recapHeld.value
+
+    /** [month]'s recap, from all accounts, as the database changes. */
+    private fun review(month: YearMonth): Flow<MonthReview?> {
+        val (from, to) = MonthRecap.window(month)
+        // The categories straight from the database: the categories StateFlow starts empty, which would judge the month
+        // once with rent counted before they arrive, and that verdict could set off the confetti.
+        return combine(dao.categoriesFlow(), _rentChoice, ::Pair).flatMapLatest { (cats, choice) ->
+            val rent = app.tasca.domain.rentCategory(choice, cats)
+            val losses = lossCategory(cats)
+            combine(
+                combine(dao.categoryMonths(from, to, null), dao.monthTotals(from, to, null), ::Pair),
+                dao.pointsFlow(),
+                dao.biggestExpense(month.firstDay, month.lastDay, listOfNotNull(rent?.id, losses?.id)),
+                dao.spendingDays(month.firstDay, month.lastDay, listOfNotNull(losses?.id)),
+            ) { (rows, totals), points, biggest, days ->
+                val big = biggest?.let { Biggest(it.note.ifBlank { it.categoryName }, it.categoryName, it.color, it.icon, it.date, it.amountCents) }
+                monthReview(month, rows, totals, points, big, days, rent, losses)
+            }
+        }
+    }
+    val recurringKnown = Known()
+    val recurring = recurringKnown.track(dao.recurringFlow()).state(emptyList())
+    val budgetsKnown = Known()
+    val budgets = budgetsKnown.track(dao.budgetsFlow()).state(emptyList())
 
     private val _categoryGuesser = MutableStateFlow(LearnedGuesser(CategoryGuesser(), 0))
 
@@ -141,7 +243,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Home and Stats look at one account or, when null, the total of all accounts counted in the total. */
     val selectedAccount = MutableStateFlow<Long?>(null)
-    val homePeriod = MutableStateFlow(Period.of(PeriodKind.MONTH))
+    val homePeriod = MutableStateFlow(Period.of(PeriodKind.MONTH, recapDay.value))
     val homeKind = MutableStateFlow(TxnKind.EXPENSE)
     val homeView = MutableStateFlow(HomeView.CATEGORIES)
     /** Narrows the transaction list to one category; set by tapping the category. */
@@ -150,9 +252,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** In the transaction list, only expenses or only income; null shows everything, transfers included. */
     val homeListKind = MutableStateFlow<TxnKind?>(null)
 
-    val homeRows = combine(selectedAccount, homePeriod, homeCategory, homeQuery) { acc, p, cat, q ->
-        dao.txnRows(p.start, p.end, acc, cat, q.trim(), 2000)
-    }.flatMapLatest { it }.state(emptyList())
+    val homeRowsKnown = Known()
+    val homeRows = homeRowsKnown.track(
+        combine(selectedAccount, homePeriod, homeCategory, homeQuery) { acc, p, cat, q ->
+            dao.txnRows(p.start, p.end, acc, cat, q.trim(), 2000)
+        }.flatMapLatest { it },
+    ).state(emptyList())
 
     /**
      * The account a new transaction of [kind] starts on: the one chosen in Settings, else "Main" for expenses and
@@ -167,9 +272,24 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** Whether Home shows anything other than its default: all accounts, this month, categories. */
     val homeNarrowed = combine(
-        combine(selectedAccount, homePeriod, ::Pair), homeView, homeCategory, homeListKind,
-    ) { (acc, p), v, cat, k -> acc != null || p != Period.of(PeriodKind.MONTH) || v != HomeView.CATEGORIES || cat != null || k != null }
-        .state(false)
+        combine(selectedAccount, homePeriod, ::Pair), homeView, homeCategory, homeListKind, recapDay,
+    ) { (acc, p), v, cat, k, day ->
+        acc != null || p != Period.of(PeriodKind.MONTH, day) || v != HomeView.CATEGORIES || cat != null || k != null
+    }.state(false)
+
+    /**
+     * Tells Home what day it is, each time it comes back. When the month has changed, Home's month moves to the new
+     * one where Home, or the search that widened it, was on the old one; a period picked by hand stays.
+     */
+    fun newDay(day: LocalDate = today()) {
+        val old = Period.of(PeriodKind.MONTH, recapDay.value)
+        val new = Period.of(PeriodKind.MONTH, day)
+        if (new != old) {
+            if (homePeriod.value == old) homePeriod.value = new
+            if (periodBeforeSearch == old) periodBeforeSearch = new
+        }
+        recapDay.value = day
+    }
 
     /** Undoes the narrowest Home filter, so Back steps out of filters one at a time before leaving the app. */
     fun homeBack() {
@@ -179,15 +299,41 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             homeView.value != HomeView.CATEGORIES -> homeView.value = HomeView.CATEGORIES
             else -> {
                 selectedAccount.value = null
-                homePeriod.value = Period.of(PeriodKind.MONTH)
+                setHomePeriod(Period.of(PeriodKind.MONTH, recapDay.value))
             }
         }
+    }
+
+    /** The period Home had when "Search all time" widened its search, to give back when the search ends. */
+    private var periodBeforeSearch: Period? = null
+
+    /**
+     * Widens Home's search to all time; clearing or closing the search ([clearHomeSearch]) gives back the period Home
+     * had, unless one was picked since ([setHomePeriod]). A category with no search has no search to end, so it stays
+     * on all time.
+     */
+    fun searchAllTime() {
+        if (homeQuery.value.isNotBlank()) periodBeforeSearch = homePeriod.value
+        homePeriod.value = Period.of(PeriodKind.ALL)
+    }
+
+    /** Clears Home's search and gives back the period it had before "Search all time" widened it. */
+    fun clearHomeSearch() {
+        homeQuery.value = ""
+        periodBeforeSearch?.let { homePeriod.value = it }
+        periodBeforeSearch = null
+    }
+
+    /** Sets Home's period, which an ending search then keeps instead of giving back the one before "Search all time". */
+    fun setHomePeriod(period: Period) {
+        periodBeforeSearch = null
+        homePeriod.value = period
     }
 
     /** Shows one account's whole history as a list, as "See transactions" on Accounts asks. */
     fun showTransactions(accountId: Long) {
         selectedAccount.value = accountId
-        homePeriod.value = Period.of(PeriodKind.ALL)
+        setHomePeriod(Period.of(PeriodKind.ALL))
         homeCategory.value = null
         homeQuery.value = ""
         homeListKind.value = null
@@ -200,9 +346,14 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** The donut a breakdown widget was showing when it was tapped; the dashboard opens it large and clears this. */
     val chartAskedLarge = MutableStateFlow<BreakdownChart?>(null)
 
-    val homeTotals = combine(selectedAccount, homePeriod, homeKind, ::Triple)
-        .flatMapLatest { (acc, p, kind) -> dao.categoryTotals(kind, p.start, p.end, acc) }
-        .state(emptyList())
+    /** Set when the net worth widget opens the app; Stats scrolls to the Net worth card once it shows, and clears it. */
+    val netWorthAsked = MutableStateFlow(false)
+
+    val homeTotalsKnown = Known()
+    val homeTotals = homeTotalsKnown.track(
+        combine(selectedAccount, homePeriod, homeKind, ::Triple)
+            .flatMapLatest { (acc, p, kind) -> dao.categoryTotals(kind, p.start, p.end, acc) },
+    ).state(emptyList())
 
     val homeSummary = combine(selectedAccount, homePeriod, ::Pair)
         .flatMapLatest { (acc, p) -> dao.monthTotals(p.start, p.end, acc) }
@@ -214,6 +365,32 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             dao.categoryTotals(TxnKind.EXPENSE, p.start, p.end, acc)
         }
         .state(emptyList())
+
+    /** The daily net worth points, oldest first, for the chart in Stats. */
+    val netWorthKnown = Known()
+    val netWorthPoints = netWorthKnown.track(dao.pointsFlow()).state(emptyList())
+
+    private val _netWorthLines = MutableStateFlow(stored.netWorthLines)
+    /** The lines the net worth chart draws, kept in Settings; never empty. */
+    val netWorthLines = _netWorthLines.asStateFlow()
+
+    /** Turns [line] on or off, unless it is the only line on, which stays. */
+    fun toggleNetWorthLine(line: NetWorthLine) {
+        val lines = _netWorthLines.value
+        val next = if (line in lines) lines - line else lines + line
+        if (next.isEmpty()) return
+        _netWorthLines.value = next
+        save { it.copy(netWorthLines = next) }
+    }
+
+    private val _netWorthRange = MutableStateFlow(stored.netWorthRange)
+    /** The range picked for the net worth chart, kept in Settings. */
+    val netWorthRange = _netWorthRange.asStateFlow()
+
+    fun setNetWorthRange(range: NetWorthRange) {
+        _netWorthRange.value = range
+        save { it.copy(netWorthRange = range) }
+    }
 
     /** How many complete months the Stats averages look back over. */
     val statsRange = MutableStateFlow(StatsRange.last(6))
@@ -258,7 +435,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun categoryTxns(categoryId: Long, month: YearMonth): Flow<List<TxnRow>> = selectedAccount
         .flatMapLatest { acc -> dao.txnRows(month.firstDay, month.lastDay, acc, categoryId, "", 2000) }
 
-    val holdings = dao.holdingsFlow().state(emptyList())
+    val holdingsKnown = Known()
+    val holdings = holdingsKnown.track(dao.holdingsFlow()).state(emptyList())
     val quotes = dao.quotesFlow().state(emptyList())
     val funds = dao.fundsFlow().state(emptyList())
     val refreshing = MutableStateFlow(false)
@@ -383,6 +561,30 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _vibration.value = on
     }
 
+    fun setMonthRecap(on: Boolean) {
+        save { it.copy(monthRecap = on) }
+        _monthRecap.value = on
+    }
+
+    fun setRentChoice(choice: RentChoice) {
+        save { it.copy(rent = choice) }
+        _rentChoice.value = choice
+    }
+
+    /** Marks [month]'s recap as seen, so it doesn't open by itself again. Only one month is remembered, so the next month's opens on its 1st. */
+    fun closeRecap(month: YearMonth) {
+        save { it.copy(recapClosed = month) }
+        _recapClosed.value = month
+    }
+
+    /** True only the first time it is asked for [month], also across restarts: a good month's confetti plays once. Main thread only. */
+    fun celebrate(month: YearMonth): Boolean {
+        if (celebrated == month) return false
+        celebrated = month
+        save { it.copy(recapCelebrated = month) }
+        return true
+    }
+
     /** True only the first time: the launch prompt for notifications is shown once. */
     suspend fun firstNotificationPrompt(): Boolean = !settings.update { it.copy(askedNotifications = true) }.askedNotifications
 
@@ -469,13 +671,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         val parsed = LedgerSheets.read(sheets)
         val r = ledger.import(parsed)
         if (r.fresh) applySettings(parsed.config.settings)
-        val extra = if (parsed.problems.isEmpty()) "" else ", ${parsed.problems.size} rows unreadable"
-        val kept = if (r.keptAccounts == 0) "" else ". ${r.keptAccounts} accounts already in use kept their current balance and investments"
-        val config = listOfNotNull(
-            "${r.newRecurring} regular payments".takeIf { r.newRecurring > 0 },
-            "${r.newBudgets} budgets".takeIf { r.newBudgets > 0 },
-        ).joinToString("") { ", $it" }
-        say("Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept")
+        say(importMessage(r, parsed.problems.size))
     }
 
     /** [write] returns false when the user backed out of saving. */
@@ -511,6 +707,22 @@ fun defaultAccount(chosen: DefaultAccounts, accounts: List<AccountBalance>, kind
     val picked = chosen.of(kind)?.takeIf { id -> active.any { it.id == id } }
     val expense = named("Main") ?: active.firstOrNull()?.id
     return picked ?: if (kind == TxnKind.INCOME) named("Risparmi") ?: expense else expense
+}
+
+/** What an Excel import did; [unreadable] is the number of problems found reading the file. */
+internal fun importMessage(r: ImportResult, unreadable: Int): String {
+    val extra = if (unreadable == 0) "" else ", $unreadable rows unreadable"
+    val kept = if (r.keptAccounts == 0) "" else ". ${r.keptAccounts} accounts already in use kept their current balance and investments"
+    val config = listOfNotNull(
+        "${r.newRecurring} regular payments".takeIf { r.newRecurring > 0 },
+        "${r.newBudgets} budgets".takeIf { r.newBudgets > 0 },
+    ).joinToString("") { ", $it" }
+    val points = listOf(r.newPoints to "added", r.replacedPoints to "replaced", r.unchangedPoints to "unchanged")
+        .filter { (n, _) -> n > 0 }
+        .mapIndexed { i, (n, what) -> if (i == 0) "$n ${if (n == 1) "day" else "days"} $what" else "$n $what" }
+        .joinToString(", ")
+        .let { if (it.isEmpty()) "" else ". Net worth: $it" }
+    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points"
 }
 
 /**

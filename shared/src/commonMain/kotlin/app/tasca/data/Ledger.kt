@@ -24,9 +24,11 @@ import app.tasca.io.FundSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
+import app.tasca.io.PointSheetRow
 import app.tasca.io.ExtraEtfClient
 import app.tasca.io.FundName
 import app.tasca.io.Http
+import app.tasca.io.NoResponse
 import app.tasca.io.OnvistaClient
 import app.tasca.io.RecurringSheetRow
 import app.tasca.io.SheetRow
@@ -44,14 +46,18 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 @Database(
-    entities = [Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class],
-    version = 5,
+    entities = [
+        Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class,
+        NetWorthPoint::class,
+    ],
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDb.TotalIsEverything::class),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4, spec = AppDb.AccountCodes::class),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
     ],
 )
 @TypeConverters(Converters::class)
@@ -76,10 +82,13 @@ expect object AppDbConstructor : RoomDatabaseConstructor<AppDb> {
 /**
  * [keptAccounts]: accounts already in use whose opening balance, state or investments in the file were ignored.
  * [fresh]: the phone had no transactions before, so the file's settings may replace the current ones.
+ * [newPoints], [replacedPoints] and [unchangedPoints]: the file's net worth days that the phone didn't have, those it had
+ * with other figures, which the file's replaced, and those it had just the same.
  */
 data class ImportResult(
     val added: Int, val skipped: Int, val newAccounts: Int, val newCategories: Int, val keptAccounts: Int,
     val newRecurring: Int = 0, val newBudgets: Int = 0, val fresh: Boolean = false,
+    val newPoints: Int = 0, val replacedPoints: Int = 0, val unchangedPoints: Int = 0,
 )
 
 /** What deleting an account does with its balance, so a deleted account does not leave it in the Total. */
@@ -96,6 +105,12 @@ sealed interface Closing {
      */
     data class MergeInto(val accountId: Long) : Closing
 }
+
+/**
+ * A price refresh got no price for any held symbol. [answered] is whether Yahoo answered at least one request, such
+ * as with "no such symbol", rather than the network giving no response at all.
+ */
+class NoPrices(val answered: Boolean, cause: Throwable) : Exception("No price for any held symbol", cause)
 
 /** Where fund data comes from. */
 enum class FundSource(val label: String) { YAHOO("Yahoo Finance"), EXTRA_ETF("extraETF"), ONVISTA("onvista") }
@@ -189,22 +204,43 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         }
     }
 
-    /** Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that failed. */
+    /**
+     * Fetches today's price of every held symbol, plus the exchange rates into [appCurrency]. Returns the symbols that
+     * failed, which keep their last price; throws [NoPrices] when none got a price.
+     */
     suspend fun refreshQuotes(appCurrency: String): List<String> {
         val rates = HashMap<String, Double>()
         val failed = mutableListOf<String>()
         var lastError: Throwable? = null
+        var answered = false
         val symbols = dao.heldSymbols()
         val quotes = symbols.mapNotNull { symbol ->
             runCatching {
                 val p = yahoo.price(symbol)
+                answered = true
                 val rate = rates.getOrPut(p.currency) { yahoo.rate(p.currency, appCurrency) }
                 Quote(symbol, p.price, p.previousClose, p.currency, rate, Clock.System.now().toEpochMilliseconds())
-            }.onFailure { failed += symbol; lastError = it }.getOrNull()
+            }.onFailure {
+                failed += symbol
+                lastError = it
+                if (it !is NoResponse) answered = true
+            }.getOrNull()
         }
-        if (symbols.isNotEmpty() && quotes.isEmpty()) throw lastError!!
+        if (symbols.isNotEmpty() && quotes.isEmpty()) throw NoPrices(answered, lastError!!)
         dao.upsertQuotes(quotes)
         return failed
+    }
+
+    /**
+     * Stores [day]'s net worth point, the figures on top of Accounts at the prices stored now. A day keeps the first
+     * point stored for it, and nothing is stored while there is nothing to show: no transaction, no holding and no
+     * opening balance. Returns whether it stored the point.
+     */
+    suspend fun storePoint(day: LocalDate): Boolean = transaction {
+        if (dao.hasPoint(day) || !dao.holdsAnything()) return@transaction false
+        val portfolio = Portfolio.of(dao.holdings(), dao.quotes().associateBy { it.symbol })
+        dao.insertPoints(listOf(NetWorthPoint(day, NetWorth.of(dao.balanceList(), portfolio))))
+        true
     }
 
     /**
@@ -343,7 +379,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 dao.upsertTxn(Txn(
                     kind = if (gain) TxnKind.INCOME else TxnKind.EXPENSE, amountCents = kotlin.math.abs(p.realizedCents), date = date,
                     accountId = h.accountId,
-                    categoryId = if (gain) categoryId("Plusvalenze", CategoryKind.INCOME) else categoryId("Minusvalenze", CategoryKind.EXPENSE),
+                    categoryId = if (gain) categoryId("Plusvalenze", CategoryKind.INCOME) else categoryId(Defaults.LOSSES, CategoryKind.EXPENSE),
                     note = "Sold ${h.name}",
                 ))
             }
@@ -359,7 +395,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     suspend fun eraseAll() = transaction {
         dao.clearHoldings(); dao.clearTxns(); dao.clearRecurring(); dao.clearBudgets(); dao.clearAccounts(); dao.clearCategories()
-        dao.clearFunds()
+        dao.clearFunds(); dao.clearPoints()
     }
 
     /**
@@ -372,7 +408,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * look, a regular payment already present (same name, type, account and start) is skipped, and a budget is
      * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
      * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
-     * ISIN each fill in only a symbol the phone has none set for yet.
+     * ISIN each fill in only a symbol the phone has none set for yet. Net worth points come in by day: a day in the file
+     * replaces the phone's point for it, so that a corrected history can be loaded, while a day not in the file stays
+     * and nothing is ever deleted. A backup of the app's own carries the points the phone recorded, so importing it
+     * again changes nothing.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -432,7 +471,8 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         }
         val kept = mutableSetOf<Long>()
         for (a in config.accounts) {
-            val current = accounts.first { it.id == account(a.name, a.code) }
+            val id = account(a.name, a.code)
+            val current = accounts.first { it.id == id }
             if (current.id in empty) dao.upsertAccount(current.copy(name = a.name, initialCents = a.openingCents, deleted = a.deleted))
             else if (current.initialCents != a.openingCents || current.deleted != a.deleted) kept += current.id
         }
@@ -441,6 +481,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             if (accountId in empty) dao.upsertHolding(Holding(0, accountId, h.symbol, h.name, h.quantity, h.investedCents))
             else kept += accountId
         }
+        // The file's day wins, the last row of it when the file has more than one.
+        val filePoints = config.points.associate { it.day to it.figures }
+        val stored = dao.points().associate { it.date to it.figures }
+        dao.upsertPoints(filePoints.map { (day, figures) -> NetWorthPoint(day, figures) })
         dao.insertTxns(toInsert)
 
         val recurring = dao.allRecurring().map { listOf(it.name.lowercase(), it.kind, it.accountId, it.startDate) }.toMutableSet()
@@ -469,7 +513,12 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val id = category(b.category, CategoryKind.EXPENSE)
             if (budgeted.add(id)) { dao.upsertBudget(Budget(id, b.monthlyCents)); newBudgets++ }
         }
-        ImportResult(toInsert.size, skipped, newAccounts, newCategories, kept.size, newRecurring, newBudgets, fresh)
+        ImportResult(
+            toInsert.size, skipped, newAccounts, newCategories, kept.size, newRecurring, newBudgets, fresh,
+            newPoints = filePoints.keys.count { it !in stored },
+            replacedPoints = filePoints.count { (day, figures) -> day in stored && stored[day] != figures },
+            unchangedPoints = filePoints.count { (day, figures) -> stored[day] == figures },
+        )
     }
 
     /** The whole ledger as a workbook; [settings] are the app settings to carry along, by key. */
@@ -499,6 +548,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 budgets = dao.budgets().map { BudgetSheetRow(categoryById.getValue(it.categoryId).name, it.monthlyCents) },
                 settings = settings,
                 funds = dao.funds().filter { !it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
+                points = dao.points().map { PointSheetRow(it.date, it.figures) },
             ),
         )
     }

@@ -71,6 +71,7 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
 import app.tasca.data.Palette
 import app.tasca.domain.Money
+import app.tasca.domain.RentChoice
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppIcons
 import app.tasca.ui.AppViewModel
@@ -103,7 +104,7 @@ fun SubScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()
@@ -120,6 +121,13 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val reminderMinutes by vm.reminderMinutes.collectAsStateWithLifecycle()
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
     val vibration by vm.vibration.collectAsStateWithLifecycle()
+    val recapOn by vm.monthRecap.collectAsStateWithLifecycle()
+    val rent by vm.rentCategory.collectAsStateWithLifecycle()
+    val rentKnown by vm.rentCategoryKnown.state.collectAsStateWithLifecycle()
+    val lastRecap by vm.lastRecap.collectAsStateWithLifecycle()
+    val lastRecapKnown by vm.lastRecapKnown.state.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    var pickRent by remember { mutableStateOf(false) }
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
     val importer = platform.rememberImportPicker(vm::importExcel)
     val exporter = platform.rememberExportPicker(vm::exportExcel)
@@ -178,6 +186,32 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         trailingContent = { Switch(amountsHidden, vm::setAmountsHidden) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
+                }
+            }
+            item {
+                SectionCard(title = "Month recap") {
+                    ListItem(
+                        headlineContent = { Text("Recap on the 1st") },
+                        supportingContent = { Text("Opens on the 1st to show how the month just ended went.") },
+                        trailingContent = { Switch(recapOn, vm::setMonthRecap) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    // No choice shown before it is known, so "None" never flashes before the category.
+                    if (recapOn) NavRow("Rent", if (!rentKnown) "" else rent?.name ?: "None: rent counts too") { pickRent = true }
+                    // Last month's recap, also once seen or with the switch off; nothing to show says so, once known.
+                    val last = lastRecap
+                    if (last != null) {
+                        NavRow("Show last month's recap", last.month.format(LONG_MONTH).replaceFirstChar(Char::uppercase), onRecap)
+                    } else if (lastRecapKnown) {
+                        ListItem(
+                            headlineContent = { Text("Show last month's recap") },
+                            supportingContent = { Text("Nothing to show for last month.") },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                                headlineColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
                 }
             }
             item {
@@ -263,6 +297,37 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                 }
             },
             confirmButton = { TextButton(onClick = { pickDefault = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickRent) {
+        AlertDialog(
+            onDismissRequest = { pickRent = false },
+            title = { Text("Rent") },
+            text = {
+                // 15 categories or more don't fit at large text.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "The recap leaves this category out, so a month isn't judged by when the rent was paid.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    val choices: List<Pair<String, RentChoice>> = categories.filter { it.kind == CategoryKind.EXPENSE }.map { it.name to RentChoice.Picked(it.id) } +
+                        ("None" to RentChoice.NoRent)
+                    choices.forEach { (name, choice) ->
+                        val chosen = if (choice is RentChoice.Picked) rent?.id == choice.categoryId else rent == null
+                        ListItem(
+                            headlineContent = { Text(name) },
+                            trailingContent = { if (chosen) Icon(Icons.Outlined.Check, null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable {
+                                vm.setRentChoice(choice)
+                                pickRent = false
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickRent = false }) { Text("Cancel") } },
         )
     }
 

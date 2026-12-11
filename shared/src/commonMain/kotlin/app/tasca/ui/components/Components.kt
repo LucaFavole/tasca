@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -52,6 +55,8 @@ import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import kotlin.jvm.JvmName
 import app.tasca.ui.AppIcons
+import app.tasca.ui.Illustration
+import app.tasca.ui.IllustrationImage
 import app.tasca.ui.theme.LocalMoneyColors
 
 @Composable
@@ -330,12 +335,36 @@ internal val chartColorCount = LightChart.size
 /** The grey of Other and No data in charts, halfway between [outline] and [onSurfaceVariant]: readable on light and dark cards alike. */
 internal fun noDataGrey(outline: Color, onSurfaceVariant: Color): Color = lerp(outline, onSurfaceVariant, 0.5f)
 
+/**
+ * What an empty screen or list says. Alone, [text] is one grey line. With an [illustration] it is the drawing, whose
+ * coin falls into place in the first one shown after the app starts, then [text] centred under it and the [actions],
+ * side by side while they fit and on more lines at large text.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EmptyHint(text: String) {
-    Text(
-        text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-    )
+fun EmptyHint(text: String, illustration: Illustration? = null, actions: (@Composable () -> Unit)? = null) {
+    if (illustration == null) {
+        Text(
+            text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+        )
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        IllustrationImage(illustration)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (actions != null) {
+            FlowRow(
+                Modifier.padding(top = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { actions() }
+        }
+    }
 }
 
 @Composable

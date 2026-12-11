@@ -1,10 +1,12 @@
 package app.tasca
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.toSize
 import app.tasca.data.TxnKind
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
@@ -24,13 +27,15 @@ import kotlin.math.roundToInt
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
  * The amount being typed on the keypad, for a transaction and for a regular payment: it is never cut off, its cents
- * are smaller than its euros, it pops at each key and only then, and it shows while amounts are hidden elsewhere.
- * PNGs at 100 % and 200 % text are written only with -Pscreenshots=<folder>.
+ * are smaller than its euros, it pops at each key and only then, and it shows while amounts are hidden elsewhere. The
+ * keys hold their labels whole at any text size. PNGs at 100 % and 200 % text are written only with
+ * -Pscreenshots=<folder>.
  */
 @OptIn(ExperimentalTestApi::class)
 class KeypadAmountTest {
@@ -84,6 +89,50 @@ class KeypadAmountTest {
                 assertWhole(hasText(long), "a regular payment's amount at $at %")
             }
         }
+    }
+
+    /**
+     * Each key and Save hold their label whole, whatever the text size, on this phone and on a 360 × 640 dp one: at
+     * large text they grow taller instead of cutting off the bottom of the label, and the keypad still fits on the
+     * screen. At the usual size they keep their height.
+     */
+    @Test fun theKeysHoldTheirLabelsWholeAtAnyTextSize() {
+        val labels = listOf("7", "8", "9", "÷", "4", "5", "6", "×", "1", "2", "3", "−", ",", "0", "+", "Save")
+        for ((width, height) in listOf(PHONE_WIDTH to PHONE_HEIGHT, 720 to 1280)) for (scale in listOf(1f, 1.3f, 1.5f, 1.8f, 2f)) {
+            runDesktopComposeUiTest(width, height) {
+                val at = "${width / 2} dp at ${(scale * 100).toInt()} %"
+                openKeypad(app(), scale)
+                for (label in labels) assertWholeInItsKey(label, at)
+                if (scale == 1f) {
+                    // In px at 2 px a dp: 44 dp keys and a 48 dp Save, 6 dp apart.
+                    assertEquals(2 * 44f, key("7").height, "a key's height, $at")
+                    assertEquals(2 * (44f + 6), key("4").top - key("7").top, "from a row of keys to the next, $at")
+                    assertEquals(2 * 48f, key("Save").height, "Save's height, $at")
+                    assertEquals(2 * 6f, key("Save").top - key("0").bottom, "from the last keys to Save, $at")
+                }
+                if (scale == 1f || scale == 2f) png("keypad-keys-${width / 2}dp-${(scale * 100).toInt()}")
+                // A transaction that repeats has a longer Save.
+                tap("Monthly")
+                waitFor("Save regular payment")
+                assertWholeInItsKey("Save regular payment", at)
+            }
+        }
+    }
+
+    /** Where the key or button that shows [label] lies, even past the screen's edge. */
+    private fun ComposeUiTest.key(label: String) = onNode(hasText(label) and hasClickAction()).fetchSemanticsNode().let { Rect(it.positionInRoot, it.size.toSize()) }
+
+    /** [label] is drawn whole inside its key, and the key whole on the screen. */
+    private fun ComposeUiTest.assertWholeInItsKey(label: String, at: String) {
+        val text = onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+        val layout = text.textLayout()
+        assertFalse(layout.didOverflowHeight, "the bottom of \"$label\" is cut off, $at")
+        assertTrue(layout.multiParagraph.intrinsics.minIntrinsicWidth <= layout.size.width, "\"$label\" is cut at the side, $at")
+        val drawn = Rect(text.positionInRoot, text.size.toSize())
+        val key = key(label)
+        assertTrue(drawn.left >= key.left && drawn.top >= key.top && drawn.right <= key.right && drawn.bottom <= key.bottom, "\"$label\" at $drawn leaves its key at $key, $at")
+        val screen = onAllNodes(isRoot()).onLast().fetchSemanticsNode().size
+        assertTrue(key.top >= 0 && key.bottom <= screen.height, "the key \"$label\" at $key leaves the ${screen.height} px screen, $at")
     }
 
     @Test fun theCentsAndTheCurrencySignAreSmallerThanTheEuros() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

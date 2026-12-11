@@ -65,6 +65,7 @@ import app.tasca.domain.alreadyPosted
 import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.Illustration
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
 import app.tasca.ui.components.SectionCard
@@ -78,8 +79,10 @@ import kotlinx.datetime.plus
 @Composable
 fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) -> Unit) {
     val recurring by vm.recurring.collectAsStateWithLifecycle()
+    val recurringKnown by vm.recurringKnown.state.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
+    val budgetsKnown by vm.budgetsKnown.state.collectAsStateWithLifecycle()
     val spend by vm.monthBudgetSpend.collectAsStateWithLifecycle()
     var budgetFor by remember { mutableStateOf<Category?>(null) }
     var pickBudget by remember { mutableStateOf(false) }
@@ -94,7 +97,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                     title = "Regular payments",
                     action = { TextButton(onClick = { onEditRecurring(null) }) { Icon(Icons.Outlined.Add, null); Text("Add") } },
                 ) {
-                    if (recurring.isEmpty()) EmptyHint("Rent, salary, subscriptions… add them once and they're recorded on each due date.")
+                    if (recurring.isEmpty() && recurringKnown) EmptyHint("Rent, salary, subscriptions… add them once and they're recorded on each due date.", Illustration.CALENDAR)
                     val monthly = recurring.filter { it.active && !it.finished && it.kind == TxnKind.EXPENSE }.sumOf { monthlyEquivalent(it) }
                     if (monthly > 0) {
                         Text(
@@ -134,7 +137,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                     title = "Monthly budgets",
                     action = { TextButton(onClick = { pickBudget = true }) { Icon(Icons.Outlined.Add, null); Text("Add") } },
                 ) {
-                    if (budgets.isEmpty()) EmptyHint("Set a monthly limit on a category to see here how much of it you've spent.")
+                    if (budgets.isEmpty() && budgetsKnown) EmptyHint("Set a monthly limit on a category to see here how much of it you've spent.", Illustration.JAR)
                     budgets.forEach { b ->
                         val c = categories.firstOrNull { it.id == b.categoryId } ?: return@forEach
                         val spent = spend.firstOrNull { it.categoryId == c.id }?.totalCents ?: 0
@@ -206,7 +209,7 @@ private fun monthlyEquivalent(r: Recurring): Long = when (r.frequency) {
     Frequency.YEARLY -> r.amountCents / 12 / r.every
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     val draft = remember { TxnDraft(TxnKind.EXPENSE) }
@@ -236,7 +239,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             DraftFields(vm, draft, showDate = false)
             Label("Repeats")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Frequency.entries.forEach { f -> FilterChip(frequency == f, { frequency = f }, label = { Text(f.label) }) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

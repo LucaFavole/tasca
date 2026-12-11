@@ -1,0 +1,14 @@
+<!-- A made-up rising line for the net worth widget in the widget picker's preview, before the widget draws its own. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="40dp"
+    android:viewportWidth="120"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M2,35 L16,31 L28,33 L42,25 L56,27 L70,19 L84,21 L98,11 L118,5"
+        android:strokeWidth="3"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

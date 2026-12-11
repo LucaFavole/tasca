@@ -43,22 +43,36 @@ flowchart TD
     Open["Android intent extras, tasca:// links"] -->|"openRoute"| UI
 ```
 
-- **`AppDb`** (`data/Ledger.kt`) is the Room database, with eight tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote` and `fund`. Amounts are `Long` cents.
-- **`LedgerDao`** (`data/Dao.kt`) holds the queries. Reads return `Flow`s, so a screen updates whenever its tables change. `ledgerChanges()` emits on every change to accounts, transactions, regular payments, holdings, prices or fund data; the widgets listen to it.
+- **`AppDb`** (`data/Ledger.kt`) is the Room database, with nine tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote`, `fund` and `net_worth_point`. Amounts are `Long` cents.
+- **`LedgerDao`** (`data/Dao.kt`) holds the queries. Reads return `Flow`s, so a screen updates whenever its tables change. `ledgerChanges()` emits on every change to accounts, transactions, regular payments, holdings, prices, fund data or net worth points; the widgets listen to it.
 - **`Ledger`** owns the database. It exposes the DAO as `ledger.dao`, which the view model, the widgets and the typing window use for simple reads and single-row writes, and it adds the operations that need more: a change that touches several rows runs in one write transaction, and it records due regular payments, imports and exports Excel files, and fetches market data. Every market request goes through its `Http` function, so tests hand it a fake. `Ledger.open(builder)` opens the database the same way everywhere. Android uses the phone's own SQLite, which wrote the existing databases, and iOS and the tests use the bundled SQLite.
-- **`Settings`** (`ui/Settings.kt`) is a DataStore file with the theme, the colour theme, the currency, the tax rate on gains, the reminder and its time, the default accounts, whether amounts are hidden, whether the app vibrates, and what each balance widget shows. On Android its keys are those of the SharedPreferences file that earlier versions wrote.
+- **`Settings`** (`ui/Settings.kt`) is a DataStore file with the theme, the colour theme, the currency, the tax rate on gains, the reminder and its time, the default accounts, whether amounts are hidden, whether the app vibrates, whether the month recap opens by itself, the rent category it leaves out, the month whose recap was seen and the month whose confetti played, what each balance widget shows, the price fetches tried for the day's net worth point, and the lines and the range of the net worth chart in Stats. On Android its keys are those of the SharedPreferences file that earlier versions wrote.
 - **`AppViewModel`** turns the DAO's flows into `StateFlow`s for the screens. It also holds what the screens share, such as Home's period and filters, and starts the work that does not belong to one screen: refreshing prices and fund data, Excel import and export, and recording due regular payments when it starts.
-- **`TascaUi`** (`ui/TascaUi.kt`) is the Compose UI: a `NavHost` with four tabs (Home, Accounts, Stats, Investments) and the routes `plan`, `txn`, `holding`, `category`, `recurring`, `settings` and `categories`. Each screen is in `ui/screens`.
+- **`TascaUi`** (`ui/TascaUi.kt`) is the Compose UI: a `NavHost` with four tabs (Home, Accounts, Stats, Investments) and the routes `plan`, `txn`, `holding`, `category`, `recurring`, `settings`, `categories` and `recap`. Each screen is in `ui/screens`. `recap` is last month's full-screen recap: `TascaUi` opens it over Home on or after the 1st, once Home shows, while Settings' switch is on and the month isn't seen, but never beneath a link, a widget's screen or a quick add: those hold it (`AppViewModel.holdRecap`) until the app next comes back from the background on its own (`releaseRecap`, from `MainActivity` and `IosApp`). Settings › Month recap opens it whatever the date. Its pages come from `monthReview` (`domain/MonthReview.kt`), each only when it has data.
 - **`Platform`** (`ui/Platform.kt`) is what the shared screens need from the phone: the receipt scanner, the file pickers for import and export, and the notification permission. `AndroidPlatform` (in `app/`) and `IosPlatform` (in `iosMain`) implement it.
 
 ### Start-up on each phone
 
-- **Android.** `TascaApp.onCreate` loads the stored currency, books the daily job, and starts listening to `ledgerChanges()`: half a second after the last change, it redraws the balance, recent activity and breakdown widgets. A change of theme or colour theme redraws every widget. `MainActivity` creates `AppViewModel` with `Ledger.get(application)` and `Settings.get(application)`, and shows `TascaUi` with `AndroidPlatform`.
-- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`, and again when Hide amounts, a default account or the colour theme changes. Each time the app comes to the foreground, it records due regular payments, writes `widget.json` and books the reminder again.
+- **Android.** `TascaApp.onCreate` loads the stored currency, books the daily job, and starts listening to `ledgerChanges()`: half a second after the last change, it redraws the balance, recent activity, breakdown and net worth widgets. A change of theme, colour theme, Hide amounts, a default account or the net worth chart's range redraws every widget. `MainActivity` creates `AppViewModel` with `Ledger.get(application)` and `Settings.get(application)`, and shows `TascaUi` with `AndroidPlatform`. Each time it comes to the front, it asks `TascaApp` to take the day's net worth point.
+- **iPhone.** The Swift app calls `IosApp`, which opens the ledger at `Documents/tasca.db`, creates `AppViewModel` and shows `TascaUi` with `IosPlatform`. Half a second after the last change, it writes `widget.json`, and again when Hide amounts, a default account, the colour theme or the net worth chart's range changes. Each time the app comes to the foreground, it records due regular payments, writes `widget.json`, books the reminder again and takes the day's net worth point.
+
+### The daily net worth point
+
+Each day Tasca stores one point of what the top of Accounts shows (`net_worth_point`): the cash not invested, what the holdings cost and what they gained or lost. `NetWorth.of` works these out for the headline, the Net worth widget and the point alike. A point is written once, by `Ledger.storePoint`, and never changed, so a back-dated entry leaves past points as they were. Nothing is stored while Tasca holds nothing: no transaction, no holding and no opening balance.
+
+An Excel import is the one way to change a past point: a day in the file's "Net worth by day" sheet replaces the point stored for it (`upsertPoints`), so a corrected history can be loaded. A day not in the file stays, and nothing is ever deleted. A backup exported by the app carries the points the phone recorded, so importing it again changes nothing. The import message says how many days it added, replaced and found unchanged.
+
+`DailyPoint.take` (`ui/DailyPoint.kt`) takes it three seconds after the app opens or comes back, off the main thread, and from the Android daily job:
+- When the day already has its point, it only checks that.
+- Otherwise, when there are holdings, it first fetches their prices with `refreshQuotes`, the same batch of requests as Refresh. A holding with no fresh price keeps its last one, or counts at cost.
+- The point is stored unless no request got any response (`NoResponse`, as with no network). Then a later take tries again: at most three tries a day, an hour apart, counted in Settings so that a restart doesn't reset them. The third try stores the point whatever happens.
+- Android's daily job takes the point of the day it was booked for, even when Doze runs it after midnight. It waits for a take that is running, ignores the hour between tries, and stores the point with the prices already stored when its fetch fails or no try is left.
+- On iPhone, a day the app is not opened has no point.
+- Fund data is never fetched here.
 
 ### The daily job
 
-On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Daily reminder (23:00 unless changed) and only while the reminder is on: it shows the reminder and books its next run. Changing the time books the reminder again, turning the reminder off removes its job, and neither touches the 23:00 job. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
+On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day, then takes the day's net worth point if the app hasn't. Each run is booked with its day, so a run that Doze holds past midnight still works for that day, and then records what falls due on the new one. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Daily reminder (23:00 unless changed) and only while the reminder is on: it shows the reminder and books its next run. Changing the time books the reminder again, turning the reminder off removes its job, and neither touches the 23:00 job. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
 
 ### Market data
 
@@ -67,7 +81,7 @@ On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the reg
 - `ExtraEtfClient` gives a fund's countries, sectors, company sizes, currencies and largest positions, by ISIN.
 - `OnvistaClient` finds the ISIN of a fund that has none.
 
-`refreshQuotes` runs the first time Investments opens after the app starts, when the user taps Refresh, and after a holding is saved. `refreshFunds` runs only when the user taps Update fund data. Each source replaces only its own part of a `fund` row, and only with data: a failed or empty answer keeps what is stored. The one exception is a fund whose ISIN Tasca matched itself: when onvista answers but no longer matches it, the fund loses that ISIN and extraETF's data, and asks the user for an ISIN.
+`refreshQuotes` runs the first time Investments opens after the app starts, when the user taps Refresh, after a holding is saved, and before the day's net worth point is stored. `refreshFunds` runs only when the user taps Update fund data. Each source replaces only its own part of a `fund` row, and only with data: a failed or empty answer keeps what is stored. The one exception is a fund whose ISIN Tasca matched itself: when onvista answers but no longer matches it, the fund loses that ISIN and extraETF's data, and asks the user for an ISIN.
 
 ## Widgets
 
@@ -82,8 +96,9 @@ The widgets are `AppWidgetProvider`s in `app/`, drawn with `RemoteViews` in the 
 | Account balance | `LeftWidget`, set up by `BalanceWidgetConfig` | One account's balance, the Total or the Net worth. |
 | Recent activity | `RecentWidget` | The latest transactions. Tapping one opens it. |
 | Regions, Sectors, Sizes | `RegionsWidget`, `SectorsWidget`, `SizesWidget` (`BreakdownWidget.kt`) | One donut of the investment breakdown, with percents only. Tapping it opens Investments on Breakdown, with that donut large. |
+| Net worth | `NetWorthWidget` | Today's net worth and its line over the Stats card's range. From 250 dp wide, the range and a faint rule at the line's bottom and top with its round amount, when the two amounts fit one above the other at the phone's font size. The line is drawn at the widget's size, as a mask tinted with the theme's accent. Tapping it opens Stats at the Net worth card. |
 
-What the balance, recent activity and breakdown widgets show is worked out in `shared`, in `data/WidgetFigure.kt`, `ui/RecentRow.kt` and `ui/BreakdownChart.kt`, so the iOS widgets show the same figures and texts.
+What the balance, recent activity, breakdown and net worth widgets show is worked out in `shared`, in `data/WidgetFigure.kt`, `ui/RecentRow.kt`, `ui/BreakdownChart.kt` and `ui/WidgetNetWorth.kt`, so the iOS widgets show the same figures and texts.
 
 Never rename a provider class: widgets already placed on a home screen point at it by name.
 
@@ -98,6 +113,11 @@ A widget extension cannot open the app's database. Instead, `widgetSnapshot()` (
   "total": { "amount": "1.234,56 €", "amountCents": 123456 },
   "netWorth": { "amount": "1.234,56 €", "amountCents": 123456 },
   "recent": [{ "id": 7, "name": "Groceries", "detail": "Main · Today", "amount": "−12,50 €", "kind": "EXPENSE" }],
+  "netWorthChart": {
+    "range": "1Y", "message": null, "x": [0, 0.5, 1], "values": [3200000, 3900000, 4590070],
+    "low": 3000000, "high": 5000000, "lowLabel": "30.000 €", "highLabel": "50.000 €",
+    "description": "Net worth chart from …", "color": "#8B7CFF"
+  },
   "hidden": false,
   "updated": "2026-12-03T10:00:00Z"
 }
@@ -110,6 +130,7 @@ A widget extension cannot open the app's database. Instead, `widgetSnapshot()` (
 | `total`, `netWorth` | The Total and the Net worth. Both are always written, and the Swift decoder requires them. | `BalanceWidget.swift` |
 | `recent` | The latest six transactions, newest first, with the texts of Android's recent activity widget. `kind` is `EXPENSE`, `INCOME` or `TRANSFER`. | `RecentWidget.swift` |
 | `breakdown` | `regions`, `sectors` and `sizes`: each donut of Android's breakdown widgets, with its `title`, the `message` it shows instead of a donut (null when there is one) and its `parts`. A part has `label`, `shortLabel`, `percent`, the arc's `start` and `sweep` in degrees clockwise from 3 o'clock, and `color` as `#RRGGBB` from the colour theme in dark mode. There are no amounts, so Hide amounts changes nothing here. A file written before the app had this widget has no such key, and the widget then says "Open Tasca once". | `BreakdownWidget.swift` |
+| `netWorthChart` | The net worth widget's line over the Stats card's `range` ("1Y", "5Y", "10Y" or "All"), as `WidgetNetWorth` has it for both phones: at most 90 `values` in cents, each at its place `x` across the range, from 0 on the range's first day to 1 today, so that the line starts partway when the history is shorter than the range. `low` and `high` are the scale's bottom and top, both round amounts, with `lowLabel` and `highLabel` to write beside them, null while amounts are hidden. As in the other keys, the values stay real while amounts are hidden, since the file never leaves the App Group. `message` says why there is no line ("No days recorded yet", or "Not available" with the chart off), and then the lists are empty and the scale null. `description` is what VoiceOver reads, with no amount while amounts are hidden, and `color` is the Stats card's net worth line, from the colour theme in dark mode. The figure is `netWorth`. A file written before the app had this widget has no such key, and the widget then says "Open Tasca once". | `NetWorthWidget.swift` |
 | `hidden` | True while Hide amounts is on. The `amount` of `total`, of `netWorth` and of every account but the one in `defaultId` is then `**** €`, and `amountCents` stays real; the default account and `recent` are unchanged, since that account and single transactions always show. The balance widget then draws a hidden figure in white, not green or red, and VoiceOver says "Amount hidden". A file written by an older app has no such key, and the widget reads that as false. | `BalanceWidget.swift` |
 | `updated` | When the file was written. The widgets do not read it. | none |
 
@@ -130,8 +151,9 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | `quickAdd` = `VOICE` | Quick add's microphone | Voice recognition in Italian, then the keypad filled in. Without a recognizer, the empty keypad. |
 | `txn` = id | A row of the recent activity widget | That transaction. |
 | `investments`, with `chart` | A breakdown widget | Investments on Breakdown, with that donut large. |
+| `netWorth` | The net worth widget | Stats, scrolled to the Net worth card. |
 
-**iPhone** uses `tasca://` links. `TascaLink.swift` defines `open`, `add` and `voice` for the widgets, the control and the Siri shortcuts, `RecentWidget.swift` builds `txn/<id>`, `BreakdownWidget.swift` builds `breakdown/<chart>`, and `IosApp.follow` handles them all. On Android, any `quickAdd` extra also clears the reminder notification.
+**iPhone** uses `tasca://` links. `TascaLink.swift` defines `open`, `add` and `voice` for the widgets, the control and the Siri shortcuts, `RecentWidget.swift` builds `txn/<id>`, `BreakdownWidget.swift` builds `breakdown/<chart>`, `NetWorthWidget.swift` builds `networth`, and `IosApp.follow` handles them all. On Android, any `quickAdd` extra also clears the reminder notification.
 
 | Link | Sent by | Opens |
 | --- | --- | --- |
@@ -140,10 +162,11 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | `tasca://voice` | The quick add widget's microphone, the "Add expense by voice" shortcut | Voice entry, then the keypad filled in. |
 | `tasca://txn/<id>` | A row of the recent activity widget | That transaction. |
 | `tasca://breakdown/<regions, sectors or sizes>` | The breakdown widget | Investments on Breakdown, with that donut large. |
+| `tasca://networth` | The net worth widget | Stats, scrolled to the Net worth card. |
 
 ## Database versions
 
-`AppDb` is at version 5. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
+`AppDb` is at version 6. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
 
 | Version | Change | Migration |
 | --- | --- | --- |
@@ -152,8 +175,9 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | 3 | New tables `holding` and `quote`. | `AutoMigration(2, 3)` |
 | 4 | `account` gets `code`, filled with `A` and the account id. | `AutoMigration(3, 4)` with `AccountCodes` |
 | 5 | New table `fund`, for the investment breakdown, with separate columns for Yahoo's data, extraETF's data and what the user typed. App version 1.1. | `AutoMigration(4, 5)` |
+| 6 | New table `net_worth_point`, for the daily net worth point. | `AutoMigration(5, 6)` |
 
-`UpgradeTest` (`shared/src/jvmTest`) builds version 3 and version 4 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
+`UpgradeTest` (`shared/src/jvmTest`) builds version 3, 4 and 5 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
 
 To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrationSpec` for a renamed or deleted column), build once so Room exports the new schema, commit that file, and extend `UpgradeTest`. Never edit an exported schema or a migration that has shipped.
 
@@ -161,15 +185,19 @@ To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrati
 
 `Features` (`shared/src/commonMain/kotlin/app/tasca/Features.kt`) switches whole features in the code. Changing one means editing its line and building the app again. A flag is a `var` only so tests can switch it; the app never assigns it.
 
-There is one flag today, `investmentBreakdown`, which is on. Turned off:
+There are two flags today, both on.
+
+`investmentBreakdown`. Turned off:
 - the Breakdown on Investments, a holding's fund details and Update fund data are hidden, and no fund data is fetched;
 - the breakdown widgets say "Not available" on both phones, and a tap opens the app without going to Breakdown;
 - stored fund data is not deleted, so turning the flag back on shows it again. An Excel import still brings in the TER and ISIN a backup holds.
 
+`netWorthChart`. Turned off, Stats has no net worth card at its end, and the net worth widget shows its figure with "Not available" in place of the line on both phones; a tap opens the app without going to Stats. The daily points are still taken, exported and imported.
+
 ## Formatting and locale
 
 - **Amounts.** Money is stored and passed around as `Long` cents. `Money.format` and `Money.signed` (`domain/Money.kt`) write it in the Italian format, `1.234,56 €` with a non-breaking space before the symbol, on every phone and in every language. The currency is `Money.currency`, one shared value: every entry point sets it from Settings before anything is formatted (`useStoredCurrency` on Android, `IosApp` on iPhone, and `AppViewModel` when the user changes it). `Money.signed` uses a true minus sign (−). `Money.parse` reads both `1.234,56` and `1,234.56`.
-- **Hidden amounts.** Hide amounts, the eye in a tab's top bar and a switch in Settings, hides what you have and what you earn: the Net worth, the Total and every balance but the default expense account's, the month's expenses and income with their donut and categories on Home, and on Investments every value, gain, cost and number of shares. The default expense account, the one picked in Settings or else Main (`defaultAccount`), always shows its balance: at the top of Home once it is picked there, on its row on Accounts and on a balance widget. A single transaction, a day's total, a budget, a regular payment and the whole of Stats always show. A hidden amount is `**** €`: always four asterisks, so the length never hints at the size. A signed amount keeps its sign, a balance does not, and a number of shares is `****`. A screen writes a figure that can be hidden with `money()`, `signedMoney()` or `quantity()` and shows it with `AmountsText` or `MoneyText` (`ui/Amounts.kt`), so that a screen reader hears "Amount hidden", not the asterisks; a figure that always shows uses `Money.format`. They read `LocalAmountsHidden`, which `TascaUi` provides from Settings. The screens and dialogs opened to change something are wrapped in `ShowAmounts`, so they show real amounts. The investment breakdown shows percents only while amounts are hidden. `PrivacyModeTest` visits the screens and fails if one shows or reads a figure it should hide, so a new screen with such figures must be added to it. The balance widget follows the same setting on both phones: it shows `**** €` in a plain colour for every figure but the default expense account: the Android widget and its picker read the setting and are redrawn when it changes, and the iPhone app writes `widget.json` again. The recent activity widget lists single transactions, so it always shows their amounts.
+- **Hidden amounts.** Hide amounts, the eye in a tab's top bar and a switch in Settings, hides what you have and what you earn: the Net worth, the Total and every balance but the default expense account's, the month's expenses and income with their donut and categories on Home, and on Investments every value, gain, cost and number of shares. The full-screen month recap shows only percents and category names while amounts are hidden; it drops an amount instead of showing `**** €`, and its net worth line stays. The default expense account, the one picked in Settings or else Main (`defaultAccount`), always shows its balance: at the top of Home once it is picked there, on its row on Accounts and on a balance widget. A single transaction, a day's total, a budget, a regular payment and Stats always show, except the net worth chart at the end of Stats: its lines stay, its figures are `**** €`, it drops the amounts on its axis, and a screen reader hears only its dates and how much it moved in percent. A hidden amount is `**** €`: always four asterisks, so the length never hints at the size. A signed amount keeps its sign, a balance does not, and a number of shares is `****`. A screen writes a figure that can be hidden with `money()`, `signedMoney()` or `quantity()` and shows it with `AmountsText` or `MoneyText` (`ui/Amounts.kt`), so that a screen reader hears "Amount hidden", not the asterisks; a figure that always shows uses `Money.format`. They read `LocalAmountsHidden`, which `TascaUi` provides from Settings. The screens and dialogs opened to change something are wrapped in `ShowAmounts`, so they show real amounts. The investment breakdown shows percents only while amounts are hidden. `PrivacyModeTest` visits the screens and fails if one shows or reads a figure it should hide, so a new screen with such figures must be added to it. The month recap needs history in earlier months, so `RecapTest` covers it instead, and `NetWorthChartTest` covers the net worth chart. The balance widget follows the same setting on both phones: it shows `**** €` in a plain colour for every figure but the default expense account: the Android widget and its picker read the setting and are redrawn when it changes, and the iPhone app writes `widget.json` again. The recent activity widget lists single transactions, so it always shows their amounts.
 - **Dates and quantities** follow the phone's language: `formatDate`, `formatQuantity` and `formatTwoDecimals` in `ui/Format.kt`. They are `expect` functions, with Java's formatters on Android and the JVM, and Foundation's on iPhone.
 - **Percents** always use a decimal comma (`percent` and `share` in `ui/Format.kt`).
 - **Speed.** On Android and the JVM, building a Java formatter costs more than using it, so `PerThread` keeps one per thread and key, such as a date pattern. The widgets format on background threads, so formatters are not shared between threads.

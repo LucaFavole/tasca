@@ -6,4 +6,5 @@
     <string name="widget_regions_description">Your stocks by region, as in Investments › Breakdown</string>
     <string name="widget_sectors_description">Your stocks by sector, as in Investments › Breakdown</string>
     <string name="widget_sizes_description">Your stocks by company size, as in Investments › Breakdown</string>
+    <string name="widget_net_worth_description">Your net worth and its line over time, as in Stats</string>
 </resources>

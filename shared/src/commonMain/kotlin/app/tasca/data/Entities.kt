@@ -316,6 +316,9 @@ data class CategoryTotal(
 
 data class MonthTotal(val month: String, val kind: TxnKind, val totalCents: Long)
 
+/** An expense with its category's name, colour and icon: the month recap's biggest expense. */
+data class ExpenseRow(val note: String, val date: LocalDate, val amountCents: Long, val categoryName: String, val color: Int, val icon: String)
+
 /** A transaction joined with the names it shows in lists. */
 data class TxnRow(
     val id: Long,
@@ -392,3 +395,25 @@ data class Portfolio(val valueCents: Long, val investedCents: Long, val unpriced
         }
     }
 }
+
+/**
+ * The figure on top of Accounts in its three parts: [cashCents] is the money in the accounts that is not invested,
+ * [investedCents] what the holdings cost, and [gainCents] what they gained or lost at the last fetched prices.
+ */
+data class NetWorth(val cashCents: Long, val investedCents: Long, val gainCents: Long) {
+    /** What the investments are worth at the last prices, counting a holding with no price at cost. */
+    val valueCents: Long get() = investedCents + gainCents
+    val netWorthCents: Long get() = cashCents + investedCents + gainCents
+
+    companion object {
+        /** [balances] are every account's, deleted ones too, as the Total counts them. */
+        fun of(balances: List<AccountBalance>, portfolio: Portfolio): NetWorth {
+            val total = balances.sumOf { it.balanceCents }
+            return NetWorth(total - portfolio.investedCents, portfolio.investedCents, portfolio.gainCents)
+        }
+    }
+}
+
+/** What the top of Accounts showed on [date]. It is taken once a day and never changed, so a back-dated entry leaves it as it was. */
+@Entity(tableName = "net_worth_point")
+data class NetWorthPoint(@PrimaryKey val date: LocalDate, @Embedded val figures: NetWorth)

@@ -63,11 +63,13 @@ import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
+import app.tasca.ui.Illustration
 import app.tasca.ui.MoneyText
 import app.tasca.ui.AmountsText
 import app.tasca.ui.money
 import app.tasca.ui.signedMoney
 import app.tasca.ui.components.Amount
+import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.SideBySideOrStacked
 import app.tasca.ui.formatDate
 import app.tasca.ui.quantity
@@ -98,6 +100,7 @@ private enum class InvestmentsView { HOLDINGS, BREAKDOWN }
 @Composable
 fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: () -> Unit, onEdit: (Long?) -> Unit) {
     val holdings by vm.holdings.collectAsStateWithLifecycle()
+    val holdingsKnown by vm.holdingsKnown.state.collectAsStateWithLifecycle()
     val quotes by vm.quotes.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
@@ -155,14 +158,12 @@ fun StocksScreen(vm: AppViewModel, contentPadding: PaddingValues, onSettings: ()
                     )
                 }
             }
-            if (holdings.isEmpty()) item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
+            if (holdings.isEmpty()) {
+                if (holdingsKnown) item {
+                    EmptyHint(
                         "Add what you own in each account: search by ISIN, ticker or name, then enter how many shares and what you paid in total.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Illustration.SPROUT, add,
                     )
-                    Spacer(Modifier.height(12.dp))
-                    add()
                 }
             } else {
                 if (Features.investmentBreakdown) item {

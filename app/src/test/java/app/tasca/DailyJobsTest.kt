@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.Configuration
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
@@ -16,6 +17,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.tasca.ui.Settings
 import app.tasca.ui.get
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -24,11 +26,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlin.math.abs
 
 /**
  * The reminder is booked on its own, for the time picked in Settings, and only while it is on. Changing its time or
- * turning it off touches only the reminder: the 23:00 job that records regular payments stays booked as it was.
+ * turning it off touches only the reminder: the 23:00 job that records regular payments stays booked as it was. That
+ * job carries the day it was booked for, so a run held past midnight still takes that day's net worth point.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34])
@@ -105,5 +110,18 @@ class DailyJobsTest {
         assertEquals(ListenableWorker.Result.success(), TestListenableWorkerBuilder<ReminderWorker>(context).build().doWork())
         assertEquals("on, the notification shows", before + 1, shown())
         assertTrue("a next reminder waits", waiting(Reminder.WORK).isNotEmpty())
+    }
+
+    @Test fun theDailyJobKeepsTheDayItWasBookedFor() {
+        val evening = ZonedDateTime.of(2026, 12, 10, 22, 0, 0, 0, ZoneId.of("Europe/Rome"))
+        val booked = Daily.input(evening)
+        assertEquals("held past midnight by Doze", LocalDate(2026, 12, 10), Daily.bookedDay(booked, LocalDate(2026, 12, 11)))
+        assertEquals("on time", LocalDate(2026, 12, 10), Daily.bookedDay(booked, LocalDate(2026, 12, 10)))
+        assertEquals(
+            "booked after 23:00, for the next one",
+            LocalDate(2026, 12, 11), Daily.bookedDay(Daily.input(evening.withHour(23).withMinute(30)), LocalDate(2026, 12, 11)),
+        )
+        assertEquals("a run booked before the day was carried", LocalDate(2026, 12, 11), Daily.bookedDay(Data.EMPTY, LocalDate(2026, 12, 11)))
+        assertEquals("never a day still to come", LocalDate(2026, 12, 9), Daily.bookedDay(booked, LocalDate(2026, 12, 9)))
     }
 }

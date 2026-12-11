@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -34,6 +36,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
 import app.tasca.domain.CategoryMonth
@@ -98,6 +102,27 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val picked by vm.statsMonth.collectAsStateWithLifecycle()
     val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
+    val points by vm.netWorthPoints.collectAsStateWithLifecycle()
+    val pointsKnown by vm.netWorthKnown.state.collectAsStateWithLifecycle()
+    val lines by vm.netWorthLines.collectAsStateWithLifecycle()
+    val worthRange by vm.netWorthRange.collectAsStateWithLifecycle()
+    val worthAsked by vm.netWorthAsked.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
+    val shown = if (ins == null) emptyList() else buildList {
+        addAll(listOf(StatsItem.THIS_MONTH, StatsItem.MONTHS, StatsItem.CATEGORIES, StatsItem.OVERVIEW))
+        if (ins.tips.isNotEmpty()) add(StatsItem.TIPS)
+        // Last, below everything the months picked above apply to: the chart has its own ranges. It shows as soon as
+        // there are points, also while Stats comes back and the database hasn't answered again, and empty only once known.
+        if (Features.netWorthChart && (pointsKnown || points.isNotEmpty())) add(StatsItem.NET_WORTH)
+    }
+    // The net worth widget opened the app: show the card as soon as it is in the list.
+    LaunchedEffect(worthAsked, shown) {
+        val card = shown.indexOf(StatsItem.NET_WORTH)
+        if (worthAsked && card >= 0) {
+            list.scrollToItem(card)
+            vm.netWorthAsked.value = false
+        }
+    }
 
     Column {
         TopRow(
@@ -120,17 +145,26 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
             },
             settings = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
         )
-        LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(state = list, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ins == null) return@LazyColumn
-            item { ThisMonth(ins) }
-            item { Months(range, totals, month) { vm.statsMonth.value = it } }
-            item { Categories(month, categories) { vm.statsMonth.value = month; onCategory(it) } }
-            item { Overview(ins, range) }
-            if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
+            items(shown) { item ->
+                when (item) {
+                    StatsItem.THIS_MONTH -> ThisMonth(ins)
+                    StatsItem.MONTHS -> Months(range, totals, month) { vm.statsMonth.value = it }
+                    StatsItem.CATEGORIES -> Categories(month, categories) { vm.statsMonth.value = month; onCategory(it) }
+                    StatsItem.OVERVIEW -> Overview(ins, range)
+                    StatsItem.TIPS -> Tips(ins.tips)
+                    StatsItem.NET_WORTH ->
+                        NetWorthCard(points, accountPicked = selected != null, lines, worthRange, vm::toggleNetWorthLine, vm::setNetWorthRange)
+                }
+            }
         }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
 }
+
+/** Stats' cards, top to bottom; the list holds those that show, so a link can find the Net worth card in it. */
+private enum class StatsItem { THIS_MONTH, MONTHS, CATEGORIES, OVERVIEW, TIPS, NET_WORTH }
 
 /**
  * The account picker, the ranges and Settings on one line. When the three don't fit, as at large text, the ranges go

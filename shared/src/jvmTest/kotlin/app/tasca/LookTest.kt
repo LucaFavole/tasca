@@ -86,7 +86,7 @@ class LookTest {
     @Test fun homeKeepsTheBalanceExpensesAndIncomeWhole() {
         for (scale in listOf(1f, 2f)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
             val vm = viewModel(ColorTheme.VIOLET)
-            show(vm, ThemeMode.LIGHT, scale) { HomeScreen(vm, PaddingValues(), {}, {}, {}) }
+            show(vm, ThemeMode.LIGHT, scale) { HomeScreen(vm, PaddingValues(), {}, {}, {}, {}) }
             val figures = listOf(total, spent, earned).map { Money.format(it) }
             figures.forEach { waitFor(it) }
             png("home-text-${percent(scale)}")
@@ -107,7 +107,7 @@ class LookTest {
     @Test fun settingsOffersTheTascaThemeAndVioletStaysTheDefault() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
         assertEquals(ColorTheme.VIOLET, vm.colors.value)
-        show(vm, ThemeMode.LIGHT, 1f) { SettingsScreen(vm, NoPlatform, {}, {}) }
+        show(vm, ThemeMode.LIGHT, 1f) { SettingsScreen(vm, NoPlatform, {}, {}, {}) }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Tasca"))
         onNodeWithText("Tasca").performClick()
@@ -153,7 +153,7 @@ class LookTest {
             for (mode in if (theme.darkOnly) listOf(ThemeMode.DARK) else listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
                 runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
                     val vm = viewModel(theme)
-                    show(vm, mode, 1f) { HomeScreen(vm, PaddingValues(), {}, {}, {}) }
+                    show(vm, mode, 1f) { HomeScreen(vm, PaddingValues(), {}, {}, {}, {}) }
                     waitFor(Money.format(spent))
                     png("home-${theme.name.lowercase()}-${mode.name.lowercase()}")
                 }
@@ -162,7 +162,7 @@ class LookTest {
         // Tall enough for the whole of Settings in one picture.
         runDesktopComposeUiTest(PHONE_WIDTH, 5200) {
             val vm = viewModel(ColorTheme.VIOLET)
-            show(vm, ThemeMode.LIGHT, 1f) { SettingsScreen(vm, NoPlatform, {}, {}) }
+            show(vm, ThemeMode.LIGHT, 1f) { SettingsScreen(vm, NoPlatform, {}, {}, {}) }
             waitFor("Violet")
             png("settings-themes")
         }

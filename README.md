@@ -20,6 +20,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - Home shows the expenses and income of a month, or of a week, a year or all time, by category or as a list of transactions. You can search notes, categories and accounts. Swipe a transaction away to delete it, and Undo brings it back.
 - Plan holds your regular payments and monthly budgets. A regular payment is recorded when it falls due: when you open the app, and on Android also at 23:00.
 - Stats covers a range of months: income and expenses, saving rate, how long your cash would last, what each category cost in the month you tap, and a category's history month by month.
+- At the end of Stats, a chart of your net worth over time from the daily record: net worth, cash, invested and gain or loss, each turned on or off, over the last year, 5 or 10 years or all of it. A finger along the chart shows each day's figures.
 
 **Quick entry**
 - Voice entry in Italian, through the phone's speech recognizer.
@@ -28,15 +29,16 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 
 **Investments**
 - Stocks and ETFs, found by ISIN, ticker or name. Buy more and Sell record the fee, the gain and the tax on it for you.
-- Prices and exchange rates come from Yahoo Finance. They refresh when you open Investments or tap Refresh.
+- Prices and exchange rates come from Yahoo Finance. They refresh when you open Investments or tap Refresh, and once a day for the net worth record.
+- Once a day Tasca records your net worth: the cash not invested, what your investments cost and what they gained or lost. It is stored a few seconds after you first open Tasca that day, or on Android at 23:00 at the latest. A record is never changed later.
 - The breakdown shows what your investments are made of: regions, countries, sectors, company sizes, currencies, largest companies, asset mix and fund costs (TER). This data is fetched only when you tap Update fund data. Yahoo gives a fund's asset mix, sectors and TER and a stock's country, sector and size. extraETF gives a fund's countries, sectors, company sizes, currencies and largest companies by its ISIN, and onvista helps find that ISIN.
 
 **Widgets**
-- Android: quick add (keypad or voice), type an expense (a line like `3,20 caffè cornetto` becomes an amount, a category and a note), an account's balance (or the Total, or the Net worth), recent activity, and donuts for regions, sectors and company sizes.
-- iPhone: quick add, balance, recent activity and investment breakdown widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
+- Android: quick add (keypad or voice), type an expense (a line like `3,20 caffè cornetto` becomes an amount, a category and a note), an account's balance (or the Total, or the Net worth), recent activity, donuts for regions, sectors and company sizes, and your net worth with its line over time.
+- iPhone: quick add, balance, recent activity, investment breakdown and net worth widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
 
 **Your data**
-- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
+- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
 - Edit categories: names, icons and colours.
 - Colour themes: Violet, Tasca, Professional, Forest, Graphite, Wallpaper (Android only) and Midnight.
 - The app currency sets how amounts are shown. Holdings priced in another currency are converted into it at Yahoo's exchange rate.

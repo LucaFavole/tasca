@@ -7,7 +7,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
@@ -24,9 +27,13 @@ import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Money
 import app.tasca.domain.Sector
+import app.tasca.domain.Spoken
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.screens.relativeDay
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -91,19 +98,6 @@ class LargeTextTest {
         openTab("Investments")
         waitFor(total)
     }
-
-    /** Every text on screen that breaks a word across two lines, with where it breaks. */
-    private fun ComposeUiTest.brokenWords(): List<String> =
-        onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
-            .filter { it.layoutInfo.isPlaced }
-            .mapNotNull { node ->
-                val layout = node.textLayout()
-                val text = layout.layoutInput.text.text
-                // A line may end at a plain space or after a hyphen; the space before "€" is one that doesn't break.
-                (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
-                    .firstOrNull { end -> end < text.length && text[end - 1] != ' ' && text[end - 1] != '-' }
-                    ?.let { "\"$text\" breaks after \"${text.take(it)}\"" }
-            }
 
     /** The vertical middle of the text: the clickable "Investments …" counts its padding in its bounds, "Cash …" doesn't. */
     private fun ComposeUiTest.middle(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
@@ -189,6 +183,69 @@ class LargeTextTest {
             }
             if (width == PHONE_WIDTH && scale == 2f) png("kind-buttons-200")
         }
+    }
+
+    /**
+     * A new transaction's date chips each keep their word, or the date picked, on one line whatever the text size, on
+     * this phone and on a 360 × 640 dp one: a chip that doesn't fit beside the others moves to the next line. At the
+     * usual text size the three share one line.
+     */
+    @Test fun theDateChipsKeepTheirWordsWhole() {
+        val picked = today().minus(20, DateTimeUnit.DAY)
+        for ((width, height) in phones) for (scale in scales) for (custom in listOf(false, true)) runDesktopComposeUiTest(width, height) {
+            val vm = emptyApp()
+            // A spoken entry is a way to open a new transaction on a day that is neither today nor yesterday.
+            if (custom) vm.spoken = Spoken(null, TxnKind.EXPENSE, null, "", picked)
+            newEntry(vm, scale)
+            val last = if (custom) relativeDay(picked) else "Pick…"
+            assertChipsWhole(listOf("Today", "Yesterday", last), width, scale, "date-chips-${if (custom) "date" else "pick"}")
+        }
+    }
+
+    /**
+     * The chips that say how often a new transaction or regular payment repeats each keep their word on one line
+     * whatever the text size, on this phone and on a 360 × 640 dp one: a chip that doesn't fit beside the others moves
+     * to the next line. At the usual text size they share one line.
+     */
+    @Test fun theRepeatChipsKeepTheirWordsWhole() {
+        for ((width, height) in phones) for (scale in scales) for (regular in listOf(false, true)) runDesktopComposeUiTest(width, height) {
+            newEntry(emptyApp(), scale, regular)
+            val labels = listOf(if (regular) "Daily" else "Never", "Weekly", "Monthly", "Yearly")
+            assertChipsWhole(labels, width, scale, "repeat-chips-${if (regular) "regular" else "transaction"}")
+        }
+    }
+
+    /** This phone and a 360 × 640 dp one, in px. */
+    private val phones = listOf(PHONE_WIDTH to PHONE_HEIGHT, 720 to 1280)
+
+    private fun emptyApp() = AppViewModel(inMemoryLedger().also { runBlocking { it.ensureSeeded() } }, tempSettings())
+
+    /** The whole app at [fontScale] on a new transaction, or on a new regular payment when [regular]. */
+    private fun ComposeUiTest.newEntry(vm: AppViewModel, fontScale: Float, regular: Boolean = false) {
+        showApp(vm, fontScale)
+        waitFor("Expenses")
+        if (regular) {
+            onNodeWithContentDescription("Plan").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("Regular payments")
+            onAllNodesWithText("Add").onFirst().performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("New regular payment")
+        } else {
+            onNodeWithContentDescription("Add transaction").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("New transaction")
+        }
+    }
+
+    /**
+     * The row of chips [labels] is scrolled into view, since a row below the fold has no bounds to compare, and each
+     * chip keeps its word on one line; at the usual text size they share one line. PNGs of the row at 100 % and 200 %
+     * are named after [picture] and the phone.
+     */
+    private fun ComposeUiTest.assertChipsWhole(labels: List<String>, width: Int, scale: Float, picture: String) {
+        val at = "${width / 2} dp at ${(scale * 100).toInt()} %"
+        onNodeWithText(labels.last()).performScrollTo()
+        for (label in labels) assertWhole(hasText(label), "The chip $label, $at")
+        if (scale == 1f) assertEquals(middle(labels.first()), middle(labels.last()), "the chips' line, $at")
+        if (scale == 1f || scale == 2f) png("$picture-${width / 2}dp-${(scale * 100).toInt()}")
     }
 
     /** At the usual text size each pair of figures stays side by side, as it always was. */

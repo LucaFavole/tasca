@@ -16,7 +16,8 @@ def load(name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "hidden", "updated"]
+KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "netWorthChart", "hidden", "updated"]
+CHART_KEYS = ["range", "message", "x", "values", "low", "high", "lowLabel", "highLabel", "description", "color"]
 # This install has no investments, so each donut of the breakdown widget is its message, with amounts hidden too.
 NO_DONUT = {"message": "No investments yet", "parts": []}
 BREAKDOWN = {
@@ -26,6 +27,34 @@ BREAKDOWN = {
 }
 PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "\u22128,50\u00a0€", "kind": "EXPENSE"}
 MAIN = "-8,50\u00a0€"
+
+
+def check_chart(name, chart, hidden):
+    """The net worth line on a fresh install, whose range is All: either no day recorded yet, or the days the app
+    recorded since it was installed, ending today at the right, on a scale that holds them, labelled unless hidden."""
+    if list(chart) != CHART_KEYS:
+        return [f"{name}: netWorthChart keys {list(chart)}, expected {CHART_KEYS}"]
+    found = []
+    if chart["range"] != "All":
+        found.append(f"{name}: netWorthChart range is {chart['range']!r}, expected 'All' on a fresh install")
+    if not str(chart["color"]).startswith("#") or len(chart["color"]) != 7:
+        found.append(f"{name}: netWorthChart color is {chart['color']!r}, expected #RRGGBB")
+    if chart["message"] is not None:
+        if chart["message"] != "No days recorded yet" or chart["x"] or chart["values"] or chart["low"] is not None:
+            found.append(f"{name}: netWorthChart is {chart}, expected no line with the message 'No days recorded yet'")
+        return found
+    x, values = chart["x"], chart["values"]
+    if not values or len(x) != len(values) or any(not 0 <= p <= 1 for p in x) or x[-1] != 1:
+        found.append(f"{name}: netWorthChart x {x} and values {values} should pair up, within 0 to 1, ending at 1")
+    elif not chart["low"] <= min(values) <= max(values) <= chart["high"]:
+        found.append(f"{name}: netWorthChart scale {chart['low']} to {chart['high']} does not hold {values}")
+    labelled = chart["lowLabel"] is not None and chart["highLabel"] is not None
+    if labelled == hidden:
+        found.append(f"{name}: netWorthChart labels {chart['lowLabel']!r} and {chart['highLabel']!r} with hidden {hidden}")
+    if hidden and "€" in chart["description"]:
+        found.append(f"{name}: netWorthChart description {chart['description']!r} reads an amount while amounts are hidden")
+    return found
+
 
 if "--hidden" in sys.argv:
     # The Total and the Net worth are masked and keep their cents; Main, the default account, and the transaction still show their amounts.
@@ -48,6 +77,7 @@ if "--hidden" in sys.argv:
             got = hidden["recent"][0] if hidden["recent"] else None
             if got != PIZZA:
                 problems.append(f"hidden: recent[0] is {got!r}, expected {PIZZA!r}, since single transactions always show")
+            problems.extend(check_chart("hidden", hidden["netWorthChart"], hidden=True))
     print("\n".join(problems) or "the widget.json written with amounts hidden passed")
     sys.exit(1 if problems else 0)
 
@@ -71,6 +101,7 @@ for name, snapshot in [("fresh", fresh), ("seeded", seeded)]:
     for figure in ("total", "netWorth"):
         if set(snapshot[figure]) != {"amount", "amountCents"}:
             problems.append(f"{name}: {figure} is {snapshot[figure]}, expected amount and amountCents")
+    problems.extend(check_chart(name, snapshot["netWorthChart"], hidden=False))
 
 if fresh is not None and fresh.get("recent") != []:
     problems.append(f"fresh: recent should be empty, is {fresh.get('recent')}")

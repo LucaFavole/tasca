@@ -32,6 +32,11 @@ final class TascaUITests: XCTestCase {
         follow("tasca://breakdown/sectors")
         expect("Value now", "tasca://breakdown/sectors with the app open shows Investments")
         shot("04b-warm-breakdown")
+
+        // Stats shows the Net worth card only once scrolled down to it, at its end.
+        follow("tasca://networth")
+        expect("Net worth", "tasca://networth with the app open shows Stats at the Net worth card")
+        shot("04c-warm-networth")
     }
 
     func testLinksFromAClosedApp() {
@@ -49,6 +54,11 @@ final class TascaUITests: XCTestCase {
         follow("tasca://breakdown/regions")
         expect("Value now", "tasca://breakdown/regions after the app was closed shows Investments")
         shot("06b-cold-breakdown")
+
+        app.terminate()
+        follow("tasca://networth")
+        expect("Net worth", "tasca://networth after the app was closed shows Stats at the Net worth card")
+        shot("06c-cold-networth")
 
         // The simulator has no microphone, so after the permissions the app may fall back to the keypad, as on refusal.
         app.terminate()

@@ -24,7 +24,9 @@ import app.tasca.domain.CategoryGuesser
 import app.tasca.data.get
 import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
+import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.get
@@ -32,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -64,10 +67,23 @@ class TascaApp : Application() {
                 runCatching { LeftWidget.refresh(this@TascaApp) }
                 runCatching { RecentWidget.refresh(this@TascaApp) }
                 runCatching { BreakdownWidget.refresh(this@TascaApp) }
+                runCatching { NetWorthWidget.refresh(this@TascaApp) }
             }
         }
         scope.launch {
-            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts) }.distinctUntilChanged().drop(1).collect { repaintWidgets() }
+            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange) }
+                .distinctUntilChanged().drop(1).collect { repaintWidgets() }
+        }
+    }
+
+    /**
+     * Takes the day's net worth point a few seconds after Tasca comes to the front, on the app's own scope, so that
+     * turning the phone can't stop it halfway.
+     */
+    fun takePointSoon() {
+        scope.launch {
+            delay(DailyPoint.AFTER_OPEN)
+            runCatching { DailyPoint.take(Ledger.get(this@TascaApp), Settings.get(this@TascaApp)) }
         }
     }
 
@@ -83,6 +99,7 @@ class TascaApp : Application() {
         runCatching { QuickAddWidget.refresh(this) }
         runCatching { TypingWidget.refresh(this) }
         runCatching { BreakdownWidget.refresh(this) }
+        runCatching { NetWorthWidget.refresh(this) }
     }
 }
 
@@ -97,7 +114,13 @@ class MainActivity : ComponentActivity() {
     }
     /** A screen a widget or the reminder asked for, such as the keypad; the UI opens it and clears the request. */
     private val openRoute = mutableStateOf<String?>(null)
+    /** While the speech recognizer is up: it hides Tasca, but the user hasn't left. */
+    private var listening = false
+    /** Tasca went to the background since it last showed, and whether a widget or a link has brought it back since. */
+    private var left = false
+    private var linked = false
     private val listen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        listening = false
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@registerForActivityResult
         lifecycleScope.launch {
             vm.prepareSpoken(heard)
@@ -112,15 +135,43 @@ class MainActivity : ComponentActivity() {
         setContent { TascaUi(vm, AndroidPlatform, openRoute) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // The app tests run the activity in a plain Application, which takes no point.
+        (application as? TascaApp)?.takePointSoon()
+        // Back from the background with nothing asked for: the month recap may open again.
+        if (left && !linked) vm.releaseRecap()
+        left = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!listening && !isChangingConfigurations) {
+            left = true
+            linked = false
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
     }
 
     private fun handle(intent: Intent) {
+        // Anything but a plain open came to do something else: the month recap waits until the app next comes back on its own.
+        val plain = intent.getLongExtra(EXTRA_TXN, -1) <= 0 && !intent.getBooleanExtra(EXTRA_INVESTMENTS, false) &&
+            !intent.getBooleanExtra(EXTRA_NET_WORTH, false) && QuickAdd.of(intent).let { it == null || it == QuickAdd.OPEN }
+        if (!plain) {
+            vm.holdRecap()
+            linked = true
+        }
         intent.getLongExtra(EXTRA_TXN, -1).takeIf { it > 0 }?.let { openRoute.value = "txn?id=$it"; return }
         if (intent.getBooleanExtra(EXTRA_INVESTMENTS, false)) {
             openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, intent.getStringExtra(EXTRA_CHART)).joinToString("/")
+            return
+        }
+        if (intent.getBooleanExtra(EXTRA_NET_WORTH, false)) {
+            openRoute.value = NET_WORTH_ROUTE
             return
         }
         val mode = QuickAdd.of(intent) ?: return
@@ -129,6 +180,7 @@ class MainActivity : ComponentActivity() {
             QuickAdd.OPEN -> Unit
             QuickAdd.KEYPAD -> openRoute.value = "txn"
             QuickAdd.VOICE -> try {
+                listening = true
                 listen.launch(
                     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -136,6 +188,7 @@ class MainActivity : ComponentActivity() {
                         .putExtra(RecognizerIntent.EXTRA_PROMPT, "Es. \"15 euro pranzo\""),
                 )
             } catch (_: ActivityNotFoundException) {
+                listening = false
                 openRoute.value = "txn"
             }
         }
@@ -149,5 +202,8 @@ class MainActivity : ComponentActivity() {
 
         /** With [EXTRA_INVESTMENTS], the name of the BreakdownChart to open large. */
         const val EXTRA_CHART = "chart"
+
+        /** Sent by the net worth widget: open Stats at the Net worth card. */
+        const val EXTRA_NET_WORTH = "netWorth"
     }
 }

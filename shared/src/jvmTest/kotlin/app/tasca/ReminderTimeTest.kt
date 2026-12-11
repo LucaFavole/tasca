@@ -30,7 +30,8 @@ import kotlin.test.assertFalse
 @OptIn(ExperimentalTestApi::class)
 class ReminderTimeTest {
     @Test fun theTimeIs2300UntilChangedAndIsKept() = runTest {
-        val settings = tempSettings()
+        // A settings file as the app starts it, recap on, to compare with the defaults.
+        val settings = tempSettings(recap = true)
         assertEquals(23 * 60, DEFAULT_REMINDER_MINUTES)
         assertEquals(23 * 60, settings.current().reminderMinutes)
         settings.update { it.copy(reminderMinutes = 7 * 60 + 5) }
@@ -52,7 +53,7 @@ class ReminderTimeTest {
     @Test fun settingsShowsTheTimeAndOpensItsPicker() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Daily reminder"))
         waitFor("23:00", substring = true)
@@ -72,7 +73,7 @@ class ReminderTimeTest {
     @Test fun theSwitchTurnsTheReminderOffAndItStaysOff() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Daily reminder"))
         val switch = isToggleable() and hasContentDescription("Daily reminder")
