@@ -23,6 +23,11 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.datastore.preferences.core.PreferencesSerializer
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import app.tasca.domain.ReceiptScan
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.NotificationAsk
@@ -32,6 +37,7 @@ import app.tasca.ui.TascaUi
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -53,7 +59,19 @@ internal object NoPlatform : Platform {
 }
 
 /** Settings in a fresh folder of their own. */
-internal fun tempSettings() = Settings.at(Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString())
+/**
+ * A fresh settings file. The month recap is off unless [recap]: it opens over Home by itself in the first days of a
+ * month when there is data in the months before, so a test about anything else would find Home covered.
+ */
+internal fun tempSettings(recap: Boolean = false): Settings {
+    val file = Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString()
+    // Written in the store's own format before it opens the file, not through it: on Windows a second write, which the
+    // store makes by renaming over the file, now and then finds the file still held open.
+    if (!recap) runBlocking {
+        FileSystem.SYSTEM.write(file.toPath()) { PreferencesSerializer.writeTo(preferencesOf(booleanPreferencesKey("monthRecap") to false), this) }
+    }
+    return Settings.at(file)
+}
 
 /** The folder for PNGs of the screens, only when the build is run with -Pscreenshots=<folder>. */
 internal val shots = System.getProperty("tasca.screenshots")?.let { File(it).apply { mkdirs() } }

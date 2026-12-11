@@ -104,7 +104,7 @@ fun SubScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()
@@ -124,6 +124,8 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val recapOn by vm.monthRecap.collectAsStateWithLifecycle()
     val rent by vm.rentCategory.collectAsStateWithLifecycle()
     val rentKnown by vm.rentCategoryKnown.state.collectAsStateWithLifecycle()
+    val lastRecap by vm.lastRecap.collectAsStateWithLifecycle()
+    val lastRecapKnown by vm.lastRecapKnown.state.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var pickRent by remember { mutableStateOf(false) }
     val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
@@ -190,12 +192,26 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                 SectionCard(title = "Month recap") {
                     ListItem(
                         headlineContent = { Text("Recap on the 1st") },
-                        supportingContent = { Text("Home shows how the month just ended went, until you close it.") },
+                        supportingContent = { Text("Opens on the 1st to show how the month just ended went.") },
                         trailingContent = { Switch(recapOn, vm::setMonthRecap) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                     // No choice shown before it is known, so "None" never flashes before the category.
                     if (recapOn) NavRow("Rent", if (!rentKnown) "" else rent?.name ?: "None: rent counts too") { pickRent = true }
+                    // Last month's recap, also once seen or with the switch off; nothing to show says so, once known.
+                    val last = lastRecap
+                    if (last != null) {
+                        NavRow("Show last month's recap", last.month.format(LONG_MONTH).replaceFirstChar(Char::uppercase), onRecap)
+                    } else if (lastRecapKnown) {
+                        ListItem(
+                            headlineContent = { Text("Show last month's recap") },
+                            supportingContent = { Text("Nothing to show for last month.") },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                                headlineColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
                 }
             }
             item {

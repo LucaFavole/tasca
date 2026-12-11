@@ -136,6 +136,21 @@ interface LedgerDao {
     )
     fun monthTotals(from: LocalDate, to: LocalDate, accountId: Long?): Flow<List<MonthTotal>>
 
+    /** The largest expense from [from] to [to] in all accounts, outside the [excluded] categories; ties go to the earliest. */
+    @Query(
+        """
+        SELECT t.note, t.date, t.amountCents, c.name AS categoryName, c.color, c.icon
+        FROM txn t JOIN category c ON c.id = t.categoryId
+        WHERE t.kind = 'EXPENSE' AND t.date BETWEEN :from AND :to AND t.categoryId NOT IN (:excluded)
+        ORDER BY t.amountCents DESC, t.date, t.id LIMIT 1
+        """
+    )
+    fun biggestExpense(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<ExpenseRow?>
+
+    /** The days from [from] to [to] with an expense in any account, outside the [excluded] categories. */
+    @Query("SELECT DISTINCT date FROM txn WHERE kind = 'EXPENSE' AND date BETWEEN :from AND :to AND categoryId NOT IN (:excluded) ORDER BY date")
+    fun spendingDays(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<List<LocalDate>>
+
     @Query(
         """
         SELECT strftime('%Y-%m', t.date * 86400, 'unixepoch') AS month, c.id AS categoryId, c.name, c.color, c.icon,

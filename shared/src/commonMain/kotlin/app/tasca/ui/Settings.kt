@@ -45,11 +45,11 @@ data class Prefs(
     val reminderMinutes: Int = DEFAULT_REMINDER_MINUTES,
     /** Whether keys, Save and choices give a light vibration. */
     val vibration: Boolean = true,
-    /** Whether Home shows the month recap card from the 1st of each month. */
+    /** Whether the month recap opens by itself on or after the 1st of each month. */
     val monthRecap: Boolean = true,
-    /** The month whose recap card was closed, which stays closed. */
+    /** The month whose recap was seen, which doesn't open by itself again. */
     val recapClosed: YearMonth? = null,
-    /** The month whose recap card already played its confetti. */
+    /** The month whose recap already played its confetti. */
     val recapCelebrated: YearMonth? = null,
     /** The expense category the month recap leaves out as rent. */
     val rent: RentChoice = RentChoice.Guessed,

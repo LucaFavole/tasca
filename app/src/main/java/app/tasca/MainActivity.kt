@@ -114,7 +114,13 @@ class MainActivity : ComponentActivity() {
     }
     /** A screen a widget or the reminder asked for, such as the keypad; the UI opens it and clears the request. */
     private val openRoute = mutableStateOf<String?>(null)
+    /** While the speech recognizer is up: it hides Tasca, but the user hasn't left. */
+    private var listening = false
+    /** Tasca went to the background since it last showed, and whether a widget or a link has brought it back since. */
+    private var left = false
+    private var linked = false
     private val listen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        listening = false
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@registerForActivityResult
         lifecycleScope.launch {
             vm.prepareSpoken(heard)
@@ -133,6 +139,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // The app tests run the activity in a plain Application, which takes no point.
         (application as? TascaApp)?.takePointSoon()
+        // Back from the background with nothing asked for: the month recap may open again.
+        if (left && !linked) vm.releaseRecap()
+        left = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!listening && !isChangingConfigurations) {
+            left = true
+            linked = false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -141,6 +158,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent) {
+        // Anything but a plain open came to do something else: the month recap waits until the app next comes back on its own.
+        val plain = intent.getLongExtra(EXTRA_TXN, -1) <= 0 && !intent.getBooleanExtra(EXTRA_INVESTMENTS, false) &&
+            !intent.getBooleanExtra(EXTRA_NET_WORTH, false) && QuickAdd.of(intent).let { it == null || it == QuickAdd.OPEN }
+        if (!plain) {
+            vm.holdRecap()
+            linked = true
+        }
         intent.getLongExtra(EXTRA_TXN, -1).takeIf { it > 0 }?.let { openRoute.value = "txn?id=$it"; return }
         if (intent.getBooleanExtra(EXTRA_INVESTMENTS, false)) {
             openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, intent.getStringExtra(EXTRA_CHART)).joinToString("/")
@@ -156,6 +180,7 @@ class MainActivity : ComponentActivity() {
             QuickAdd.OPEN -> Unit
             QuickAdd.KEYPAD -> openRoute.value = "txn"
             QuickAdd.VOICE -> try {
+                listening = true
                 listen.launch(
                     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -163,6 +188,7 @@ class MainActivity : ComponentActivity() {
                         .putExtra(RecognizerIntent.EXTRA_PROMPT, "Es. \"15 euro pranzo\""),
                 )
             } catch (_: ActivityNotFoundException) {
+                listening = false
                 openRoute.value = "txn"
             }
         }

@@ -9,9 +9,9 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
 import kotlin.math.roundToInt
 
-/** What the month recap card says about a month that has ended. */
+/** The month recap's verdict on a month that has ended: its spending against a usual month. */
 sealed interface Recap {
-    /** The month the card is about. */
+    /** The month the recap is about. */
     val month: YearMonth
     /** The counted categories that took the most in [month], largest first: one or two names. */
     val top: List<String>
@@ -31,7 +31,7 @@ sealed interface Recap {
         val usualOf: Int,
     ) : Recap
 
-    /** At least [MonthRecap.THRESHOLD_PCT]% over a usual month. It carries no figure on purpose: the card shows none. */
+    /** At least [MonthRecap.THRESHOLD_PCT]% over a usual month. It carries no figure on purpose: the recap shows none. */
     data class More(
         override val month: YearMonth, override val top: List<String>, override val rent: String?, override val losses: String?,
         val usualOf: Int,
@@ -48,6 +48,9 @@ sealed interface Recap {
 /** The category that went down the most: [name] took [cents] less than in its own usual month. */
 data class Fall(val name: String, val cents: Long)
 
+/** A month's [recap], and the [usualMonths] its usual month is the middle of: none when there is no verdict. */
+data class Judged(val recap: Recap, val usualMonths: List<YearMonth>)
+
 /**
  * Judges a month that has ended against a usual month: the middle of the last 6 well-logged months before it, among
  * the 12 before it. Every expense counts but rent and losses on sales.
@@ -58,15 +61,16 @@ object MonthRecap {
     const val USUAL_MONTHS = 6
     const val MIN_USUAL_MONTHS = 3
 
-    /** The first and last day of the rows [of] needs for [month]: the 12 months before it, and the month itself. */
+    /** The first and last day of the rows [judge] needs for [month]: the 12 months before it, and the month itself. */
     fun window(month: YearMonth): Pair<LocalDate, LocalDate> = month.minus(LOOKBACK_MONTHS, DateTimeUnit.MONTH).firstDay to month.lastDay
 
     /**
-     * The recap of [month] from [rows], each category's expenses per month as `dao.categoryMonths` gives them over
-     * [window]. Rows of [rent] and [losses] are left out. Null when there is nothing to recap: [month] has no counted
-     * expense, or nothing was counted in the 12 months before it (the first month of use).
+     * The verdict on [month] from [rows], each category's expenses per month as `dao.categoryMonths` gives them over
+     * [window], with the months its usual month is the middle of, which the recap's moves compare each category with.
+     * Rows of [rent] and [losses] are left out. Null when there is nothing to judge: [month] has no counted expense, or
+     * nothing was counted in the 12 months before it (the first month of use).
      */
-    fun of(month: YearMonth, rows: List<CategoryMonth>, rent: Category?, losses: Category?): Recap? {
+    fun judge(month: YearMonth, rows: List<CategoryMonth>, rent: Category?, losses: Category?): Judged? {
         val leftOut = setOfNotNull(rent?.id, losses?.id)
         val byMonth = rows.filter { it.categoryId !in leftOut }.groupBy { it.month }
         fun counted(m: YearMonth) = byMonth[m.toString()].orEmpty()
@@ -84,16 +88,17 @@ object MonthRecap {
         val lossesName = losses?.name
         val byTotal = counted(month).sortedWith(compareByDescending<CategoryMonth> { it.totalCents }.thenBy { it.name }).map { it.name }
         val bar = median(logged.map { it.toDouble() })
-        if (count < bar / 2) return Recap.NoVerdict(month, byTotal.take(2), rentName, lossesName, Recap.Why.THIN_MONTH)
+        fun noVerdict(why: Recap.Why) = Judged(Recap.NoVerdict(month, byTotal.take(2), rentName, lossesName, why), emptyList())
+        if (count < bar / 2) return noVerdict(Recap.Why.THIN_MONTH)
 
         val usualMonths = prior.filter { count(it).let { n -> n > 0 && n >= bar / 2 } }.takeLast(USUAL_MONTHS)
-        if (usualMonths.size < MIN_USUAL_MONTHS) return Recap.NoVerdict(month, byTotal.take(2), rentName, lossesName, Recap.Why.SHORT_HISTORY)
+        if (usualMonths.size < MIN_USUAL_MONTHS) return noVerdict(Recap.Why.SHORT_HISTORY)
         val usual = medianCents(usualMonths.map(::spent))
-        if (usual <= 0) return Recap.NoVerdict(month, byTotal.take(2), rentName, lossesName, Recap.Why.SHORT_HISTORY)
+        if (usual <= 0) return noVerdict(Recap.Why.SHORT_HISTORY)
 
         val spent = spent(month)
         val n = usualMonths.size
-        return when {
+        val recap = when {
             spent * 100 <= usual * (100 - THRESHOLD_PCT) -> Recap.Good(
                 month, byTotal.take(1), rentName, lossesName,
                 pct = ((usual - spent) * 100.0 / usual).roundToInt(), fell = fell(month, usualMonths, ::counted), usualOf = n,
@@ -101,6 +106,7 @@ object MonthRecap {
             spent * 100 >= usual * (100 + THRESHOLD_PCT) -> Recap.More(month, byTotal.take(2), rentName, lossesName, n)
             else -> Recap.Usual(month, byTotal.take(1), rentName, lossesName, n)
         }
+        return Judged(recap, usualMonths)
     }
 
     /**
@@ -121,7 +127,8 @@ object MonthRecap {
         return if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2
     }
 
-    private fun medianCents(values: List<Long>): Long {
+    /** The middle of [values], or the mean of the two middle ones. */
+    internal fun medianCents(values: List<Long>): Long {
         val s = values.sorted()
         return if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2
     }

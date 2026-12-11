@@ -26,7 +26,9 @@ import app.tasca.domain.InsightsCalc
 import app.tasca.domain.MonthRecap
 import app.tasca.domain.NetWorthLine
 import app.tasca.domain.NetWorthRange
-import app.tasca.domain.Recap
+import app.tasca.domain.Biggest
+import app.tasca.domain.MonthReview
+import app.tasca.domain.monthReview
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
@@ -103,11 +105,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     private val _defaultAccounts = MutableStateFlow(stored.defaultAccounts)
     val defaultAccounts = _defaultAccounts.asStateFlow()
     private val _monthRecap = MutableStateFlow(stored.monthRecap)
-    /** Whether Home shows the month recap card; Settings › Month recap switches it. */
+    /** Whether the month recap opens by itself on the 1st; Settings › Month recap switches it. */
     val monthRecap = _monthRecap.asStateFlow()
     private val _recapClosed = MutableStateFlow(stored.recapClosed)
     private val _rentChoice = MutableStateFlow(stored.rent)
-    /** The month whose recap card already played its confetti; read and written on the main thread only. */
+    /** The month whose recap already played its confetti; read and written on the main thread only. */
     private var celebrated = stored.recapCelebrated
 
     val messages = MutableSharedFlow<Message>(extraBufferCapacity = 4)
@@ -133,19 +135,69 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
      */
     private val recapDay = MutableStateFlow(today())
 
-    /** What Home's month recap card says about last month: null while the card is off or closed, or has nothing to say. */
-    val recap: StateFlow<Recap?> = combine(recapDay, _monthRecap, _recapClosed) { day, on, closed ->
+    val lastRecapKnown = Known()
+
+    /**
+     * The full-screen recap of the month before [recapDay], whether or not it was seen: null while it has nothing to
+     * say, and, until [lastRecapKnown], also while it isn't known yet.
+     */
+    val lastRecap: StateFlow<MonthReview?> = lastRecapKnown.track(
+        recapDay.map { it.yearMonth.minus(1, DateTimeUnit.MONTH) }.distinctUntilChanged().flatMapLatest(::review).flowOn(Dispatchers.Default),
+    ).state(null)
+
+    private val _recapHeld = MutableStateFlow(false)
+
+    /**
+     * True from a link, a widget's screen or a quick add until the app next comes back on its own: the recap doesn't
+     * open by itself beneath what the user came to do, nor spend a good month's confetti out of sight.
+     */
+    val recapHeld = _recapHeld.asStateFlow()
+
+    /** Holds the recap back: the app was opened to do something else. */
+    fun holdRecap() {
+        _recapHeld.value = true
+    }
+
+    /** Lets the recap open again: the app came back from the background with nothing to do but show Home. */
+    fun releaseRecap() {
+        _recapHeld.value = false
+    }
+
+    /**
+     * The month whose recap opens by itself over Home: last month, while the recap is on, not yet seen, and has
+     * something to say. Off or seen, the recap's queries don't run for it.
+     */
+    val recapDue: StateFlow<YearMonth?> = combine(recapDay, _monthRecap, _recapClosed) { day, on, closed ->
         day.yearMonth.minus(1, DateTimeUnit.MONTH).takeIf { on && it != closed }
     }.distinctUntilChanged().flatMapLatest { month ->
-        if (month == null) flowOf(null) else {
-            val (from, to) = MonthRecap.window(month)
-            // The categories straight from the database: the categories StateFlow starts empty, which would judge the
-            // month once with rent counted before they arrive, and that verdict could set off the confetti.
-            combine(dao.categoryMonths(from, to, null), dao.categoriesFlow(), _rentChoice) { rows, cats, choice ->
-                MonthRecap.of(month, rows, app.tasca.domain.rentCategory(choice, cats), lossCategory(cats))
+        if (month == null) flowOf(null) else lastRecap.map { review -> review?.month?.takeIf { it == month } }
+    }.distinctUntilChanged().state(null)
+
+    /**
+     * Whether [month]'s recap is still to open by itself, read now: [recapDue] follows a close a moment later, so
+     * Home coming back under a recap just closed must not open it again.
+     */
+    fun recapStillDue(month: YearMonth): Boolean = _monthRecap.value && _recapClosed.value != month && !_recapHeld.value
+
+    /** [month]'s recap, from all accounts, as the database changes. */
+    private fun review(month: YearMonth): Flow<MonthReview?> {
+        val (from, to) = MonthRecap.window(month)
+        // The categories straight from the database: the categories StateFlow starts empty, which would judge the month
+        // once with rent counted before they arrive, and that verdict could set off the confetti.
+        return combine(dao.categoriesFlow(), _rentChoice, ::Pair).flatMapLatest { (cats, choice) ->
+            val rent = app.tasca.domain.rentCategory(choice, cats)
+            val losses = lossCategory(cats)
+            combine(
+                combine(dao.categoryMonths(from, to, null), dao.monthTotals(from, to, null), ::Pair),
+                dao.pointsFlow(),
+                dao.biggestExpense(month.firstDay, month.lastDay, listOfNotNull(rent?.id, losses?.id)),
+                dao.spendingDays(month.firstDay, month.lastDay, listOfNotNull(losses?.id)),
+            ) { (rows, totals), points, biggest, days ->
+                val big = biggest?.let { Biggest(it.note.ifBlank { it.categoryName }, it.categoryName, it.color, it.icon, it.date, it.amountCents) }
+                monthReview(month, rows, totals, points, big, days, rent, losses)
             }
         }
-    }.flowOn(Dispatchers.Default).state(null)
+    }
     val recurringKnown = Known()
     val recurring = recurringKnown.track(dao.recurringFlow()).state(emptyList())
     val budgetsKnown = Known()
@@ -519,7 +571,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _rentChoice.value = choice
     }
 
-    /** Closes [month]'s recap card for good. Only one month is remembered, so the next month's card shows on its 1st. */
+    /** Marks [month]'s recap as seen, so it doesn't open by itself again. Only one month is remembered, so the next month's opens on its 1st. */
     fun closeRecap(month: YearMonth) {
         save { it.copy(recapClosed = month) }
         _recapClosed.value = month
@@ -531,17 +583,6 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         celebrated = month
         save { it.copy(recapCelebrated = month) }
         return true
-    }
-
-    /** Shows [month]'s expense categories on Home, for all accounts. Back ([homeBack]) brings this month back. */
-    fun openRecapMonth(month: YearMonth) {
-        selectedAccount.value = null
-        setHomePeriod(Period.of(PeriodKind.MONTH, month.firstDay))
-        homeKind.value = TxnKind.EXPENSE
-        homeCategory.value = null
-        homeListKind.value = null
-        homeQuery.value = ""
-        homeView.value = HomeView.CATEGORIES
     }
 
     /** True only the first time: the launch prompt for notifications is shown once. */
