@@ -68,11 +68,16 @@ Do not move or delete a tag after it is pushed. If the release needs a fix, rele
 
    The APK is `app/build/outputs/apk/release/app-release.apk`. It is minified with R8.
 
-2. Check which key signed it. `apksigner` is in the Android SDK's `build-tools` folder:
+2. Check which keys signed it. `apksigner` is in the Android SDK's `build-tools` folder:
 
    ```sh
-   apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+   apksigner verify --print-certs --verbose app/build/outputs/apk/release/app-release.apk
+   apksigner lineage --in app/build/outputs/apk/release/app-release.apk --print-certs
    ```
+
+   - The first command says "Verified using v3 scheme (APK Signature Scheme v3): true". Its signer's SHA-256 digest is the one of Tasca's key.
+   - The second command lists the lineage: first the debug key's certificate, then Tasca's.
+   - If the signer is the debug key, or there is no lineage, don't publish this APK. The build warns about either case while it packages the APK, but prints nothing when packaging was up to date. See "The signing key" below.
 
 3. Install it on a phone that has the previous version, and check that the data is still there:
 
@@ -80,27 +85,68 @@ Do not move or delete a tag after it is pushed. If the release needs a fix, rele
    adb install -r app/build/outputs/apk/release/app-release.apk
    ```
 
-### The signing key: still to be decided
+### The signing key
 
-Today `app/build.gradle.kts` signs release builds with the debug key (`signingConfig = signingConfigs.getByName("debug")`). That key is the debug keystore of the machine that builds, `.android/debug.keystore` in the user's home folder. As a result:
-- An APK built on another machine has a different key. Android refuses to install it over the app already on the phone.
-- Google Play does not accept an app signed with a debug key.
+Release APKs are signed with Tasca's own key, an RSA key in a PKCS12 keystore that only the project owner holds. Its keystore and passwords never go in the repository. `app/build.gradle.kts` reads them from these properties in `~/.gradle/gradle.properties`, the Gradle home of the user who builds:
 
-The project owner still has to choose one of these options:
+```properties
+TASCA_RELEASE_STORE_FILE=/path/to/tasca-release.jks
+TASCA_RELEASE_STORE_PASSWORD=<the keystore's password>
+TASCA_RELEASE_KEY_ALIAS=tasca
+TASCA_RELEASE_KEY_PASSWORD=<the key's password>
+TASCA_RELEASE_LINEAGE=/path/to/tasca-release.lineage
+```
 
-- **Keep sideloading with the debug key.** Nothing changes in the code. Every release must be built on the same machine, or with a copy of its `debug.keystore`. Back up that file: if it is lost, the next APK cannot update the installed app.
-- **Sign with Tasca's own release key.**
-  - Create it once with `keytool -genkeypair`.
-  - Add a `release` signing configuration that reads the keystore path and passwords from `~/.gradle/gradle.properties` or from environment variables. Never commit them.
-  - Keep the keystore and its passwords outside the repository, in a password manager and an encrypted backup.
-- **Publish on Google Play with Play App Signing.**
-  - Google holds the key that signs the app on users' phones. You sign uploads with an upload key, which Google can replace if it is lost.
-  - Play needs a developer account and an Android App Bundle, `./gradlew :app:bundleRelease`, instead of an APK.
-  - In December 2026, Play also requires apps to target API level 36, while `targetSdk` is 35. A new personal developer account must also run a closed test with at least 12 testers for 14 days before it can publish.
+When any of the first four is missing, as on GitHub's runners or another computer, a release build is signed with that machine's debug key instead. The build then warns: "The release APK is signed with this machine's debug key". Such an APK does not install over a Tasca signed with Tasca's key.
 
-Moving from the debug key to any other key changes the app's signature, and the new APK does not install over the old one. There are two ways through:
-- On Android 9 and later, key rotation lets the phone update in place. Add the new key with `apksigner rotate`, then sign the APK with `apksigner sign --lineage`.
-- Otherwise, and always on Android 8, uninstall Tasca once before installing the new APK. Uninstalling deletes its data, so first use Settings › Excel › Export to Excel on the phone, then import the file into the newly installed app.
+#### Key rotation
+
+Versions up to 1.2.4 were signed with the debug key of the computer that built them: `.android/debug.keystore` in the user's home folder. The first APK signed with Tasca's key has to install over them without losing data. So, after AGP builds the APK, the release build signs it again with `apksigner`, with both keys:
+
+- **v2 signature, with the debug key.** Android 8 reads only this one. It keeps knowing Tasca by the debug key and updates in place.
+- **v3 signature, with Tasca's key and the lineage.** The lineage records that the debug key handed over to Tasca's key. Android 9 and later read this signature, update in place, and from then on know Tasca by its new key. `--rotation-min-sdk-version 28` puts this signature in the v3 block, which Android 9 to 16 read. By default, apksigner puts it in a v3.1 block, which only Android 13 and later read, and Android 9 to 12 keep the debug key.
+
+This second signing runs only when the key and `TASCA_RELEASE_LINEAGE` are both set. With the key but no lineage, the build warns that the APK won't install over a Tasca signed with the debug key.
+
+The lineage was created once, with `apksigner rotate`:
+
+```sh
+apksigner rotate --out /path/to/tasca-release.lineage \
+  --old-signer --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android \
+  --new-signer --ks /path/to/tasca-release.jks --ks-key-alias tasca
+```
+
+It asks for the release keystore's password. The lineage holds the two certificates, not their private keys. It doesn't give the debug key the rollback capability. So on Android 9 and later, an APK signed with the debug key alone can't replace a Tasca that has moved to the new key. That includes a debug build from `./gradlew :app:assembleDebug`, which has the same app ID: installing it fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. It installs only after Tasca is uninstalled, and uninstalling deletes Tasca's data, so export to Excel before any uninstall.
+
+#### What to back up
+
+Keep these together in a password manager or an encrypted backup, never in the repository:
+
+- **The release keystore and its two passwords.** If they are lost, phones that have moved to Tasca's key take no later APK. They have to move by hand, with the steps under "Android 8" below. Phones on Android 8, and phones still on a version signed with the debug key, keep taking APKs signed with the debug key alone, because they still know Tasca by that key.
+- **The debug keystore that signed the old versions.** Every release still signs its v2 signature with it, for Android 8. If the file is deleted, the next Android build creates a new debug key without saying so. The release build then fails, because the new key is not in the lineage.
+- **The lineage file.** It can be created again from the two keystores.
+
+#### Android 8
+
+Android 8 cannot rotate keys. It installs each new release only because the v2 signature still comes from the debug key. If that key is lost, Tasca on Android 8 has to move by hand. Uninstalling deletes Tasca's data, so export it first:
+
+1. On the phone, use Settings › Excel › Export to Excel.
+2. Uninstall Tasca, then install the new APK.
+3. Import the file into the new Tasca.
+
+#### Google's developer verification
+
+Google's Android developer verification also covers apps installed outside Google Play. `app.tasca` is registered there under a limited distribution account, with the SHA-256 fingerprint of this key's certificate. `apksigner verify --print-certs` prints that fingerprint, as in step 2 above.
+
+#### Google Play
+
+Tasca is not on Google Play. Publishing there would need:
+
+- a developer account;
+- an Android App Bundle, from `./gradlew :app:bundleRelease`, instead of an APK;
+- Play App Signing;
+- in December 2026, a `targetSdk` of 36, while it is 35;
+- for a new personal developer account, a closed test with at least 12 testers for 14 days first.
 
 ## 7. Publish the APK on GitHub
 
