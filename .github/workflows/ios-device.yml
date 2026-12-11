@@ -45,6 +45,13 @@ jobs:
           brew install xcodegen
           cd iosApp && xcodegen generate
 
+      # The optimized Kotlin/Native framework of a Release build needs more heap than the project's 3 GB, which ran out.
+      # A property in Gradle's user home overrides the project's, on this runner only.
+      - name: Give the Kotlin release build more memory
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
+
       # Release: the Kotlin framework is optimized, and the app carries none of the debug dylibs a Debug build adds.
       # Signing is off: Sideloadly signs the app with the Apple Account it is given.
       - name: Build the app, the widgets and the controls for iPhone
