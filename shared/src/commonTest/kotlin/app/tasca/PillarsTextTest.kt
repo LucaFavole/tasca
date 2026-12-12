@@ -18,6 +18,7 @@ import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
 import app.tasca.domain.Spending
 import app.tasca.ui.filledBy
+import app.tasca.ui.idleLine
 import app.tasca.ui.nextSavings
 import app.tasca.ui.pillarWarnings
 import app.tasca.ui.places
@@ -69,7 +70,18 @@ class PillarsTextTest {
         } == name
     }
 
-    private fun PillarsResult.why(name: String) = reason(share(name).source, spending != null)
+    private fun PillarsResult.why(name: String) = reason(share(name).source, this)
+
+    /** Pillars sorted by 1.000 € a month with no other source, for a source made up on its own. */
+    private val alone = PillarsResult(Spending(1_000_00, 6), emptyMap(), emptyList())
+
+    /** The pillars of [accounts] that paid [paid] (in the same order) of 1.000 € a month. */
+    private fun accounts(vararg accounts: Pair<AccountBalance, Long>) = Pillars.of(
+        PillarsInput(
+            accounts.map { it.first }, accounts.map { (a, paid) -> AccountHabit(a.id, paid, 0) },
+            emptyList(), emptyMap(), emptyMap(), Spending(1_000_00, 6), today,
+        ),
+    )
 
     @Test fun theSummarySaysWhatTheTargetsUseAndTheSharesAddUpToAHundred() {
         val r = worked()
@@ -82,19 +94,26 @@ class PillarsTextTest {
 
     @Test fun withoutSpendingTheSummarySaysWhyThereAreNoTargets() {
         val r = Pillars.of(
-            PillarsInput(listOf(account(1, "Main", 4_200_00)), emptyList(), emptyList(), emptyMap(), emptyMap(), null, today),
+            PillarsInput(
+                listOf(account(1, "Main", 4_200_00), account(2, "Old", 500_00, deleted = true)),
+                emptyList(), emptyList(), emptyMap(), emptyMap(), null, today,
+            ),
         )
         assertEquals("Pillars need 3 full months of expenses to set their targets. Until then your cash shows as idle.", targetsBasis(r, hidden = false))
         assertNull(nextSavings(r, hidden = false))
         assertEquals(emptyList(), pillarWarnings(r, hidden = false))
+        assertEquals("Your cash, until the pillars have targets to fill.", idleLine(r))
         assertEquals("There aren't enough months of expenses yet to tell what it is for.", r.why("Main"))
+        assertEquals("Deleted, but it still holds money. There aren't enough months of expenses yet to tell what it is for.", r.why("Old"))
     }
 
-    @Test fun cashLeftOnceThePillarsAreFullIsPointedOutAndTheNextSavingsGoLongTerm() {
+    @Test fun idleCashOfAMonthOrMoreGetsAdviceOnItsCardAndNoBanner() {
         val r = worked()
-        assertEquals(listOf("${eur("7.450")} is idle: invest it, or keep it for a goal."), pillarWarnings(r, hidden = false))
-        assertEquals(listOf("Some of your cash is idle: invest it, or keep it for a goal."), pillarWarnings(r, hidden = true))
+        assertEquals(emptyList(), pillarWarnings(r, hidden = false), "the idle cash card says it")
+        assertEquals("Cash beyond what the first pillars need: invest it, or keep it for a goal.", idleLine(r))
         assertEquals("The first pillars are full: your next savings can go to long-term investing.", nextSavings(r, hidden = false))
+        // Savings at 9.000 € leaves 1.650 € idle, less than a month's 1.950 €.
+        assertEquals("Cash beyond what the first pillars need.", idleLine(worked(savings = 9_000_00)))
     }
 
     @Test fun aShortEmergencyFundWhileMoneyIsInvestedIsCalledOutAndGetsTheNextSavings() {
@@ -119,8 +138,8 @@ class PillarsTextTest {
 
     @Test fun eachPillarSaysWhatFillsItAndASplitAccountSaysWhereTheRestIs() {
         val r = worked()
-        assertEquals("Cash", filledBy(r, Pillar.LIQUIDITY))
-        assertEquals("Money market ETF · cash", filledBy(r, Pillar.EMERGENCY))
+        assertEquals("Account cash", filledBy(r, Pillar.LIQUIDITY))
+        assertEquals("Money market ETF · account cash", filledBy(r, Pillar.EMERGENCY))
         assertEquals("World ETF · Emerging ETF", filledBy(r, Pillar.LONG_TERM))
         assertNull(filledBy(r, Pillar.PLANNED))
 
@@ -142,8 +161,11 @@ class PillarsTextTest {
         assertEquals("Pays 15% of your spending and money is moved into it every month: savings, split as the pillars need it.", r.why("Savings"))
 
         fun cash(kind: AccountRole.Kind, confidence: Confidence, share: Int, months: Int = 0, deleted: Boolean = false) =
-            reason(PillarSource.Cash(1, "A", 100_00, AccountRole(kind, confidence, share, months), deleted), sorted = true)
-        assertEquals("Pays 45% of your spending, more than any other account, so it fills Liquidity first.", cash(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 45))
+            reason(PillarSource.Cash(1, "A", 100_00, AccountRole(kind, confidence, share, months), deleted), alone)
+        assertEquals(
+            "Pays 45% of your spending, more than any other account with money, so it fills Liquidity first.",
+            cash(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 45),
+        )
         assertEquals("Pays 30% of your spending, so it fills Liquidity after your everyday account.", cash(AccountRole.Kind.OTHER, Confidence.SURE, 30))
         assertEquals(
             "Pays 2% of your spending and money is moved into it in 4 of the last 6 months: savings, split as the pillars need it.",
@@ -164,7 +186,7 @@ class PillarsTextTest {
         assertEquals("Its fund data says stocks or a mix (extraETF): long-term.", r.why("World ETF"))
 
         fun held(name: String, fund: Fund?, atCost: Boolean = false) =
-            reason(PillarSource.Held(1, "X", name, 100_00, Pillars.holdingKind(name, fund, today), atCost), sorted = true)
+            reason(PillarSource.Held(1, "X", name, 100_00, Pillars.holdingKind(name, fund, today), atCost), alone)
         val check = " Update fund data on Investments to check."
         assertEquals("No fund data yet: counted as long-term.$check No price yet: counted at what it cost.", held("World", null, atCost = true))
         assertEquals("Its name says money market, but there is no fund data to check it: counted as long-term.$check", held("Overnight rate swap", null))
@@ -182,6 +204,22 @@ class PillarsTextTest {
         )
         assertEquals(HoldingKind.Kind.BOND, Pillars.holdingKind("Govt bond", null, today).kind)
         assertEquals("Its name reads like a bond fund. Long-term, as nothing says when it matures.$check", held("Govt bond", null))
+    }
+
+    @Test fun aCloseEverydayAccountSaysWhoComesNext() {
+        // A card that pays 70% but is below zero: Main pays the most of the accounts with money.
+        assertEquals(
+            "Pays 30% of your spending, more than any other account with money, so it fills Liquidity first.",
+            accounts(account(1, "Main", 1_000_00) to 30_000L, account(2, "Card", -200_00) to 70_000L).why("Main"),
+        )
+        assertEquals(
+            "Pays 50% of your spending, about as much as Card: it fills Liquidity first, then Card.",
+            accounts(account(1, "Main", 3_000_00) to 50_000L, account(2, "Card", 2_000_00) to 50_000L).why("Main"),
+        )
+        assertEquals(
+            "Pays 45% of your spending, more than any other account with money (Card pays 35%), so it fills Liquidity first.",
+            accounts(account(1, "Main", 3_000_00) to 45_000L, account(2, "Card", 2_000_00) to 35_000L, account(3, "Savings", 9_000_00) to 20_000L).why("Main"),
+        )
     }
 
     @Test fun aDebtIsPlacedAsADebt() {

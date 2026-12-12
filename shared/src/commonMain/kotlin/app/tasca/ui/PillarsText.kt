@@ -54,10 +54,6 @@ internal val PillarSource.what: String
         is PillarSource.Held -> if (kind.kind == HoldingKind.Kind.CASH_LIKE) "Holding counted as cash" else "Holding"
     }
 
-/** "a", "a and b", "a, b and c". */
-internal fun andList(items: List<String>): String =
-    if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
-
 /** [part] as a whole percent of [whole], rounded down so that a pillar short of its target never reads 100%. */
 internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (part.coerceAtLeast(0) * 100 / whole).toInt()
 
@@ -76,7 +72,7 @@ internal fun nextSavings(r: PillarsResult, hidden: Boolean): String? {
     return "Your next savings go to ${next.inSentence}$short."
 }
 
-/** What the page points out above the pillars, most pressing first. */
+/** What the page points out above the pillars, most pressing first. Idle cash is said on its own card ([idleLine]). */
 internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = buildList {
     if (r.investedWhileShort) {
         val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.short(it) > 0 }
@@ -89,9 +85,13 @@ internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = b
     if (r.beyondCents > 0) {
         add(if (hidden) "The first three pillars need more than you have." else "The first three pillars need ${Money.format(r.beyondCents, true)} more than you have.")
     }
-    if (r.idleNotable) {
-        add((if (hidden) "Some of your cash is idle" else "${Money.format(r.idleCents, true)} is idle") + ": invest it, or keep it for a goal.")
-    }
+}
+
+/** What the idle cash card says: with a month of spending or more idle, what to do with it; a smaller leftover doesn't nag. */
+internal fun idleLine(r: PillarsResult): String = when {
+    r.spending == null -> "Your cash, until the pillars have targets to fill."
+    r.idleNotable -> "Cash beyond what the first pillars need: invest it, or keep it for a goal."
+    else -> "Cash beyond what the first pillars need."
 }
 
 /** The four pillars' shares of what is sorted, as the summary reads them while amounts are hidden: "12% · 24% · 16% · 48% of what you have." */
@@ -110,7 +110,8 @@ internal fun sharesSpoken(r: PillarsResult): String {
 /** What fills [pillar], in a few words under its name: the holdings by name, then the accounts' cash. */
 internal fun filledBy(r: PillarsResult, pillar: Pillar): String? {
     val parts = r.sources.filter { (it.inPillar[pillar] ?: 0) > 0 }
-    val names = parts.mapNotNull { (it.source as? PillarSource.Held)?.name } + listOfNotNull("cash".takeIf { parts.any { it.source is PillarSource.Cash } })
+    val names = parts.mapNotNull { (it.source as? PillarSource.Held)?.name } +
+        listOfNotNull("account cash".takeIf { parts.any { it.source is PillarSource.Cash } })
     return names.joinToString(" · ").replaceFirstChar(Char::uppercase).ifEmpty { null }
 }
 
@@ -152,22 +153,23 @@ internal fun howItFills(pillar: Pillar?): String? = when (pillar) {
     null -> null
 }
 
-/** Why [source] is where it is, in a sentence or two without amounts. [sorted] says whether there are targets to sort by. */
-internal fun reason(source: PillarSource, sorted: Boolean): String = when (source) {
-    is PillarSource.Cash -> cashReason(source, sorted)
+/** Why [source], one of [r]'s, is where it is, in a sentence or two without amounts. */
+internal fun reason(source: PillarSource, r: PillarsResult): String = when (source) {
+    is PillarSource.Cash -> cashReason(source, r)
     is PillarSource.Held -> heldReason(source)
 }
 
-private fun cashReason(c: PillarSource.Cash, sorted: Boolean): String {
+private fun cashReason(c: PillarSource.Cash, r: PillarsResult): String {
     val role = c.role
     val pays = if (role.sharePct == 0) "Pays under 1% of your spending" else "Pays ${role.sharePct}% of your spending"
     return when {
         role.kind == AccountRole.Kind.DEBT -> "Below zero, as a card can be: the cash of your other accounts pays it off first."
+        r.spending == null -> (if (c.deleted) "Deleted, but it still holds money. " else "") +
+            "There aren't enough months of expenses yet to tell what it is for."
         c.deleted -> "Deleted, but it still holds money, so it counts as savings."
         role.kind == AccountRole.Kind.EVERYDAY && role.confidence == Confidence.SURE -> "$pays, so it is your everyday account."
-        role.kind == AccountRole.Kind.EVERYDAY -> "$pays, more than any other account, so it fills Liquidity first."
+        role.kind == AccountRole.Kind.EVERYDAY -> closeEveryday(c, pays, r)
         role.kind == AccountRole.Kind.OTHER && role.confidence == Confidence.SURE -> "$pays, so it fills Liquidity after your everyday account."
-        role.kind == AccountRole.Kind.OTHER && !sorted -> "There aren't enough months of expenses yet to tell what it is for."
         role.kind == AccountRole.Kind.OTHER -> "None of your accounts with money pays your spending, so what this one is for can't be told."
         role.confidence == Confidence.SURE -> {
             val months = MonthRecap.USUAL_MONTHS
@@ -175,6 +177,22 @@ private fun cashReason(c: PillarSource.Cash, sorted: Boolean): String {
             "$pays and money is moved into it $often: savings, split as the pillars need it."
         }
         else -> "$pays: likely savings, split as the pillars need it."
+    }
+}
+
+/**
+ * Why [c], the everyday account by less than [Pillars.EVERYDAY_PCT] of the spending, is: it pays the most of the
+ * accounts with money (a card at zero or below can pay more), and the account paying the next most, when one does,
+ * is named with its share, or as paying about as much.
+ */
+private fun closeEveryday(c: PillarSource.Cash, pays: String, r: PillarsResult): String {
+    val next = r.sources.map { it.source }.filterIsInstance<PillarSource.Cash>()
+        .filter { it.accountId != c.accountId && it.cents > 0 && it.role.sharePct > 0 }
+        .maxByOrNull { it.role.sharePct }
+    return when {
+        next == null -> "$pays, more than any other account with money, so it fills Liquidity first."
+        next.role.sharePct >= c.role.sharePct -> "$pays, about as much as ${next.name}: it fills Liquidity first, then ${next.name}."
+        else -> "$pays, more than any other account with money (${next.name} pays ${next.role.sharePct}%), so it fills Liquidity first."
     }
 }
 

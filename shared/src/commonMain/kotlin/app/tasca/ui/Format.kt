@@ -20,3 +20,7 @@ internal fun percent(value: Double, decimals: Int = 1): String = fixed(value, de
 
 /** A share of a whole as a [percent], or "<0,1%" for a part too small to show as 0,1%. */
 internal fun share(pct: Double): String = if (pct > 0 && pct < 0.05) "<" + percent(0.1) else percent(pct)
+
+/** "a", "a and b", "a, b and c". */
+internal fun andList(items: List<String>): String =
+    if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()

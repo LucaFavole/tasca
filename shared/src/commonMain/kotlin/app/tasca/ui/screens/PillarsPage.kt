@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +57,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
+import app.tasca.ui.idleLine
 import app.tasca.ui.legend
 import app.tasca.ui.money
 import app.tasca.ui.name
@@ -115,15 +117,23 @@ private class Opened(val pillar: Pillar?)
 private fun pillarColor(p: Pillar?): Color = if (p == null) {
     noDataGrey(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.onSurfaceVariant)
 } else {
-    chartColors()[
-        when (p) {
-            Pillar.LIQUIDITY -> 0
-            Pillar.EMERGENCY -> 2
-            Pillar.PLANNED -> 3
-            Pillar.LONG_TERM -> 6
-        },
-    ]
+    chartColors()[p.chartColor]
 }
+
+/** Which of [chartColors] is a pillar's. */
+internal val Pillar.chartColor: Int
+    get() = when (this) {
+        Pillar.LIQUIDITY -> 0
+        Pillar.EMERGENCY -> 2
+        Pillar.PLANNED -> 3
+        Pillar.LONG_TERM -> 6
+    }
+
+/**
+ * Black or white, whichever stands out more on [disc]. The better of the two always reaches 4.5:1, the contrast small
+ * text needs: white on the chart's teal or amber wouldn't.
+ */
+internal fun inkOn(disc: Color): Color = if ((disc.luminance() + 0.05f) * (disc.luminance() + 0.05f) > 1.05f * 0.05f) Color.Black else Color.White
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -196,7 +206,6 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen
     val target = r.targets[pillar]?.takeIf { pillar != Pillar.PLANNED }
     val months = r.months[pillar]
     val share = r.percents()[pillar.ordinal]
-    // The big figure and the line under it.
     val (figure, under) = when {
         pillar == Pillar.LONG_TERM -> if (hidden) "$share%" to "of what you have" else money(amount, true) to "what is left"
         pillar == Pillar.PLANNED -> (if (hidden) null else money(amount, true)) to null
@@ -247,7 +256,7 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen
 @Composable
 private fun Number(n: Int, color: Color) {
     Box(Modifier.size(36.dp).clip(CircleShape).background(color).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Text("$n", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("$n", color = inkOn(color), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -293,8 +302,7 @@ private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            if (r.spending == null) "Your cash, until the pillars have targets to fill."
-            else "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
+            idleLine(r),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -309,7 +317,7 @@ private fun WhereEachCounts(r: PillarsResult) {
                 Text(s.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(places(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
-                Text(reason(s.source, r.spending != null), style = MaterialTheme.typography.bodyMedium)
+                Text(reason(s.source, r), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -349,7 +357,7 @@ private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDis
                     AmountsText(if (hidden) "${shares[i]}%" else money(part(s), true), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 }
                 AmountsText(
-                    splitLine(s, pillar, hidden) ?: reason(s.source, r.spending != null),
+                    splitLine(s, pillar, hidden) ?: reason(s.source, r),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

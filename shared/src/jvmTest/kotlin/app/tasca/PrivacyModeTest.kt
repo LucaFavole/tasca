@@ -11,8 +11,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -196,8 +198,36 @@ class PrivacyModeTest {
         assertTrue(words().none { MASK in it || "hidden" in it }, "Stats hides or masks a figure")
     }
 
-    /** Unlike the rest of Stats, the Pillars page hides its amounts, and so does what fills a pillar: shares only. */
+    /**
+     * Unlike the rest of Stats, the Pillars page hides its amounts: shares only, also in its warning, where the next
+     * savings go, a pillar's shortfall, and what fills the emergency fund, which takes part of an account.
+     */
     @Test fun thePillarsPageShowsSharesOnly() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        // The plan's worked example with Savings at 6.000 €: the emergency fund is short while money is invested.
+        val ledger = inMemoryLedger { _, _ -> error("offline") }.also { runBlocking { it.seedPillars(today(), 6_000_00) } }
+        val vm = AppViewModel(ledger, tempSettings())
+        vm.setPillars(true)
+        vm.setStatsPage(StatsPage.PILLARS)
+        vm.setAmountsHidden(true)
+        showApp(vm)
+        waitFor("Amount hidden")
+        openTab("Stats")
+        waitFor("Your emergency fund is short while money is invested.", substring = true)
+        val list = onNode(hasScrollToIndexAction())
+        for (i in 0 until list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount) {
+            list.performScrollToIndex(i)
+            assertNoAmounts("Stats' Pillars page, row $i")
+        }
+        // The summary, the warning, Liquidity, then the emergency fund.
+        list.performScrollToIndex(3)
+        waitForIdle()
+        onNode(hasText("Emergency fund") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("What fills it")
+        assertNoAmounts("What fills the emergency fund")
+    }
+
+    /** Before there are targets all the cash is idle, and where it is shows shares only. */
+    @Test fun thePillarsPageWithoutTargetsShowsSharesOnly() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = AppViewModel(ledger(), tempSettings())
         vm.setPillars(true)
         vm.setStatsPage(StatsPage.PILLARS)

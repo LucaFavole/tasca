@@ -1,5 +1,7 @@
 package app.tasca
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -10,25 +12,30 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
+import app.tasca.domain.Pillar
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Settings
 import app.tasca.ui.StatsPage
+import app.tasca.ui.components.chartColors
+import app.tasca.ui.screens.chartColor
+import app.tasca.ui.screens.inkOn
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assume.assumeTrue
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -119,18 +126,18 @@ class PillarsPageTest {
         waitFor(eur(47_800_00))
         assertEquals(1, count("Targets use ${eur(1_950_00)} a month: the middle of your last 6 months, rent included."))
         assertEquals(1, count("The first pillars are full: your next savings can go to long-term investing."))
-        assertEquals(1, count("${eur(7_450_00)} is idle: invest it, or keep it for a goal."))
+        assertEquals(0, count("is idle", substring = true), "idle cash is said on its own card, not in a banner")
         val seen = mutableSetOf<String>()
         eachRow {
             onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
                 .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.forEach { seen += it.text }
         }
         for (text in listOf(
-            "Liquidity", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
-            "Emergency fund", "Money market ETF · cash", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
+            "Liquidity", "Account cash", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
+            "Emergency fund", "Money market ETF · account cash", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
             "Planned expenses", "No goals yet",
             "Long-term", "Emerging ETF · World ETF", eur(22_800_00), "what is left",
-            "Idle cash", eur(7_450_00),
+            "Idle cash", eur(7_450_00), "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
             "Where each one counts", "Account · Liquidity, Emergency fund, Idle",
             "Pays 85% of your spending, so it is your everyday account.",
             "Its fund data says it holds cash (extraETF): the emergency fund takes it first.",
@@ -170,6 +177,37 @@ class PillarsPageTest {
         for (text in listOf("88% of 6 months", "73% of it; the rest is in Liquidity.")) assertEquals(1, count(text), text)
         onNode(hasText("Money market ETF · counted as cash") and hasText("58%")).assertExists()
         onNode(hasText("Savings · account") and hasText("42%")).assertExists()
+    }
+
+    @Test fun withNothingToSortThePageSaysSo() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        // Main at zero and no investments.
+        val ledger = inMemoryLedger().also { runBlocking { it.ensureSeeded() } }
+        stats(pillarsOn(ledger))
+        waitFor("Nothing to sort yet: an account's balance or an investment shows here, in its pillar.")
+        assertEquals(0, count("Your money in pillars"))
+    }
+
+    /** Each pillar's number stands out from its disc by 4.5:1 or more, in light and dark. */
+    @Test fun theDigitsOnTheDiscsAreReadable() {
+        for (surface in listOf(Color.White, Color.Black)) for (p in Pillar.entries) {
+            val disc = chartColors(surface)[p.chartColor]
+            val (lighter, darker) = listOf(disc.luminance(), inkOn(disc).luminance()).sortedDescending()
+            val contrast = (lighter + 0.05f) / (darker + 0.05f)
+            assertTrue(contrast >= 4.5f, "$p on a ${if (surface == Color.White) "light" else "dark"} card: $contrast:1")
+        }
+    }
+
+    @Test fun theSwitchKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
+        showApp(AppViewModel(ledger(), tempSettings()), fontScale = 2f)
+        waitFor("Expenses")
+        tapIcon("Settings")
+        // Settings' first cards fill the screen at this size, so wait for its way back rather than a card further down.
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
+        for (part in listOf("Four pillars", "Off: Stats has no Pillars page.")) {
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText(part, substring = true))
+            waitForIdle()
+            assertEquals(emptyList(), brokenWords(), part)
+        }
     }
 
     @Test fun withTheFeatureOffThereIsNoSwitchAndNoPage() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
