@@ -16,7 +16,6 @@ import app.tasca.domain.PillarTargets
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsInput
 import app.tasca.domain.PillarsResult
-import app.tasca.domain.PillarTargets
 import app.tasca.domain.SourceShare
 import app.tasca.domain.Spending
 import app.tasca.domain.Target
