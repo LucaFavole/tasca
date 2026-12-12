@@ -144,12 +144,14 @@ class StatsPagesTest {
     @Test fun aPageKeepsItsScrollWhileTheOtherShows() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         stats(AppViewModel(ledger(), tempSettings()))
         waitFor("This month")
+        val averages = hasText("on average", substring = true)
+        // At rest the averages are at the foot of the screen, or below it.
+        val atRest = onAllNodes(averages).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top ?: PHONE_HEIGHT.toFloat()
         val list = onNode(hasScrollToIndexAction())
         list.performScrollToIndex(list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount - 1)
         waitForIdle()
-        val averages = hasText("on average", substring = true)
         val scrolled = onNode(averages).fetchSemanticsNode().boundsInRoot.top
-        assertTrue(scrolled < PHONE_HEIGHT / 2, "the averages scrolled up from the foot of the screen, to $scrolled")
+        assertTrue(scrolled < atRest - 400, "the averages scrolled up from $atRest, to $scrolled")
 
         openTab("Net worth")
         waitFor("Gain or loss")
