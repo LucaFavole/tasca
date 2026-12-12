@@ -182,6 +182,13 @@ interface LedgerDao {
     @Upsert suspend fun upsertBudget(b: Budget)
     @Query("DELETE FROM budget WHERE categoryId = :categoryId") suspend fun deleteBudget(categoryId: Long)
 
+    /** Every goal, done ones too, the most important first. */
+    @Query("SELECT * FROM goal ORDER BY position, id") fun goalsFlow(): Flow<List<Goal>>
+    @Query("SELECT * FROM goal ORDER BY position, id") suspend fun goals(): List<Goal>
+    @Upsert suspend fun upsertGoal(g: Goal): Long
+    @Query("UPDATE goal SET position = :position WHERE id = :id") suspend fun setGoalPosition(id: Long, position: Int)
+    @Query("DELETE FROM goal WHERE id = :id") suspend fun deleteGoal(id: Long)
+
     @Query("SELECT * FROM holding ORDER BY accountId, name COLLATE NOCASE") fun holdingsFlow(): Flow<List<Holding>>
     @Query("SELECT DISTINCT symbol FROM holding") suspend fun heldSymbols(): List<String>
     @Query("SELECT COUNT(*) FROM holding WHERE accountId = :id") suspend fun holdingCount(id: Long): Int
@@ -217,4 +224,5 @@ interface LedgerDao {
     @Query("DELETE FROM category") suspend fun clearCategories()
     @Query("DELETE FROM fund") suspend fun clearFunds()
     @Query("DELETE FROM net_worth_point") suspend fun clearPoints()
+    @Query("DELETE FROM goal") suspend fun clearGoals()
 }
