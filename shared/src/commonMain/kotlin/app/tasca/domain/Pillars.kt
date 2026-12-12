@@ -110,23 +110,25 @@ data class PillarsInput(
     val funds: Map<String, Fund>,
     val spending: Spending?,
     val today: LocalDate,
-    val liquidityMonths: Int = Pillars.LIQUIDITY_MONTHS,
-    val emergencyMonths: Int = Pillars.EMERGENCY_MONTHS,
-    /** What the goals of the next 10 years add up to: Planned expenses' target. */
+    /** What the goals of the next 10 years add up to: Planned expenses' target while it is [Target.Goals]. */
     val plannedCents: Long = 0,
     val defaultAccount: Long? = null,
+    /** The first three pillars' targets and margins, as Settings has them. */
+    val targets: PillarTargets = PillarTargets(),
 )
 
 /**
  * Where the money is, pillar by pillar, and what each source puts in each. Without [spending] there are no targets:
  * account cash and cash-like holdings are idle, every other holding is long-term. [months] says how many months of
- * spending Liquidity's and the emergency fund's targets are.
+ * spending a target is, for those set in months, and [margins] how far from its target, in percent either way, each
+ * pillar is still in range.
  */
 data class PillarsResult(
     val spending: Spending?,
     val targets: Map<Pillar, Long>,
     val sources: List<SourceShare>,
     val months: Map<Pillar, Int> = emptyMap(),
+    val margins: Map<Pillar, Int> = emptyMap(),
 ) {
     /** Everything counted, debts included: the net worth. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
@@ -138,6 +140,24 @@ data class PillarsResult(
     /** How much [pillar] is short of its target: 0 when full, and for long-term, which has none. */
     fun short(pillar: Pillar): Long = ((targets[pillar] ?: 0) - amount(pillar)).coerceAtLeast(0)
 
+    /** Where [pillar] stands against its target and margin; null for long-term, and without targets. */
+    fun status(pillar: Pillar): PillarStatus? {
+        val target = targets[pillar] ?: return null
+        val amount = amount(pillar)
+        val slack = slack(pillar)
+        return when {
+            amount < target - slack -> PillarStatus.Under(target - amount)
+            amount > target + slack -> PillarStatus.Over(amount - target)
+            else -> PillarStatus.InRange
+        }
+    }
+
+    /** How far from its target [pillar] may be and still be in range. */
+    private fun slack(pillar: Pillar): Long = (targets[pillar] ?: 0) * (margins[pillar] ?: 0) / 100
+
+    /** What [pillar] needs to come back into range from under it; 0 when it isn't under. */
+    private fun underRange(pillar: Pillar): Long = ((targets[pillar] ?: 0) - slack(pillar) - amount(pillar)).coerceAtLeast(0)
+
     /**
      * The holdings that may be money market funds, which nothing confirms yet: until then they count as long-term,
      * and as cash they would fill the first pillars.
@@ -146,22 +166,23 @@ data class PillarsResult(
         get() = sources.map { it.source }.filterIsInstance<PillarSource.Held>().filter { it.kind.suggestion is HoldingKind.Suggestion.CashLike }
 
     private val shortWhileInvested: Boolean
-        get() = amount(Pillar.LONG_TERM) > 0 && (short(Pillar.LIQUIDITY) > 0 || short(Pillar.EMERGENCY) > 0)
+        get() = amount(Pillar.LONG_TERM) > 0 && (status(Pillar.LIQUIDITY) is PillarStatus.Under || status(Pillar.EMERGENCY) is PillarStatus.Under)
 
     /**
-     * Liquidity or the emergency fund is short while money is invested long-term, though the pillars fill in order.
-     * Not said while it [waits][investedWhileShortWaits].
+     * Liquidity or the emergency fund is under its range while money is invested long-term, though the pillars fill
+     * in order: a pillar short by less than its margin isn't worth a warning. Not said while it
+     * [waits][investedWhileShortWaits].
      */
     val investedWhileShort: Boolean get() = shortWhileInvested && !investedWhileShortWaits
 
     /**
      * [investedWhileShort] would be said, but the [pending] holdings that fund data could still settle are enough to
-     * fill what Liquidity and the emergency fund are short of, were they cash. One extraETF already calls something
+     * bring Liquidity and the emergency fund back into range, were they cash. One extraETF already calls something
      * else doesn't count: extraETF is sure, and only a choice by hand could make it cash.
      */
     val investedWhileShortWaits: Boolean
         get() = shortWhileInvested &&
-            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= short(Pillar.LIQUIDITY) + short(Pillar.EMERGENCY)
+            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= underRange(Pillar.LIQUIDITY) + underRange(Pillar.EMERGENCY)
 
     /** How much more than everything counted the first three pillars need; 0 when there is enough. */
     val beyondCents: Long get() = (targets.values.sum() - totalCents).coerceAtLeast(0)
@@ -328,11 +349,13 @@ object Pillars {
                 PillarSource.Held(h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today), atCost = quote == null)
             }
         val spending = input.spending
-        val targets = if (spending == null) emptyMap() else mapOf(
-            Pillar.LIQUIDITY to spending.cents * input.liquidityMonths,
-            Pillar.EMERGENCY to spending.cents * input.emergencyMonths,
-            Pillar.PLANNED to input.plannedCents,
-        )
+        val targets = if (spending == null) emptyMap() else PillarTargets.TARGETED.associateWith { p ->
+            when (val t = input.targets.of(p)) {
+                is Target.Months -> spending.cents * t.months
+                is Target.Amount -> t.cents
+                Target.Goals, null -> input.plannedCents
+            }
+        }
 
         // What is left of each source, by its place in [sources], as the cascade takes from it.
         val left = sources.map { it.cents.coerceAtLeast(0) }.toLongArray()
@@ -379,7 +402,8 @@ object Pillars {
             sources.mapIndexed { i, s ->
                 if (s.cents < 0) SourceShare(s, emptyMap()) else SourceShare(s, inPillar[i], idleCents = left[i], debtCents = debt[i])
             },
-            mapOf(Pillar.LIQUIDITY to input.liquidityMonths, Pillar.EMERGENCY to input.emergencyMonths),
+            PillarTargets.TARGETED.mapNotNull { p -> (input.targets.of(p) as? Target.Months)?.let { p to it.months } }.toMap(),
+            PillarTargets.TARGETED.associateWith { input.targets.margin(it) },
         )
     }
 

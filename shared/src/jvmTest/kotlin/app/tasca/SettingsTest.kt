@@ -8,6 +8,9 @@ import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
 import app.tasca.domain.NetWorthLine
 import app.tasca.domain.NetWorthRange
+import app.tasca.domain.Pillar
+import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
 import app.tasca.domain.RentChoice
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.Prefs
@@ -126,6 +129,38 @@ class SettingsTest {
         // A page this version doesn't have, as a later one might leave.
         store.edit { it[stringPreferencesKey("statsPage")] = "GOALS" }
         assertEquals(StatsPage.SPENDING, settings.current().statsPage)
+    }
+
+    @Test fun thePillarTargetsSpendingAndWarningRoundTripAndBrokenOnesReadAsTheDefaults() = runTest {
+        val store = PreferenceDataStoreFactory.createWithPath(
+            produceFile = { Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString().toPath() },
+        )
+        val settings = Settings(store)
+        assertEquals(PillarTargets(), settings.current().pillarTargets)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 10, Pillar.EMERGENCY to 10, Pillar.PLANNED to 10), settings.current().pillarTargets.margins)
+        assertNull(settings.current().pillarSpending)
+        assertFalse(settings.current().pillarWarnings)
+
+        val targets = PillarTargets(
+            Target.Amount(4_000_00), Target.Months(9), Target.Amount(12_000_00), mapOf(Pillar.LIQUIDITY to 5, Pillar.EMERGENCY to 0, Pillar.PLANNED to 50),
+        )
+        settings.update { it.copy(pillarTargets = targets, pillarSpending = 1_950_00, pillarWarnings = true) }
+        with(settings.current()) {
+            assertEquals(targets, pillarTargets)
+            assertEquals(1_950_00, pillarSpending)
+            assertTrue(pillarWarnings)
+        }
+
+        // Values a pillar can't take read as its default, each on its own.
+        store.edit {
+            it[stringPreferencesKey("pillarTargetLiquidity")] = "goals"
+            it[stringPreferencesKey("pillarTargetEmergency")] = "2m"
+            it[stringPreferencesKey("pillarTargetPlanned")] = "a lot"
+            it[stringPreferencesKey("pillarMargins")] = "10,99,10"
+            it[longPreferencesKey("pillarSpending")] = 0
+        }
+        assertEquals(PillarTargets(), settings.current().pillarTargets)
+        assertNull(settings.current().pillarSpending)
     }
 
     @Test fun thePillarsStartOffAndKeepTheChoice() = runTest {

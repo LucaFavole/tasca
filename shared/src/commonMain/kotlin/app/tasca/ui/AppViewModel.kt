@@ -33,6 +33,7 @@ import app.tasca.domain.monthReview
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
+import app.tasca.domain.PillarTargets
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
@@ -422,14 +423,41 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _pillarsOn.value = on
     }
 
+    private val _pillarTargets = MutableStateFlow(stored.pillarTargets)
+    /** The first three pillars' targets and margins, kept in Settings. */
+    val pillarTargets = _pillarTargets.asStateFlow()
+
+    fun setPillarTargets(targets: PillarTargets) {
+        save { it.copy(pillarTargets = targets) }
+        _pillarTargets.value = targets
+    }
+
+    private val _pillarSpending = MutableStateFlow(stored.pillarSpending)
+    /** The monthly spending typed for the pillars; null while it comes from the expenses. */
+    val pillarSpending = _pillarSpending.asStateFlow()
+
+    fun setPillarSpending(cents: Long?) {
+        save { it.copy(pillarSpending = cents) }
+        _pillarSpending.value = cents
+    }
+
+    private val _pillarWarnings = MutableStateFlow(stored.pillarWarnings)
+    /** Whether the daily reminder also says when a pillar is out of its range. */
+    val pillarWarnings = _pillarWarnings.asStateFlow()
+
+    fun setPillarWarnings(on: Boolean) {
+        save { it.copy(pillarWarnings = on) }
+        _pillarWarnings.value = on
+    }
+
     val pillarsKnown = Known()
     /**
      * The four pillars, worked out only while the Pillars page shows them, and again when what they read changes.
      * Null, until [pillarsKnown], only means they aren't known yet.
      */
     val pillars: StateFlow<PillarsResult?> = pillarsKnown.track(
-        combine(recapDay, _rentChoice, _defaultAccounts, ::Triple)
-            .flatMapLatest { (day, rent, defaults) -> dao.pillars(day, rent, defaults.expense) }.flowOn(Dispatchers.Default),
+        combine(recapDay, _rentChoice, _defaultAccounts, _pillarTargets) { day, rent, defaults, targets -> dao.pillars(day, rent, defaults.expense, targets) }
+            .flatMapLatest { it }.flowOn(Dispatchers.Default),
     ).state(null)
 
     /** How many complete months the Stats averages look back over. */

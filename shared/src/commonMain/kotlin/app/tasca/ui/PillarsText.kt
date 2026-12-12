@@ -7,12 +7,20 @@ import app.tasca.domain.HoldingKind
 import app.tasca.domain.Money
 import app.tasca.domain.MonthRecap
 import app.tasca.domain.Pillar
+import app.tasca.domain.PillarStatus
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
 
 // What the Pillars page says, apart from how it draws it. While amounts are hidden, it says no amount.
+
+/**
+ * The line the daily reminder adds while a pillar is out of its range ([PillarsResult.status]), such as "Liquidity is
+ * 400 € under its target"; null while every pillar with a target is in range, and without targets. While [hidden] it
+ * names the pillar and whether it is under or over, with no amount. Both phones show it as it is.
+ */
+fun pillarAlert(r: PillarsResult, hidden: Boolean): String? = null
 
 /** A pillar's name on its card. */
 internal val Pillar.title: String
@@ -80,7 +88,7 @@ internal fun nextSavings(r: PillarsResult, hidden: Boolean): String? {
 /** What the page points out above the pillars, most pressing first. Idle cash is said on its own card ([idleLine]). */
 internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = buildList {
     if (r.investedWhileShort) {
-        val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.short(it) > 0 }
+        val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.status(it) is PillarStatus.Under }
         val who = andList(short.map { it.inSentence }).replaceFirstChar(Char::uppercase)
         val verb = if (short.size == 1) "is" else "are"
         val how = if (hidden) "$who $verb short while money is invested."
