@@ -63,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.tasca.Features
 import app.tasca.data.MonthTotal
 import app.tasca.data.TxnKind
 import app.tasca.domain.CategoryMonth
@@ -93,13 +92,15 @@ import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 
 /**
- * Stats, in pages picked on a segmented control at its top: Spending, and Net worth while the chart is on. It opens on
- * the page last shown. The page changes on a tap only, as a swipe would fight the net worth chart's finger and, on
- * iPhone, the swipe from the left edge that goes back. Each page reads its figures only while it shows.
+ * Stats, in pages picked on a segmented control at its top: Spending, Net worth while the chart is on, and Pillars
+ * while the four pillars are on. It opens on the page last shown. The page changes on a tap only, as a swipe would
+ * fight the net worth chart's finger and, on iPhone, the swipe from the left edge that goes back. Each page reads its
+ * figures only while it shows.
  */
 @Composable
 fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit) {
-    val pages = StatsPage.entries.filter { it.shows }
+    val pillarsOn by vm.pillarsOn.collectAsStateWithLifecycle()
+    val pages = StatsPage.entries.filter { it.shows(pillarsOn) }
     val stored by vm.statsPage.collectAsStateWithLifecycle()
     val page = stored.takeIf { it in pages } ?: pages.first()
     val settings = @Composable { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } }
@@ -116,17 +117,11 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
                 // With one page, Settings stays beside the ranges, as Stats had it before it had pages.
                 StatsPage.SPENDING -> SpendingPage(vm, listPadding, onCategory, settings.takeIf { pages.size == 1 })
                 StatsPage.NET_WORTH -> NetWorthPage(vm, listPadding)
+                StatsPage.PILLARS -> PillarsPage(vm, listPadding)
             }
         }
     }
 }
-
-/** Whether a page shows: Net worth only while the chart is on. */
-private val StatsPage.shows: Boolean
-    get() = when (this) {
-        StatsPage.SPENDING -> true
-        StatsPage.NET_WORTH -> Features.netWorthChart
-    }
 
 /** The pages as segments, which a screen reader reads as tabs with their selected state. */
 @Composable

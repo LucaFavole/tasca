@@ -9,7 +9,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -28,6 +32,7 @@ import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HomeView
 import app.tasca.ui.MASK
+import app.tasca.ui.StatsPage
 import app.tasca.ui.TascaUi
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
@@ -189,6 +194,25 @@ class PrivacyModeTest {
         png("privacy-stats")
         waitForIdle()
         assertTrue(words().none { MASK in it || "hidden" in it }, "Stats hides or masks a figure")
+    }
+
+    /** Unlike the rest of Stats, the Pillars page hides its amounts, and so does what fills a pillar: shares only. */
+    @Test fun thePillarsPageShowsSharesOnly() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = AppViewModel(ledger(), tempSettings())
+        vm.setPillars(true)
+        vm.setStatsPage(StatsPage.PILLARS)
+        vm.setAmountsHidden(true)
+        showApp(vm)
+        waitFor("Amount hidden")
+        openTab("Stats")
+        waitFor("Your money in pillars")
+        png("privacy-pillars")
+        assertNoAmounts("Stats' Pillars page")
+        // All the cash is idle: there aren't 3 complete months of expenses to set the targets.
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Idle cash"))
+        onNode(hasText("Idle cash") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("What fills it")
+        assertNoAmounts("Where idle cash is")
     }
 
     /** Home, Accounts and Investments with amounts shown and hidden, light and dark: pictures only. */

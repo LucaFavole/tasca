@@ -74,11 +74,16 @@ data class HoldingKind(val kind: Kind, val confidence: Confidence, val clue: Clu
 sealed interface PillarSource {
     val cents: Long
 
-    /** The cash of an account: its balance less what the holdings bought from it cost. */
-    data class Cash(val accountId: Long, val name: String, override val cents: Long, val role: AccountRole) : PillarSource
+    /**
+     * The cash of an account: its balance less what the holdings bought from it cost. A [deleted] account that still
+     * holds money counts, as it does in the net worth, and pays nothing, so it reads as savings.
+     */
+    data class Cash(val accountId: Long, val name: String, override val cents: Long, val role: AccountRole, val deleted: Boolean = false) : PillarSource
 
-    /** A holding at its last quote, or at cost without one. */
-    data class Held(val holdingId: Long, val symbol: String, val name: String, override val cents: Long, val kind: HoldingKind) : PillarSource
+    /** A holding at its last quote, or, [atCost], at what it cost while it has no price yet. */
+    data class Held(
+        val holdingId: Long, val symbol: String, val name: String, override val cents: Long, val kind: HoldingKind, val atCost: Boolean = false,
+    ) : PillarSource
 }
 
 /**
@@ -107,9 +112,15 @@ data class PillarsInput(
 
 /**
  * Where the money is, pillar by pillar, and what each source puts in each. Without [spending] there are no targets:
- * account cash and cash-like holdings are idle, every other holding is long-term.
+ * account cash and cash-like holdings are idle, every other holding is long-term. [months] says how many months of
+ * spending Liquidity's and the emergency fund's targets are.
  */
-data class PillarsResult(val spending: Spending?, val targets: Map<Pillar, Long>, val sources: List<SourceShare>) {
+data class PillarsResult(
+    val spending: Spending?,
+    val targets: Map<Pillar, Long>,
+    val sources: List<SourceShare>,
+    val months: Map<Pillar, Int> = emptyMap(),
+) {
     /** Everything counted, debts included: the net worth. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
 
@@ -293,10 +304,11 @@ object Pillars {
         val roles = roles(input.accounts, habits, spent, cash, input.spending)
 
         val accounts = input.accounts.filter { cash.getValue(it.id) != 0L }
-        val sources: List<PillarSource> = accounts.map { PillarSource.Cash(it.id, it.name, cash.getValue(it.id), roles.getValue(it.id)) } +
+        val sources: List<PillarSource> = accounts.map { PillarSource.Cash(it.id, it.name, cash.getValue(it.id), roles.getValue(it.id), it.deleted) } +
             input.holdings.mapNotNull { h ->
-                val cents = h.valueCents(input.quotes[h.symbol]).takeIf { it != 0L } ?: return@mapNotNull null
-                PillarSource.Held(h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today))
+                val quote = input.quotes[h.symbol]
+                val cents = h.valueCents(quote).takeIf { it != 0L } ?: return@mapNotNull null
+                PillarSource.Held(h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today), atCost = quote == null)
             }
         val spending = input.spending
         val targets = if (spending == null) emptyMap() else mapOf(
@@ -343,6 +355,7 @@ object Pillars {
             sources.mapIndexed { i, s ->
                 if (s.cents < 0) SourceShare(s, emptyMap()) else SourceShare(s, inPillar[i], idleCents = left[i], debtCents = debt[i])
             },
+            mapOf(Pillar.LIQUIDITY to input.liquidityMonths, Pillar.EMERGENCY to input.emergencyMonths),
         )
     }
 

@@ -212,6 +212,16 @@ class PillarsTest {
         val r = pillars(input)
         assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 100, 0), r.role("Main"), "of what the accounts still open paid")
         assertEquals(4_700_00, r.totalCents)
+        assertTrue((r.of("Old").source as PillarSource.Cash).deleted, "so the page can say it is deleted and still holds money")
+        assertFalse((r.of("Main").source as PillarSource.Cash).deleted)
+    }
+
+    @Test fun aHoldingWithoutAPriceCountsAtCostAndSaysSo() {
+        val r = pillars(worked().copy(quotes = worked().quotes - "EM"))
+        val em = r.of("Emerging ETF").source as PillarSource.Held
+        assertEquals(4_000_00, em.cents, "what it cost")
+        assertTrue(em.atCost)
+        assertFalse((r.of("World ETF").source as PillarSource.Held).atCost)
     }
 
     @Test fun withoutSpendingNothingIsSortedAndEveryRoleIsAGuess() {

@@ -61,6 +61,8 @@ data class Prefs(
     val netWorthRange: NetWorthRange = NetWorthRange.ALL,
     /** The Stats page last shown, which Stats opens on. */
     val statsPage: StatsPage = StatsPage.SPENDING,
+    /** Whether Stats sorts the money into the four pillars, on a page of its own. */
+    val pillars: Boolean = false,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -127,6 +129,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val NET_WORTH_LINES = stringPreferencesKey("netWorthLines")
         private val NET_WORTH_RANGE = stringPreferencesKey("netWorthRange")
         private val STATS_PAGE = stringPreferencesKey("statsPage")
+        private val PILLARS = booleanPreferencesKey("pillars")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
         private const val WIDGET_FIGURE = "widgetAccount"
 
@@ -158,6 +161,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                     ?.ifEmpty { null } ?: d.netWorthLines,
                 netWorthRange = this[NET_WORTH_RANGE]?.let { r -> NetWorthRange.entries.firstOrNull { it.name == r } } ?: d.netWorthRange,
                 statsPage = this[STATS_PAGE]?.let { p -> StatsPage.entries.firstOrNull { it.name == p } } ?: d.statsPage,
+                pillars = this[PILLARS] ?: d.pillars,
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
                     val figure = (value as? Long)?.let(WidgetFigure::decode)
@@ -195,6 +199,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[NET_WORTH_LINES] = NetWorthLine.entries.filter { it in p.netWorthLines }.joinToString(",") { it.name }
             this[NET_WORTH_RANGE] = p.netWorthRange.name
             this[STATS_PAGE] = p.statsPage.name
+            this[PILLARS] = p.pillars
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
             p.widgetFigures.forEach { (widget, figure) -> this[longPreferencesKey("$WIDGET_FIGURE$widget")] = figure.encode() }
         }

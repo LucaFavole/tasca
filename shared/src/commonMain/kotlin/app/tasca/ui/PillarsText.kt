@@ -1,0 +1,208 @@
+package app.tasca.ui
+
+import app.tasca.Features
+import app.tasca.domain.AccountRole
+import app.tasca.domain.Confidence
+import app.tasca.domain.HoldingKind
+import app.tasca.domain.Money
+import app.tasca.domain.MonthRecap
+import app.tasca.domain.Pillar
+import app.tasca.domain.PillarSource
+import app.tasca.domain.Pillars
+import app.tasca.domain.PillarsResult
+import app.tasca.domain.SourceShare
+
+// What the Pillars page says, apart from how it draws it. While amounts are hidden, it says no amount.
+
+/** A pillar's name on its card. */
+internal val Pillar.title: String
+    get() = when (this) {
+        Pillar.LIQUIDITY -> "Liquidity"
+        Pillar.EMERGENCY -> "Emergency fund"
+        Pillar.PLANNED -> "Planned expenses"
+        Pillar.LONG_TERM -> "Long-term"
+    }
+
+/** A pillar's name in the summary's legend, where the four share a line or two. */
+internal val Pillar.legend: String
+    get() = when (this) {
+        Pillar.LIQUIDITY -> "Liquidity"
+        Pillar.EMERGENCY -> "Emergency"
+        Pillar.PLANNED -> "Planned"
+        Pillar.LONG_TERM -> "Long-term"
+    }
+
+/** A pillar's name inside a sentence. */
+private val Pillar.inSentence: String
+    get() = when (this) {
+        Pillar.LIQUIDITY -> "Liquidity"
+        Pillar.EMERGENCY -> "your emergency fund"
+        Pillar.PLANNED -> "planned expenses"
+        Pillar.LONG_TERM -> "long-term investing"
+    }
+
+internal val PillarSource.name: String
+    get() = when (this) {
+        is PillarSource.Cash -> name
+        is PillarSource.Held -> name
+    }
+
+/** "Account", "Deleted account" or "Holding": what a source is, before where it counts. */
+internal val PillarSource.what: String
+    get() = when (this) {
+        is PillarSource.Cash -> if (deleted) "Deleted account" else "Account"
+        is PillarSource.Held -> if (kind.kind == HoldingKind.Kind.CASH_LIKE) "Holding counted as cash" else "Holding"
+    }
+
+/** "a", "a and b", "a, b and c". */
+internal fun andList(items: List<String>): String =
+    if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
+
+/** [part] as a whole percent of [whole], rounded down so that a pillar short of its target never reads 100%. */
+internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (part.coerceAtLeast(0) * 100 / whole).toInt()
+
+/** What the targets rest on, under the summary; without spending, why there are none. */
+internal fun targetsBasis(r: PillarsResult, hidden: Boolean): String {
+    val s = r.spending ?: return "Pillars need ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses to set their targets. Until then your cash shows as idle."
+    return if (hidden) "Targets use the middle of your last ${s.months} months of spending, rent included."
+    else "Targets use ${Money.format(s.cents, true)} a month: the middle of your last ${s.months} months, rent included."
+}
+
+/** Where the next savings go: the first pillar still short, else long-term; null without targets. */
+internal fun nextSavings(r: PillarsResult, hidden: Boolean): String? {
+    val next = r.next ?: return null
+    if (next == Pillar.LONG_TERM) return "The first pillars are full: your next savings can go to long-term investing."
+    val short = if (hidden) "" else ", ${Money.format(r.short(next), true)} ${if (next == Pillar.PLANNED) "to go" else "short"}"
+    return "Your next savings go to ${next.inSentence}$short."
+}
+
+/** What the page points out above the pillars, most pressing first. */
+internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = buildList {
+    if (r.investedWhileShort) {
+        val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.short(it) > 0 }
+        val who = andList(short.map { it.inSentence }).replaceFirstChar(Char::uppercase)
+        val verb = if (short.size == 1) "is" else "are"
+        val how = if (hidden) "$who $verb short while money is invested."
+        else "$who $verb ${Money.format(short.sumOf { r.short(it) }, true)} short while ${Money.format(r.amount(Pillar.LONG_TERM), true)} is invested."
+        add("$how The pillars fill in order: the first two come before long-term investing.")
+    }
+    if (r.beyondCents > 0) {
+        add(if (hidden) "The first three pillars need more than you have." else "The first three pillars need ${Money.format(r.beyondCents, true)} more than you have.")
+    }
+    if (r.idleNotable) {
+        add((if (hidden) "Some of your cash is idle" else "${Money.format(r.idleCents, true)} is idle") + ": invest it, or keep it for a goal.")
+    }
+}
+
+/** The four pillars' shares of what is sorted, as the summary reads them while amounts are hidden: "12% · 24% · 16% · 48% of what you have." */
+internal fun sharesLine(r: PillarsResult): String {
+    val p = r.percents()
+    val idle = if (p.last() > 0) ", and ${p.last()}% is idle" else ""
+    return p.take(4).joinToString(" · ") { "$it%" } + " of what you have$idle."
+}
+
+/** The four pillars and idle cash, each with its share, for a screen reader on the summary's bar. */
+internal fun sharesSpoken(r: PillarsResult): String {
+    val p = r.percents()
+    return (Pillar.entries.map { "${it.title} ${p[it.ordinal]}%" } + listOfNotNull(p.last().takeIf { it > 0 }?.let { "Idle cash $it%" })).joinToString(", ")
+}
+
+/** What fills [pillar], in a few words under its name: the holdings by name, then the accounts' cash. */
+internal fun filledBy(r: PillarsResult, pillar: Pillar): String? {
+    val parts = r.sources.filter { (it.inPillar[pillar] ?: 0) > 0 }
+    val names = parts.mapNotNull { (it.source as? PillarSource.Held)?.name } + listOfNotNull("cash".takeIf { parts.any { it.source is PillarSource.Cash } })
+    return names.joinToString(" · ").replaceFirstChar(Char::uppercase).ifEmpty { null }
+}
+
+/**
+ * Where [share] counts, after what it is: "Account · Liquidity, Emergency fund". A source below zero is a debt; one
+ * also paying other accounts' debts, or left idle, says so.
+ */
+internal fun places(share: SourceShare): String {
+    val where = if (share.source.cents < 0) listOf("Debt")
+    else Pillar.entries.filter { (share.inPillar[it] ?: 0) > 0 }.map { it.title } +
+        listOfNotNull("Pays debts".takeIf { share.debtCents > 0 }, "Idle".takeIf { share.idleCents > 0 })
+    return share.source.what + " · " + where.joinToString(", ")
+}
+
+/** How [share] splits when only part of it is in [pillar] (null for idle cash); null when it is all there. */
+internal fun splitLine(share: SourceShare, pillar: Pillar?, hidden: Boolean): String? {
+    val here = if (pillar == null) share.idleCents else share.inPillar[pillar] ?: 0
+    val total = share.source.cents
+    if (here >= total) return null
+    val elsewhere = Pillar.entries.filter { it != pillar && (share.inPillar[it] ?: 0) > 0 }.map { (share.inPillar[it] ?: 0) to "in ${it.title}" } +
+        listOfNotNull(
+            (share.idleCents to "idle").takeIf { pillar != null && share.idleCents > 0 },
+            (share.debtCents to "paying debts").takeIf { share.debtCents > 0 },
+        )
+    if (hidden) {
+        val pct = Pillars.percents(listOf(here, total - here)).first()
+        return "$pct% of it; the rest is ${andList(elsewhere.map { it.second })}."
+    }
+    val rest = andList(elsewhere.map { (cents, where) -> "${Money.format(cents, true)} is $where" })
+    return "${Money.format(here, true)} of its ${Money.format(total, true)}: $rest."
+}
+
+/** How a pillar fills, under what fills it; null for idle cash, which is what is left. */
+internal fun howItFills(pillar: Pillar?): String? = when (pillar) {
+    Pillar.LIQUIDITY -> "Liquidity takes the cash of the accounts that pay most of your spending first, then money market funds."
+    Pillar.EMERGENCY -> "The emergency fund takes money market funds first, then the cash of the accounts that pay least of your spending."
+    Pillar.PLANNED -> "Planned expenses take the cash left, savings first, then money market funds."
+    Pillar.LONG_TERM -> "Long-term holds every investment that isn't counted as cash: stocks, bonds and mixed funds."
+    null -> null
+}
+
+/** Why [source] is where it is, in a sentence or two without amounts. [sorted] says whether there are targets to sort by. */
+internal fun reason(source: PillarSource, sorted: Boolean): String = when (source) {
+    is PillarSource.Cash -> cashReason(source, sorted)
+    is PillarSource.Held -> heldReason(source)
+}
+
+private fun cashReason(c: PillarSource.Cash, sorted: Boolean): String {
+    val role = c.role
+    val pays = if (role.sharePct == 0) "Pays under 1% of your spending" else "Pays ${role.sharePct}% of your spending"
+    return when {
+        role.kind == AccountRole.Kind.DEBT -> "Below zero, as a card can be: the cash of your other accounts pays it off first."
+        c.deleted -> "Deleted, but it still holds money, so it counts as savings."
+        role.kind == AccountRole.Kind.EVERYDAY && role.confidence == Confidence.SURE -> "$pays, so it is your everyday account."
+        role.kind == AccountRole.Kind.EVERYDAY -> "$pays, more than any other account, so it fills Liquidity first."
+        role.kind == AccountRole.Kind.OTHER && role.confidence == Confidence.SURE -> "$pays, so it fills Liquidity after your everyday account."
+        role.kind == AccountRole.Kind.OTHER && !sorted -> "There aren't enough months of expenses yet to tell what it is for."
+        role.kind == AccountRole.Kind.OTHER -> "None of your accounts with money pays your spending, so what this one is for can't be told."
+        role.confidence == Confidence.SURE -> {
+            val months = MonthRecap.USUAL_MONTHS
+            val often = if (role.transferMonths >= months) "every month" else "in ${role.transferMonths} of the last $months months"
+            "$pays and money is moved into it $often: savings, split as the pillars need it."
+        }
+        else -> "$pays: likely savings, split as the pillars need it."
+    }
+}
+
+private fun heldReason(h: PillarSource.Held): String {
+    val k = h.kind
+    val source = when (k.clue) {
+        HoldingKind.Clue.EXTRA_ETF -> "extraETF"
+        HoldingKind.Clue.YAHOO -> "Yahoo"
+        else -> null
+    }
+    val check = if (Features.investmentBreakdown) " Update fund data on Investments to check." else ""
+    val matures = " Long-term, as nothing says when it matures."
+    val what = when {
+        k.kind == HoldingKind.Kind.CASH_LIKE -> "Its fund data says it holds cash ($source): the emergency fund takes it first."
+        k.kind == HoldingKind.Kind.BOND && k.clue == HoldingKind.Clue.NAME -> "Its name reads like a bond fund.$matures$check"
+        k.kind == HoldingKind.Kind.BOND && k.confidence == Confidence.SURE -> "A bond fund ($source).$matures"
+        k.kind == HoldingKind.Kind.BOND -> "Likely a bond fund ($source).$matures"
+        k.clue == HoldingKind.Clue.NO_FUND_DATA -> "No fund data yet: counted as long-term.$check"
+        k.clue == HoldingKind.Clue.NAME -> "Its name says money market, but there is no fund data to check it: counted as long-term.$check"
+        (k.suggestion as? HoldingKind.Suggestion.CashLike)?.clue == HoldingKind.Clue.YAHOO -> "Yahoo reads it as mostly cash, which for some funds is only what backs them: counted as long-term."
+        else -> "Its fund data says stocks or a mix ($source): long-term."
+    }
+    val suggestion = when (val s = k.suggestion) {
+        is HoldingKind.Suggestion.CashLike -> " Its name says money market, though its fund data doesn't.".takeIf { s.clue == HoldingKind.Clue.NAME && k.clue != HoldingKind.Clue.NAME }
+        is HoldingKind.Suggestion.Planned -> if (s.year != null) " Its name has a year: if it matures in ${s.year}, it would fit Planned expenses."
+        else " Its name says it matures: it would fit Planned expenses."
+        null -> null
+    }.orEmpty()
+    val atCost = if (h.atCost) " No price yet: counted at what it cost." else ""
+    return what + suggestion + atCost
+}

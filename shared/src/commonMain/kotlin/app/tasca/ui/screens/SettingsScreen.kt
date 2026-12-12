@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.TxnKind
 import androidx.compose.material.icons.outlined.Check
 import app.tasca.data.Account
@@ -122,6 +123,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
     val vibration by vm.vibration.collectAsStateWithLifecycle()
     val recapOn by vm.monthRecap.collectAsStateWithLifecycle()
+    val pillarsOn by vm.pillarsOn.collectAsStateWithLifecycle()
     val rent by vm.rentCategory.collectAsStateWithLifecycle()
     val rentKnown by vm.rentCategoryKnown.state.collectAsStateWithLifecycle()
     val lastRecap by vm.lastRecap.collectAsStateWithLifecycle()
@@ -212,6 +214,21 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                             ),
                         )
                     }
+                }
+            }
+            if (Features.pillars) item {
+                SectionCard(title = "Pillars") {
+                    ListItem(
+                        headlineContent = { Text("Four pillars") },
+                        supportingContent = {
+                            Text(
+                                "Sort your money into liquidity, an emergency fund, planned expenses and long-term investments, " +
+                                    "as Paolo Coletti suggests. Off: Stats has no Pillars page.",
+                            )
+                        },
+                        trailingContent = { Switch(pillarsOn, vm::setPillars) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             }
             item {
