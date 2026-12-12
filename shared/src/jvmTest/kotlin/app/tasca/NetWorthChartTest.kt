@@ -137,7 +137,6 @@ class NetWorthChartTest {
         waitFor(Money.format(todays.netWorthCents))
         waitFor(longDate(today))
         assertEquals(1, count("1Y"), "the card's alone: Stats' own months stay on Spending")
-        assertEquals(0, count("Net worth, all accounts"))
         assertEquals(listOf(1, 1, 1), listOf(count("5Y"), count("10Y"), count("All")), "also while the points cover less than five years")
         waitFor(axisDate(all.first().date))
 

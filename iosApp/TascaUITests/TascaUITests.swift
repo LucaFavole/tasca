@@ -135,9 +135,9 @@ final class TascaUITests: XCTestCase {
     /// Stats shows its Net worth page: the chart's ranges or, before the first day is recorded, what the card says
     /// instead; and not the Spending page.
     private func expectNetWorthPage(_ step: String) {
-        let chart = app.descendants(matching: .any)["10Y"]
-        let empty = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tasca records your net worth'")).firstMatch
-        XCTAssertTrue(chart.waitForExistence(timeout: 10) || empty.exists, "\(step): Stats shows the Net worth page")
+        let page = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == '10Y' OR label BEGINSWITH 'Tasca records your net worth'")).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "\(step): Stats shows the Net worth page")
         XCTAssertFalse(app.descendants(matching: .any)["This month"].exists, "\(step): Stats doesn't show the Spending page")
     }
 

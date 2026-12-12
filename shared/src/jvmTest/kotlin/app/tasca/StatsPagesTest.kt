@@ -1,23 +1,33 @@
 package app.tasca
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import app.tasca.data.CategoryKind
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.NetWorthPoint
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
+import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.StatsPage
+import app.tasca.ui.TascaUi
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -28,6 +38,7 @@ import kotlinx.datetime.minus
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Stats in pages: Spending, with the account picker and the months, and Net worth, with the chart alone. A tap on the
@@ -53,11 +64,12 @@ class StatsPagesTest {
                         Txn(kind = TxnKind.EXPENSE, amountCents = 65_000L - i * 22_000L + m * 3_000L, date = date, accountId = main, categoryId = c)
                     }
             })
-            ledger.dao.insertPoints((0 until 400).map { i ->
-                NetWorthPoint(today.minus(399 - i, DateTimeUnit.DAY), NetWorth(1_500_000L + i * 2_000L, 2_500_000L + (i / 30) * 40_000L, i * 400L))
-            })
+            ledger.dao.insertPoints((0 until 400).map { i -> NetWorthPoint(today.minus(399 - i, DateTimeUnit.DAY), figures(i)) })
         }
     }
+
+    /** Day [i] of the 400 recorded, the last one today. */
+    private fun figures(i: Int) = NetWorth(1_500_000L + i * 2_000L, 2_500_000L + (i / 30) * 40_000L, i * 400L)
 
     private fun page(label: String) = hasText(label) and isTab
 
@@ -80,7 +92,7 @@ class StatsPagesTest {
         for (label in listOf("Total", "3M", "6M", "1Y", "Custom")) waitFor(label)
         assertEquals(1, onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().size, "one Settings, beside the pages")
 
-        // An account picked on Spending: the chart still shows them all, and says nothing about it.
+        // An account picked on Spending: the chart still shows today's net worth of all accounts.
         vm.selectedAccount.value = runBlocking { ledger.dao.accounts().first().id }
         haptics.felt.clear()
         openTab("Net worth")
@@ -88,7 +100,8 @@ class StatsPagesTest {
         onNode(page("Net worth")).assertIsSelected()
         onNode(page("Spending")).assertIsNotSelected()
         assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics.felt, "one tick for the new page")
-        for (gone in listOf("This month", "Total", "3M", "6M", "Custom", "Net worth, all accounts")) assertEquals(0, count(gone), gone)
+        waitFor(Money.format(figures(399).netWorthCents))
+        for (gone in listOf("This month", "Total", "3M", "6M", "Custom")) assertEquals(0, count(gone), gone)
         assertEquals(1, count("1Y"), "the chart's own range")
         assertEquals(1, onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().size, "Settings on every page")
 
@@ -124,6 +137,46 @@ class StatsPagesTest {
             stats(AppViewModel(ledger, settings))
             waitFor("Gain or loss")
             onNode(page("Net worth")).assertIsSelected()
+        }
+    }
+
+    /** Spending stays where it was scrolled to while Net worth shows. */
+    @Test fun aPageKeepsItsScrollWhileTheOtherShows() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        stats(AppViewModel(ledger(), tempSettings()))
+        waitFor("This month")
+        val list = onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount - 1)
+        waitForIdle()
+        val averages = hasText("on average", substring = true)
+        val scrolled = onNode(averages).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(scrolled < PHONE_HEIGHT / 2, "the averages scrolled up from the foot of the screen, to $scrolled")
+
+        openTab("Net worth")
+        waitFor("Gain or loss")
+        openTab("Spending")
+        waitFor("on average", substring = true)
+        waitForIdle()
+        assertEquals(scrolled, onNode(averages).fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    /** With the chart off in the code, the net worth link opens just the app, and the page Stats opens on stays as it was. */
+    @Test fun withTheChartOffTheLinkOpensJustTheApp() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        Features.netWorthChart = false
+        try {
+            val settings = tempSettings()
+            val vm = AppViewModel(ledger(), settings)
+            val link = mutableStateOf<String?>(NET_WORTH_ROUTE)
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP)) { TascaUi(vm, NoPlatform, link) }
+            }
+            waitFor("Expenses")
+            waitUntil(timeoutMillis = 10_000) { link.value == null }
+            waitForIdle()
+            onNode(hasText("Home") and isTab).assertIsSelected()
+            assertEquals(StatsPage.SPENDING, vm.statsPage.value)
+            assertEquals(StatsPage.SPENDING, runBlocking { settings.current().statsPage })
+        } finally {
+            Features.netWorthChart = true
         }
     }
 

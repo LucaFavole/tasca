@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
         /** With [EXTRA_INVESTMENTS], the name of the BreakdownChart to open large. */
         const val EXTRA_CHART = "chart"
 
-        /** Sent by the net worth widget: open Stats at the Net worth card. */
+        /** Sent by the net worth widget: open Stats on its Net worth page. */
         const val EXTRA_NET_WORTH = "netWorth"
     }
 }

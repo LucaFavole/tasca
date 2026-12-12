@@ -39,6 +39,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -103,15 +104,19 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val page = stored.takeIf { it in pages } ?: pages.first()
     val settings = @Composable { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } }
     val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
+    // Each page keeps where it was scrolled to while the other one shows.
+    val pageStates = rememberSaveableStateHolder()
     Column {
         if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PageSwitch(pages, page, Modifier.weight(1f), vm::setStatsPage)
             settings()
         }
-        when (page) {
-            // With one page, Settings stays beside the ranges, as Stats had it before it had pages.
-            StatsPage.SPENDING -> SpendingPage(vm, listPadding, onCategory, settings.takeIf { pages.size == 1 })
-            StatsPage.NET_WORTH -> NetWorthPage(vm, listPadding)
+        pageStates.SaveableStateProvider(page.name) {
+            when (page) {
+                // With one page, Settings stays beside the ranges, as Stats had it before it had pages.
+                StatsPage.SPENDING -> SpendingPage(vm, listPadding, onCategory, settings.takeIf { pages.size == 1 })
+                StatsPage.NET_WORTH -> NetWorthPage(vm, listPadding)
+            }
         }
     }
 }
@@ -157,11 +162,12 @@ private fun SpendingPage(vm: AppViewModel, listPadding: PaddingValues, onCategor
     val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
     TopRow(
-        // Without Settings at the end, the ranges end where the cards do.
-        Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = if (settings == null) 16.dp else 4.dp),
-        picker = { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } },
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        picker = { Box(Modifier.padding(start = 4.dp)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } } },
         ranges = {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 16 dp at both ends, inside the scroll: at rest the chips line up with the cards, and scrolled they reach
+            // the screen's edges.
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
                     FilterChip(range.preset == n, {
                         if (range.preset != n) haptics.tick()
@@ -175,7 +181,7 @@ private fun SpendingPage(vm: AppViewModel, listPadding: PaddingValues, onCategor
                 )
             }
         },
-        settings = settings ?: {},
+        settings = { if (settings != null) Box(Modifier.padding(end = 4.dp)) { settings() } },
     )
     LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (ins == null) return@LazyColumn
