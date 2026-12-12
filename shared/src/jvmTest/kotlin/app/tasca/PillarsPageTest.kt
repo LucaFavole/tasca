@@ -27,6 +27,10 @@ import app.tasca.domain.Pillar
 import app.tasca.domain.PillarTargets
 import app.tasca.domain.Target
 import app.tasca.domain.today
+import app.tasca.ui.screens.format
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
+import kotlinx.datetime.yearMonth
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Settings
 import app.tasca.ui.StatsPage
@@ -300,6 +304,96 @@ class PillarsPageTest {
         waitFor("What fills it")
         waitForIdle()
         assertEquals(emptyList(), brokenWords(), "what fills it")
+    }
+
+    /** The worked example with its two goals. */
+    private fun withGoals(): Ledger = inMemoryLedger().also { runBlocking { it.seedPillars(today, goals = true) } }
+
+    /** [months] from now, as the card writes a goal's month, on one line. */
+    private fun month(months: Int) = today.yearMonth.plus(months, DateTimeUnit.MONTH).format("MMM yyyy").replace(' ', '\u00A0')
+
+    /** Brings the Planned expenses card, with its goals, into view. */
+    private fun ComposeUiTest.toPlanned() {
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Long-term"))
+        waitForIdle()
+    }
+
+    @Test fun plannedExpensesListTheGoalsInOrderWithHowMuchOfEachTheyHold() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        stats(pillarsOn(withGoals()))
+        waitFor("Your money in pillars")
+        toPlanned()
+        for (text in listOf(
+            "of ${eur(21_000_00)}", "${eur(7_450_00)} in accounts · 2 goals", "${eur(13_550_00)} to go",
+            "1. Wedding · ${month(WEDDING_IN)}", "${eur(7_450_00)} of ${eur(12_000_00)}",
+            "2. New car · ${month(CAR_IN)}", "${eur(0)} of ${eur(9_000_00)}",
+        )) waitFor(text)
+        assertEquals(0, count("Idle cash"), "the goals take the cash that was idle")
+        assertEquals(0, count("Known costs within 10 years, such as a car or a wedding."))
+
+        onNodeWithText("What fills it").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("${eur(7_450_00)} of its ${eur(14_800_00)}", substring = true)
+    }
+
+    @Test fun aTapOnPlannedExpensesOpensTheGoalsWithHowMuchOfEachIsCovered() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        stats(pillarsOn(withGoals()))
+        waitFor("Your money in pillars")
+        toPlanned()
+        onNodeWithText("Planned expenses").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("${eur(7_450_00)} covered")
+        waitFor("Not covered yet")
+        assertEquals(1, count("Add a goal"))
+        assertEquals(0, count("New goal"), "a tap on the card opens the goals, not a new one")
+    }
+
+    @Test fun thePlannedCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
+        stats(pillarsOn(withGoals()), fontScale = 2f)
+        waitFor("Your money in pillars")
+        eachRow { assertEquals(emptyList(), brokenWords()) }
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("What fills it"))
+        waitForIdle()
+        onNodeWithText("What fills it").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("${eur(7_450_00)} of ${eur(21_000_00)}")
+        waitForIdle()
+        assertEquals(emptyList(), brokenWords(), "what fills Planned expenses")
+    }
+
+    @Test fun withNoGoalsPlannedExpensesOfferToAddOne() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        stats(pillarsOn())
+        waitFor("Your money in pillars")
+        toPlanned()
+        waitFor("Known costs within 10 years, such as a car or a wedding.")
+        onNodeWithText("Add a goal").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("New goal")
+    }
+
+    @Test fun withAmountsHiddenTheGoalsShowHowMuchOfEachIsCoveredInPercent() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn(withGoals())
+        vm.setAmountsHidden(true)
+        stats(vm)
+        waitFor("Your money in pillars")
+        toPlanned()
+        // 7.450 € of 21.000 €, of 12.000 € and of 9.000 €.
+        for (text in listOf("35%", "of the goals", "To go", "62%", "0%")) waitFor(text)
+        assertEquals(0, count(eur(7_450_00), substring = true))
+    }
+
+    @Test fun goalsScreenshots() {
+        assumeTrue("only with -Pscreenshots", shots != null)
+        for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = pillarsOn(withGoals())
+            vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
+            stats(vm, scale)
+            waitFor("Your money in pillars")
+            // At large text the card is taller than the screen: its top, with the goals below.
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Planned expenses"))
+            waitForIdle()
+            val name = "${if (dark) "dark" else "light"}-${(scale * 100).toInt()}"
+            png("pillars-planned-$name")
+            onNodeWithText("Planned expenses").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("Not covered yet")
+            waitForIdle()
+            png("goals-covered-$name")
+        }
     }
 
     /** A picture of the page: the worked example, or with the emergency fund [short]; [sheet] opens what fills it. */

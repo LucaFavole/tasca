@@ -5,11 +5,13 @@ import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
 import app.tasca.data.Fund
+import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.Quote
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 
 /** Paolo Coletti's four pillars, filled in this order; the last gets what is left. */
@@ -110,12 +112,18 @@ data class PillarsInput(
     val funds: Map<String, Fund>,
     val spending: Spending?,
     val today: LocalDate,
-    /** What the goals of the next 10 years add up to: Planned expenses' target while it is [Target.Goals]. */
-    val plannedCents: Long = 0,
+    /**
+     * Every goal, done ones too. Those [Pillars.planned] keeps are Planned expenses' target while it is [Target.Goals],
+     * and are covered in their order.
+     */
+    val goals: List<Goal> = emptyList(),
     val defaultAccount: Long? = null,
     /** The first three pillars' targets and margins, as Settings has them. */
     val targets: PillarTargets = PillarTargets(),
 )
+
+/** A goal Planned expenses cover, and how much of it they hold. */
+data class CoveredGoal(val goal: Goal, val coveredCents: Long)
 
 /**
  * Where the money is, pillar by pillar, and what each source puts in each. Without [spending] a target in months has
@@ -132,11 +140,18 @@ data class PillarsResult(
     val margins: Map<Pillar, Int> = PillarTargets.TARGETED.associateWith { PillarTargets.DEFAULT_MARGIN },
     /** The targets as chosen in Settings, which say what kind each one is: months, an amount, or the goals. */
     val chosen: PillarTargets = PillarTargets(),
+    /** The goals Planned expenses cover, in order, each with what it holds for it: the first in full before the next. */
+    val goals: List<CoveredGoal> = emptyList(),
+    /** The goals Planned expenses don't cover: done, or due more than [Pillars.PLANNED_YEARS] years ahead. */
+    val otherGoals: List<Goal> = emptyList(),
 ) {
     /** Everything counted, debts included: the net worth. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
 
     fun amount(pillar: Pillar): Long = sources.sumOf { it.inPillar[pillar] ?: 0 }
+
+    /** The pillars that fill, in Coletti's order: each one up to the first without a target. */
+    val filling: List<Pillar> get() = PillarTargets.TARGETED.takeWhile { it in targets }
 
     val idleCents: Long get() = sources.sumOf { it.idleCents }
 
@@ -219,8 +234,17 @@ object Pillars {
     /** How far below a share a fund mix may sum and still reach it: 0.6 + 0.3 is 0.8999… */
     private const val MIX_SLACK = 1e-9
 
-    /** How many years ahead a maturity in a fund's name can be for Planned expenses. */
+    /** How many years ahead Planned expenses look: for a goal's month, and a maturity in a fund's name. */
     const val PLANNED_YEARS = 10
+
+    /**
+     * The goals Planned expenses cover on [today], in their order: those not done and due within [PLANNED_YEARS], ones
+     * already past their month too. A goal due later is long-term, as Coletti counts it.
+     */
+    fun planned(goals: List<Goal>, today: LocalDate): List<Goal> {
+        val last = today.yearMonth.plus(PLANNED_YEARS, DateTimeUnit.YEAR)
+        return goals.filter { !it.done && it.due <= last }.sortedWith(compareBy({ it.position }, { it.id }))
+    }
 
     /** The days `dao.categoryMonths` reads for [spending]: the 12 complete months before [today]'s, as the month recap reads. */
     fun spendingWindow(today: LocalDate): Pair<LocalDate, LocalDate> {
@@ -336,6 +360,7 @@ object Pillars {
      * 2. Liquidity, from account cash, the everyday account first, then from cash-like holdings;
      * 3. the emergency fund, from cash-like holdings first, then account cash, the everyday account last;
      * 4. Planned expenses, from the account cash left, then the cash-like holdings left.
+     * A pillar fills only while every pillar before it has a target: months without a monthly spending have none.
      * Accounts come in the order of the list, investment accounts' after every other's. What is left of the cash is
      * idle, never long-term;
      * what is left of every other holding is long-term. One source can end up in several pillars.
@@ -356,12 +381,13 @@ object Pillars {
                 PillarSource.Held(h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today), atCost = quote == null)
             }
         val spending = input.spending
+        val planned = planned(input.goals, input.today)
         // Months need the monthly spending; an amount typed, or the goals, don't.
         val targets = PillarTargets.TARGETED.mapNotNull { p ->
             when (val t = input.targets.of(p)) {
                 is Target.Months -> spending?.let { it.cents * t.months }
                 is Target.Amount -> t.cents
-                Target.Goals, null -> input.plannedCents
+                Target.Goals, null -> planned.sumOf { it.amountCents }
             }?.let { p to it }
         }.toMap()
 
@@ -396,9 +422,15 @@ object Pillars {
         }
         take(owed, everydayFirst + cashLike + longTerm) { i, part -> debt[i] += part }
         fun fill(pillar: Pillar, from: List<Int>) = take(targets.getValue(pillar), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
-        if (Pillar.LIQUIDITY in targets) fill(Pillar.LIQUIDITY, everydayFirst + cashLike)
-        if (Pillar.EMERGENCY in targets) fill(Pillar.EMERGENCY, cashLike + everydayLast)
-        if (Pillar.PLANNED in targets) fill(Pillar.PLANNED, everydayLast + cashLike)
+        // In Coletti's order, a pillar fills only once every pillar before it has a target ([PillarsResult.filling]):
+        // planned expenses never take the cash Liquidity and the emergency fund may need, before their months can be
+        // counted or amounts are typed.
+        val from = mapOf(
+            Pillar.LIQUIDITY to everydayFirst + cashLike,
+            Pillar.EMERGENCY to cashLike + everydayLast,
+            Pillar.PLANNED to everydayLast + cashLike,
+        )
+        for (pillar in PillarTargets.TARGETED.takeWhile { it in targets }) fill(pillar, from.getValue(pillar))
         for (i in longTerm) {
             if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = left[i]
             left[i] = 0
@@ -411,7 +443,15 @@ object Pillars {
             PillarTargets.TARGETED.mapNotNull { p -> (input.targets.of(p) as? Target.Months)?.let { p to it.months } }.toMap(),
             PillarTargets.TARGETED.associateWith { input.targets.margin(it) },
             input.targets,
+            covered(planned, inPillar.sumOf { it[Pillar.PLANNED] ?: 0 }),
+            input.goals.filter { it !in planned },
         )
+    }
+
+    /** [goals] in order, sharing out the [held] amount: each goal is covered in full before the next gets any. */
+    private fun covered(goals: List<Goal>, held: Long): List<CoveredGoal> {
+        var left = held
+        return goals.map { g -> CoveredGoal(g, minOf(g.amountCents, left).also { left -= it }) }
     }
 
     /**
