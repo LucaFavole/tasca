@@ -550,6 +550,8 @@ class PillarsTest {
         assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L, Pillar.EMERGENCY to 11_700_00L, Pillar.PLANNED to 5_000_00L), typed.targets)
         assertEquals(mapOf(Pillar.EMERGENCY to 6), typed.months, "a typed amount is no number of months")
         assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L), typed.of("Main").inPillar)
+        assertEquals(Target.Amount(5_000_00), typed.chosen.planned, "the kind of each target, for the page and the reminder")
+        assertEquals(Target.Goals, months.chosen.planned)
     }
 
     @Test fun aPillarIsInRangeWithinItsMarginElseUnderOrOverByHowFarItIsFromItsTarget() {

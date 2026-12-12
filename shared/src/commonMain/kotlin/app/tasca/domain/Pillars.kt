@@ -129,6 +129,8 @@ data class PillarsResult(
     val sources: List<SourceShare>,
     val months: Map<Pillar, Int> = emptyMap(),
     val margins: Map<Pillar, Int> = PillarTargets.TARGETED.associateWith { PillarTargets.DEFAULT_MARGIN },
+    /** The targets as chosen in Settings, which say what kind each one is: months, an amount, or the goals. */
+    val chosen: PillarTargets = PillarTargets(),
 ) {
     /** Everything counted, debts included: the net worth. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
@@ -408,6 +410,7 @@ object Pillars {
             },
             PillarTargets.TARGETED.mapNotNull { p -> (input.targets.of(p) as? Target.Months)?.let { p to it.months } }.toMap(),
             PillarTargets.TARGETED.associateWith { input.targets.margin(it) },
+            input.targets,
         )
     }
 
