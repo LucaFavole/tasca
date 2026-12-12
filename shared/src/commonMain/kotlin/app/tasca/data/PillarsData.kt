@@ -15,9 +15,9 @@ import kotlinx.coroutines.flow.map
 
 /**
  * The four pillars on [today], worked out again whenever what they read changes: every account's balance in the
- * order of the list, the holdings with their prices and fund data, and the spending over [Pillars.spendingWindow],
- * without the categories a trade books into, as Settings' [prefs] say: the rent the spending averages, the everyday
- * account, the targets, and a typed monthly spending, which replaces the one from the expenses.
+ * order of the list, the holdings with their prices and fund data, the goals, and the spending over
+ * [Pillars.spendingWindow], without the categories a trade books into, as Settings' [prefs] say: the rent the spending
+ * averages, the everyday account, the targets, and a typed monthly spending, which replaces the one from the expenses.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun LedgerDao.pillars(today: kotlinx.datetime.LocalDate, prefs: PillarPrefs): Flow<PillarsResult> {
@@ -28,12 +28,13 @@ fun LedgerDao.pillars(today: kotlinx.datetime.LocalDate, prefs: PillarPrefs): Fl
             balances(),
             holdingsFlow(),
             combine(quotesFlow(), fundsFlow(), ::Pair),
-        ) { months, accounts, holdings, (quotes, funds) ->
+            goalsFlow(),
+        ) { months, accounts, holdings, (quotes, funds), goals ->
             Pillars.of(
                 PillarsInput(
                     accounts, holdings, quotes.associateBy { it.symbol }, funds.associateBy { it.symbol },
                     prefs.spendingCents?.let { Spending(it, 0, typed = true) } ?: Pillars.spending(months, trade, today, rentId), today,
-                    defaultAccount = prefs.defaultExpenseAccount, targets = prefs.targets,
+                    goals = goals, defaultAccount = prefs.defaultExpenseAccount, targets = prefs.targets,
                 ),
             )
         }

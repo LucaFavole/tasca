@@ -5,13 +5,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -22,10 +26,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -37,6 +43,7 @@ import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.GOALS_ROUTE
+import app.tasca.ui.LONG_TERM_GOAL
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.TascaUi
 import app.tasca.ui.screens.GoalsScreen
@@ -44,6 +51,8 @@ import app.tasca.ui.screens.LONG_MONTH
 import app.tasca.ui.screens.format
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.YearMonth
@@ -218,10 +227,25 @@ class GoalsScreenTest {
     private fun planned() = goals("Wedding", "Kitchen renovation", "Sofa", done = "Sofa")
 
     @Test fun wordsStayWholeOnANarrowPhoneAtLargeTextAndInTheSheet() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
-        planned()
+        // With a monthly spending and money, so the goals show how much of each is covered, and a long name.
+        runBlocking {
+            ledger.seedPillars(today(), goals = true)
+            ledger.saveGoal(Goal(name = "Kitchen renovation", amountCents = 6_000_00, due = today().yearMonth.plus(2, DateTimeUnit.YEAR)))
+        }
         goalsScreen(fontScale = 2f)
-        waitFor("Kitchen renovation")
-        assertEquals(emptyList(), brokenWords(), "the list")
+        waitFor("${Money.format(7_450_00, true)} covered")
+        // Each row in turn, as the list shows only those on screen.
+        val list = onNode(hasScrollToIndexAction())
+        var uncovered = false
+        for (i in 0 until list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount) {
+            list.performScrollToIndex(i)
+            waitForIdle()
+            assertEquals(emptyList(), brokenWords(), "row $i")
+            uncovered = uncovered || onAllNodesWithText("Not covered yet").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(uncovered, "the rows of goals not covered were checked too")
+        list.performScrollToIndex(0)
+        waitForIdle()
         row("Wedding").performClick()
         waitFor("Edit goal")
         assertEquals(emptyList(), brokenWords(), "the sheet")
@@ -246,10 +270,67 @@ class GoalsScreenTest {
                     waitForIdle()
                     png("goals-new-$name")
                 }
-                ledger.close()
+                shutdown()
             }
         }
     }
 
-    @kotlin.test.AfterTest fun close() = ledger.close()
+    @Test fun eachGoalShowsHowMuchOfItPlannedExpensesHoldOrThatItIsLongTerm() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        runBlocking {
+            ledger.seedPillars(today(), goals = true)
+            ledger.saveGoal(Goal(name = "House", amountCents = 50_000_00, due = today().yearMonth.plus(11, DateTimeUnit.YEAR)))
+        }
+        goalsScreen()
+        waitFor("${Money.format(7_450_00, true)} covered")
+        waitFor("Not covered yet")
+        waitFor(LONG_TERM_GOAL)
+        assertEquals(0, onAllNodesWithText("Covered once Tasca knows your monthly spending.").fetchSemanticsNodes().size)
+    }
+
+    @Test fun beforeLiquidityAndTheEmergencyFundHaveTargetsTheGoalsSayTheyWait() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        runBlocking {
+            ledger.ensureSeeded()
+            ledger.saveAccount(ledger.dao.accounts().first().copy(initialCents = 5_000_00))
+        }
+        goals("Wedding", "New car")
+        goalsScreen()
+        waitFor("Covered once Liquidity and the emergency fund have targets", substring = true)
+        assertEquals(0, onAllNodesWithText("Not covered yet").fetchSemanticsNodes().size, "no goal is said to be uncovered meanwhile")
+        assertEquals(0, onAllNodesWithText("Covered").fetchSemanticsNodes().size)
+    }
+
+    @Test fun aNewGoalOpensOnceAndNotAgainWhenTheScreenComesBack() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        var shown by mutableStateOf(true)
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, 1f)) {
+                TascaTheme(ThemeMode.LIGHT) {
+                    // As Navigation keeps a screen's saved state while another one shows.
+                    val saved = rememberSaveableStateHolder()
+                    if (shown) saved.SaveableStateProvider("goals") { ShowAmounts { GoalsScreen(vm, adding = true) {} } }
+                }
+            }
+        }
+        waitFor("New goal")
+        type("Name", "Wedding")
+        type("Amount", "12000")
+        onNodeWithText("Save").performClick()
+        waitUntilStored(listOf("Wedding"))
+        shown = false
+        waitForIdle()
+        shown = true
+        waitFor("Wedding")
+        waitForIdle()
+        assertEquals(0, onAllNodesWithText("New goal").fetchSemanticsNodes().size, "the goal was added: no new one opens")
+    }
+
+    /**
+     * Stops the view model's flows, then closes the database they read. Its lists keep listening a few seconds after the
+     * screen goes, and one still querying a closed database would fail in whichever test runs next.
+     */
+    private fun shutdown() {
+        vm.viewModelScope.cancel()
+        ledger.close()
+    }
+
+    @kotlin.test.AfterTest fun close() = shutdown()
 }

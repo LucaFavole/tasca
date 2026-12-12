@@ -2,7 +2,9 @@ package app.tasca.ui
 
 import app.tasca.Features
 import app.tasca.domain.AccountRole
+import app.tasca.data.Goal
 import app.tasca.domain.Confidence
+import app.tasca.domain.CoveredGoal
 import app.tasca.domain.HoldingKind
 import app.tasca.domain.Money
 import app.tasca.domain.MonthRecap
@@ -14,6 +16,7 @@ import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
 import app.tasca.domain.Target
+import app.tasca.ui.screens.format
 
 // What the Pillars page says, apart from how it draws it. While amounts are hidden, it says no amount.
 
@@ -139,17 +142,22 @@ internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = b
 
 /** What the idle cash card says: with a month of spending or more idle, what to do with it; a smaller leftover doesn't nag. */
 internal fun idleLine(r: PillarsResult): String = when {
-    r.targets.values.none { it > 0 } -> "Your cash, until the pillars have targets to fill."
+    r.filling.none { (r.targets[it] ?: 0) > 0 } -> "Your cash, until the pillars have targets to fill."
     r.idleNotable -> "Cash beyond what the first pillars need: invest it, or keep it for a goal."
     else -> "Cash beyond what the first pillars need."
 }
 
 /**
  * Where [pillar] stands, under its bar: "Full", "In range", "X € under" or "X € over", how far from the target; while
- * [hidden], "Under" or "Over" with no amount. Null without a target.
+ * [hidden], "Under" or "Over" with no amount. Under goals, Planned expenses have "X € to go" ("To go"): saving towards
+ * them is how it is meant to be. Null without a target.
  */
 internal fun statusLine(r: PillarsResult, pillar: Pillar, hidden: Boolean): String? = when (val s = r.status(pillar)) {
-    is PillarStatus.Under -> if (hidden) "Under" else "${Money.format(s.cents, true)} under"
+    is PillarStatus.Under -> when {
+        pillar == Pillar.PLANNED && r.chosen.planned is Target.Goals -> if (hidden) "To go" else "${Money.format(s.cents, true)} to go"
+        hidden -> "Under"
+        else -> "${Money.format(s.cents, true)} under"
+    }
     is PillarStatus.Over -> if (hidden) "Over" else "${Money.format(s.cents, true)} over"
     PillarStatus.InRange -> if (r.short(pillar) == 0L) "Full" else "In range"
     null -> null
@@ -167,6 +175,48 @@ internal fun sharesSpoken(r: PillarsResult): String {
     val p = r.percents()
     return (Pillar.entries.map { "${it.title} ${p[it.ordinal]}%" } + listOfNotNull(p.last().takeIf { it > 0 }?.let { "Idle cash $it%" })).joinToString(", ")
 }
+
+/** How many goals Planned expenses cover, beside what fills them: "1 goal", "2 goals"; null with none. */
+internal fun goalCount(r: PillarsResult): String? = r.goals.size.takeIf { it > 0 }?.let { if (it == 1) "1 goal" else "$it goals" }
+
+/**
+ * Under Planned expenses' name: what fills it and how many goals it covers, or, with nothing of either, that there is
+ * no goal within [Pillars.PLANNED_YEARS] years while one not done is further away, else that there are no goals yet.
+ */
+internal fun plannedBy(r: PillarsResult, hidden: Boolean): String =
+    listOfNotNull(filledBy(r, Pillar.PLANNED, hidden), goalCount(r)).joinToString(" · ").ifEmpty {
+        if (r.otherGoals.any { !it.done }) "No goals within ${Pillars.PLANNED_YEARS} years" else "No goals yet"
+    }
+
+/**
+ * On the goals, while Planned expenses have a target but wait for Liquidity and the emergency fund to have theirs
+ * ([PillarsResult.filling]); null otherwise.
+ */
+internal fun goalsWait(r: PillarsResult): String? = if (Pillar.PLANNED !in r.targets || Pillar.PLANNED in r.filling) null
+else "Covered once Liquidity and the emergency fund have targets: ${MonthRecap.MIN_USUAL_MONTHS} months of expenses, or amounts you type in Targets and choices."
+
+/** What Planned expenses are for, while they have no goal to cover. */
+internal val PLANNED_HINT = "Known costs within ${Pillars.PLANNED_YEARS} years, such as a car or a wedding."
+
+/**
+ * A goal on the Planned expenses card: its place, name and month, such as "1. Wedding · Sep 2027". The month stays
+ * on one line at large text.
+ */
+internal fun goalLine(place: Int, g: Goal): String = "$place. ${g.name} · ${g.due.format("MMM yyyy").replace(' ', '\u00A0')}"
+
+/** On the Goals screen, how much of a goal Planned expenses hold: "7.450 € covered", "Covered" or "Not covered yet". */
+internal fun coverText(c: CoveredGoal): String = when (c.coveredCents) {
+    c.goal.amountCents -> "Covered"
+    0L -> "Not covered yet"
+    else -> "${Money.format(c.coveredCents, true)} covered"
+}
+
+/** On the Goals screen, a goal not done but due more than [Pillars.PLANNED_YEARS] years ahead. */
+internal val LONG_TERM_GOAL = "More than ${Pillars.PLANNED_YEARS} years away: counts as long-term"
+
+/** How much of a goal Planned expenses hold: "7.450 € of 12.000 €", or its percent while [hidden]. */
+internal fun coveredLine(c: CoveredGoal, hidden: Boolean): String =
+    if (hidden) "${percentOf(c.coveredCents, c.goal.amountCents)}%" else "${Money.format(c.coveredCents, true)} of ${Money.format(c.goal.amountCents, true)}"
 
 /**
  * What fills [pillar], in a line under its name: the holdings by name, then how much of it is account cash, as a

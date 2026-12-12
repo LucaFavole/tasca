@@ -3,6 +3,7 @@ package app.tasca
 import app.tasca.data.Account
 import app.tasca.data.CategoryKind
 import app.tasca.data.Fund
+import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.data.LookThrough
@@ -13,6 +14,7 @@ import app.tasca.domain.AssetClass
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 
 /**
@@ -20,9 +22,10 @@ import kotlinx.datetime.yearMonth
  * [today]'s, Main pays 17 expenses of 97,50 € a month and Savings 3 (1.657,50 € and 292,50 € of 1.950 €), and
  * 300 € moves from Main to Savings each month. Main ends with 4.200 € and Savings with [savings]. Broker's cash is all
  * in a money market ETF worth 6.000 €, a World ETF worth 18.500 € and an Emerging ETF worth 4.300 €, with extraETF's
- * mixes. No expense is in a category the month recap would take for rent.
+ * mixes. No expense is in a category the month recap would take for rent. With [goals], the Wedding, 12.000 € in 9
+ * months, then a new car, 9.000 € in 18 months ([WEDDING_IN] and [CAR_IN]).
  */
-internal suspend fun Ledger.seedPillars(today: LocalDate, savings: Long = 14_800_00) {
+internal suspend fun Ledger.seedPillars(today: LocalDate, savings: Long = 14_800_00, goals: Boolean = false) {
     ensureSeeded()
     val categories = dao.categories().filter { it.kind == CategoryKind.EXPENSE }
     val (food, outings) = listOf("Alimentari", "Svago").map { name -> categories.single { it.name == name }.id }
@@ -48,6 +51,14 @@ internal suspend fun Ledger.seedPillars(today: LocalDate, savings: Long = 14_800
         val mix = if (symbol == "MM") mapOf(AssetClass.CASH to 1.0) else mapOf(AssetClass.STOCKS to 0.99, AssetClass.CASH to 0.01)
         dao.upsertFund(Fund(symbol, extraEtf = LookThrough(assets = mix, fetchedAt = 1)))
     }
+    if (goals) {
+        saveGoal(Goal(name = "Wedding", amountCents = 12_000_00, due = today.yearMonth.plus(WEDDING_IN, DateTimeUnit.MONTH)))
+        saveGoal(Goal(name = "New car", amountCents = 9_000_00, due = today.yearMonth.plus(CAR_IN, DateTimeUnit.MONTH)))
+    }
 }
+
+/** How many months ahead [seedPillars]'s goals are due. */
+internal const val WEDDING_IN = 9
+internal const val CAR_IN = 18
 
 private data class Held(val symbol: String, val name: String, val cost: Long, val value: Long)

@@ -482,7 +482,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     val pillarsKnown = Known()
     /**
-     * The four pillars, worked out only while the Pillars page shows them, and again when what they read changes.
+     * The four pillars, worked out only while the Pillars page, its settings or the goals show them, and again when what
+     * they read changes.
      * Null, until [pillarsKnown], only means they aren't known yet.
      */
     val pillars: StateFlow<PillarsResult?> = pillarsKnown.track(
