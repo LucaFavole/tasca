@@ -55,6 +55,18 @@ class PillarsTest {
 
     private fun PillarsResult.role(name: String) = (of(name).source as PillarSource.Cash).role
 
+    /** Works out [input]'s pillars and checks no money is lost: every source is all in pillars, idle or paying debts. */
+    private fun pillars(input: PillarsInput): PillarsResult {
+        val r = Pillars.of(input)
+        r.sources.forEach { s ->
+            if (s.source.cents >= 0) assertEquals(s.source.cents, s.inPillar.values.sum() + s.idleCents + s.debtCents, s.toString())
+        }
+        assertEquals(
+            r.totalCents, Pillar.entries.sumOf { r.amount(it) } + r.idleCents + r.sources.sumOf { it.debtCents } + r.sources.sumOf { minOf(it.source.cents, 0) },
+        )
+        return r
+    }
+
     private fun PillarsResult.amounts() = Pillar.entries.map { amount(it) }
 
     /**
@@ -78,7 +90,7 @@ class PillarsTest {
 
     // Monthly spending
 
-    private fun row(month: String, category: Long, cents: Long) = CategoryMonth(month, category, "", 0, "other", cents, 1)
+    private fun row(month: String, category: Long, cents: Long, count: Int = 1) = CategoryMonth(month, category, "", 0, "other", cents, count)
 
     private val rent = 1L
     private val food = 2L
@@ -111,6 +123,15 @@ class PillarsTest {
         assertNull(Pillars.spending(listOf(row("2026-09", fees, 10_00)) + two, setOf(fees), today), "a month of only fees has no expenses")
     }
 
+    @Test fun aMonthLoggedOnlyInPartDoesNotCount() {
+        val full = listOf(row("2026-09", food, 1_800_00, 30), row("2026-10", food, 2_000_00, 28), row("2026-11", food, 1_900_00, 31))
+        assertEquals(
+            Spending(1_900_00, 3), Pillars.spending(listOf(row("2026-08", food, 300_00, 3)) + full, emptySet(), today),
+            "logging began late in August: 3 expenses against a usual 30",
+        )
+        assertNull(Pillars.spending(listOf(row("2026-09", food, 300_00, 3)) + full.drop(1), emptySet(), today), "two full months and a thin one")
+    }
+
     @Test fun theSpendingAndTheHabitsReadTheCompleteMonthsBeforeToday() {
         assertEquals(LocalDate(2025, 12, 1) to LocalDate(2026, 11, 30), Pillars.spendingWindow(today))
         assertEquals(LocalDate(2026, 6, 1) to LocalDate(2026, 11, 30), Pillars.habitWindow(today))
@@ -129,13 +150,31 @@ class PillarsTest {
     // Accounts
 
     @Test fun theAccountThatPaysMostIsTheEverydayOneAndOneThatPaysLittleIsSavings() {
-        val r = Pillars.of(worked())
+        val r = pillars(worked())
         assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 85, 0), r.role("Main"))
         assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.SURE, 15, 6), r.role("Savings"), "money moves in every month")
     }
 
+    @Test fun theShareShownIsTheOneTheThresholdsRead() {
+        val close = worked().copy(habits = listOf(AccountHabit(1, 596, 0), AccountHabit(2, 404, 6)))
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 59, 0), pillars(close).role("Main"), "59,6% isn't 60%")
+        val under = worked().copy(habits = listOf(AccountHabit(1, 804, 0), AccountHabit(2, 196, 0)))
+        assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.LIKELY, 19, 0), pillars(under).role("Savings"), "19,6% is under 20%")
+    }
+
+    @Test fun aCardPaidOffEveryMonthIsNotTheEverydayAccount() {
+        val input = worked().copy(
+            accounts = listOf(account(1, "Card", 0), account(2, "Main", 2_000_00)),
+            habits = listOf(AccountHabit(1, 70_000, 0), AccountHabit(2, 30_000, 0)),
+            holdings = emptyList(),
+        )
+        val r = pillars(input)
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 30, 0), r.role("Main"))
+        assertTrue(r.sources.none { (it.source as? PillarSource.Cash)?.name == "Card" }, "nothing in it")
+    }
+
     @Test fun anAccountThatPaysLittleWithoutMoneyMovedInIsLikelySavings() {
-        val r = Pillars.of(worked().copy(habits = listOf(AccountHabit(1, 85_000, 0), AccountHabit(2, 15_000, 3))))
+        val r = pillars(worked().copy(habits = listOf(AccountHabit(1, 85_000, 0), AccountHabit(2, 15_000, 3))))
         assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.LIKELY, 15, 3), r.role("Savings"))
     }
 
@@ -144,7 +183,7 @@ class PillarsTest {
             accounts = listOf(account(1, "Main", 4_200_00), account(2, "Card", 300_00)),
             habits = listOf(AccountHabit(1, 55_000, 0), AccountHabit(2, 45_000, 6)),
         )
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 55, 0), r.role("Main"), "no account pays 60%")
         assertEquals(AccountRole(AccountRole.Kind.OTHER, Confidence.SURE, 45, 6), r.role("Card"))
     }
@@ -156,7 +195,7 @@ class PillarsTest {
             holdings = emptyList(),
             plannedCents = 0,
         )
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(AccountRole.Kind.EVERYDAY, r.role("First").kind)
         assertEquals(Confidence.LIKELY, r.role("First").confidence)
         assertEquals(AccountRole.Kind.OTHER, r.role("Second").kind)
@@ -170,13 +209,13 @@ class PillarsTest {
             habits = listOf(AccountHabit(1, 90_000, 0), AccountHabit(2, 10_000, 0)),
             holdings = emptyList(),
         )
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 100, 0), r.role("Main"), "of what the accounts still open paid")
         assertEquals(4_700_00, r.totalCents)
     }
 
     @Test fun withoutSpendingNothingIsSortedAndEveryRoleIsAGuess() {
-        val r = Pillars.of(worked().copy(spending = null))
+        val r = pillars(worked().copy(spending = null))
         assertTrue(r.targets.isEmpty())
         assertEquals(Confidence.GUESS, r.role("Main").confidence)
         assertEquals(AccountRole.Kind.OTHER, r.role("Savings").kind)
@@ -197,10 +236,11 @@ class PillarsTest {
         assertEquals(HoldingKind(HoldingKind.Kind.BOND, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF), kind("Some fund", extraEtf(AssetClass.BONDS to 0.98)))
         assertEquals(HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF), kind("World", equity))
         assertEquals(
-            HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF), kind("Overnight Equity Tilt", equity),
-            "a money market word in the name doesn't overrule extraETF",
+            HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME)),
+            kind("Overnight Equity Tilt", equity), "a money market word in the name stays a suggestion, against extraETF",
         )
         assertEquals(HoldingKind.Kind.LONG_TERM, kind("Mix", extraEtf(AssetClass.CASH to 0.89, AssetClass.BONDS to 0.11)).kind, "just short of 90% cash")
+        assertEquals(HoldingKind.Kind.CASH_LIKE, kind("Mix", extraEtf(AssetClass.CASH to 0.6 + 0.3)).kind, "0,6 + 0,3 is 0,8999… yet 90%")
     }
 
     @Test fun yahooAloneIsOnlyLikelyAndItsCashOnlyASuggestion() {
@@ -214,8 +254,12 @@ class PillarsTest {
 
     @Test fun aSwapMoneyMarketEtfThatYahooReadsAsStocksIsSuggestedByItsName() {
         assertEquals(
-            HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.LIKELY, HoldingKind.Clue.NAME, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME)),
+            HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.YAHOO, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME)),
             kind("Xtrackers II EUR Overnight Rate Swap", yahoo(AssetClass.STOCKS to 0.95, AssetClass.OTHER to 0.05)),
+        )
+        assertEquals(
+            HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.LIKELY, HoldingKind.Clue.NAME, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME)),
+            kind("Xtrackers II EUR Overnight Rate Swap", null), "with no fund data, by its name alone",
         )
         for (name in listOf("Fondo monetario", "Amundi €STR", "Geldmarkt Fonds", "Money Market Fund")) {
             assertEquals(HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME), kind(name, null).suggestion, name)
@@ -254,7 +298,7 @@ class PillarsTest {
     // The cascade
 
     @Test fun theWorkedExampleSplitsSavingsAcrossThreePillars() {
-        val r = Pillars.of(worked())
+        val r = pillars(worked())
         assertEquals(mapOf(Pillar.LIQUIDITY to 5_850_00L, Pillar.EMERGENCY to 11_700_00L, Pillar.PLANNED to 21_000_00L), r.targets)
         assertEquals(mapOf(Pillar.LIQUIDITY to 4_200_00L), r.of("Main").inPillar)
         assertEquals(mapOf(Pillar.LIQUIDITY to 1_650_00L, Pillar.EMERGENCY to 5_700_00L, Pillar.PLANNED to 7_450_00L), r.of("Savings").inPillar)
@@ -271,11 +315,10 @@ class PillarsTest {
         assertFalse(r.investedWhileShort)
         assertEquals(0, r.beyondCents)
         assertEquals(listOf(12, 24, 16, 48, 0), r.percents())
-        r.sources.forEach { s -> assertEquals(s.source.cents, s.inPillar.values.sum() + s.idleCents + s.debtCents) }
     }
 
     @Test fun aShortEmergencyFundWhileMoneyIsInvestedIsCalledOut() {
-        val r = Pillars.of(worked(savings = 6_300_00, mm = equity, planned = 0))
+        val r = pillars(worked(savings = 6_300_00, mm = equity, planned = 0))
         assertEquals(listOf(5_850_00L, 4_650_00L, 0L, 28_800_00L), r.amounts())
         assertEquals(7_050_00, r.short(Pillar.EMERGENCY))
         assertTrue(r.investedWhileShort)
@@ -283,7 +326,7 @@ class PillarsTest {
     }
 
     @Test fun aMoneyMarketFundWithoutFundDataIsLongTermUntilTheSuggestionIsAnswered() {
-        val r = Pillars.of(worked(mm = null).copy(holdings = worked().holdings.map { if (it.symbol == "MM") it.copy(name = "EUR Overnight Rate Swap") else it }))
+        val r = pillars(worked(mm = null).copy(holdings = worked().holdings.map { if (it.symbol == "MM") it.copy(name = "EUR Overnight Rate Swap") else it }))
         val mm = r.of("EUR Overnight Rate Swap")
         assertEquals(HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME), (mm.source as PillarSource.Held).kind.suggestion)
         assertEquals(mapOf(Pillar.LONG_TERM to 6_000_00L), mm.inPillar)
@@ -292,22 +335,22 @@ class PillarsTest {
     }
 
     @Test fun cashLeftAfterTheFirstThreeIsIdleAndPointedOutFromAMonthOfSpending() {
-        val r = Pillars.of(worked(planned = 0))
+        val r = pillars(worked(planned = 0))
         assertEquals(mapOf(Pillar.LIQUIDITY to 1_650_00L, Pillar.EMERGENCY to 5_700_00L), r.of("Savings").inPillar)
         assertEquals(7_450_00, r.of("Savings").idleCents)
         assertTrue(r.idleNotable)
         assertEquals(Pillar.LONG_TERM, r.next, "nothing is short")
         assertEquals(listOf(12, 24, 0, 48, 16), r.percents())
 
-        val month = Pillars.of(worked(savings = 9_300_00, planned = 0))
+        val month = pillars(worked(savings = 9_300_00, planned = 0))
         assertEquals(1_950_00, month.idleCents)
         assertTrue(month.idleNotable, "a month of spending")
-        assertFalse(Pillars.of(worked(savings = 9_000_00, planned = 0)).idleNotable, "1.650 € is under a month")
+        assertFalse(pillars(worked(savings = 9_000_00, planned = 0)).idleNotable, "1.650 € is under a month")
     }
 
     @Test fun theEmergencyFundTakesAccountCashBeforePlannedExpensesDo() {
         val input = worked(planned = 500_00).copy(accounts = listOf(account(1, "Main", 6_000_00), account(3, "Broker", 25_000_00)))
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(mapOf(Pillar.LIQUIDITY to 5_850_00L, Pillar.EMERGENCY to 150_00L), r.of("Main").inPillar)
         assertEquals(mapOf(Pillar.EMERGENCY to 6_000_00L), r.of("Money market ETF").inPillar)
         assertEquals(5_550_00, r.short(Pillar.EMERGENCY))
@@ -319,7 +362,7 @@ class PillarsTest {
             accounts = listOf(account(1, "Main", 1_500_00), account(3, "Broker", 25_000_00)),
             spending = Spending(500_00, 6),
         )
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(mapOf(Pillar.LIQUIDITY to 1_500_00L), r.of("Main").inPillar)
         assertEquals(mapOf(Pillar.EMERGENCY to 3_000_00L, Pillar.PLANNED to 500_00L), r.of("Money market ETF").inPillar)
         assertEquals(2_500_00, r.of("Money market ETF").idleCents)
@@ -332,7 +375,7 @@ class PillarsTest {
             habits = listOf(AccountHabit(1, 50_000, 0), AccountHabit(2, 10_000, 6), AccountHabit(4, 40_000, 0)),
             holdings = emptyList(),
         )
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(AccountRole(AccountRole.Kind.DEBT, Confidence.SURE, 40, 0), r.role("Credit card"))
         assertEquals(AccountRole.Kind.EVERYDAY, r.role("Main").kind)
         assertEquals(SourceShare(r.of("Main").source, mapOf(Pillar.LIQUIDITY to 3_500_00L), debtCents = 700_00), r.of("Main"))
@@ -348,7 +391,7 @@ class PillarsTest {
             habits = listOf(AccountHabit(1, 50_000, 0), AccountHabit(4, 50_000, 0)),
             holdings = emptyList(),
         )
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(100_00, r.of("Main").debtCents)
         assertEquals(listOf(0L, 0L, 0L, 0L), r.amounts())
         assertEquals(-400_00, r.totalCents)
@@ -356,9 +399,47 @@ class PillarsTest {
         assertEquals(5_850_00 + 11_700_00 + 21_000_00 + 400_00L, r.beyondCents)
     }
 
+    @Test fun debtsBeyondTheAccountCashComeOutOfTheHoldings() {
+        val input = worked(planned = 0).copy(
+            accounts = listOf(account(1, "Main", 100_00), account(4, "Credit card", -500_00), account(3, "Broker", 25_000_00)),
+            habits = listOf(AccountHabit(1, 50_000, 0), AccountHabit(4, 50_000, 0)),
+        )
+        val r = pillars(input)
+        assertEquals(100_00, r.of("Main").debtCents)
+        assertEquals(400_00, r.of("Money market ETF").debtCents, "cash-like holdings before the others")
+        assertEquals(mapOf(Pillar.LIQUIDITY to 5_600_00L), r.of("Money market ETF").inPillar)
+        assertEquals(mapOf(Pillar.LONG_TERM to 18_500_00L), r.of("World ETF").inPillar)
+        assertEquals(r.totalCents, Pillar.entries.sumOf { r.amount(it) } + r.idleCents, "the pillars add up to the net worth")
+        assertEquals(28_400_00, r.totalCents)
+
+        val world = pillars(
+            input.copy(
+                accounts = listOf(account(1, "Main", 100_00), account(4, "Credit card", -500_00), account(3, "Broker", 10_000_00)),
+                holdings = listOf(held(11, 3, "WORLD", "World ETF", 10_000_00)),
+                quotes = mapOf("WORLD" to quote("WORLD", 10_000_00)),
+            ),
+        )
+        assertEquals(SourceShare(world.of("World ETF").source, mapOf(Pillar.LONG_TERM to 9_600_00L), debtCents = 400_00), world.of("World ETF"))
+        assertEquals(listOf(0L, 0L, 0L, 9_600_00L), world.amounts(), "not 10.000 € above a net worth of 9.600 €")
+        assertEquals(9_600_00, world.totalCents)
+        assertEquals(listOf(0, 0, 0, 100, 0), world.percents())
+    }
+
+    @Test fun liquidityTakesCashLikeMoneyLeftWhenTheAccountsFallShort() {
+        val input = worked(planned = 0).copy(
+            accounts = listOf(account(1, "Main", 1_000_00), account(3, "Broker", 25_000_00)),
+            spending = Spending(500_00, 6),
+        )
+        val r = pillars(input)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 500_00L, Pillar.EMERGENCY to 3_000_00L), r.of("Money market ETF").inPillar)
+        assertEquals(0, r.short(Pillar.LIQUIDITY))
+        assertEquals(2_500_00, r.idleCents)
+        assertEquals(Pillar.LONG_TERM, r.next)
+    }
+
     @Test fun targetsBeyondEverythingCountedAreCalledOut() {
         val input = worked(planned = 0).copy(accounts = listOf(account(1, "Main", 3_000_00)), holdings = emptyList())
-        val r = Pillars.of(input)
+        val r = pillars(input)
         assertEquals(14_550_00, r.beyondCents, "the first three need 17.550 €")
         assertEquals(2_850_00, r.short(Pillar.LIQUIDITY))
         assertEquals(Pillar.LIQUIDITY, r.next)
@@ -366,7 +447,7 @@ class PillarsTest {
     }
 
     @Test fun moreMonthsRaiseTheTargets() {
-        val r = Pillars.of(worked().copy(liquidityMonths = 2, emergencyMonths = 12))
+        val r = pillars(worked().copy(liquidityMonths = 2, emergencyMonths = 12))
         assertEquals(3_900_00, r.targets[Pillar.LIQUIDITY])
         assertEquals(23_400_00, r.targets[Pillar.EMERGENCY])
     }

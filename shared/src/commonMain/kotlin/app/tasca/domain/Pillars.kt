@@ -12,7 +12,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.yearMonth
-import kotlin.math.roundToInt
 
 /** Paolo Coletti's four pillars, filled in this order; the last gets what is left. */
 enum class Pillar { LIQUIDITY, EMERGENCY, PLANNED, LONG_TERM }
@@ -45,7 +44,8 @@ data class AccountRole(val kind: Kind, val confidence: Confidence, val sharePct:
 
 /**
  * What a holding is for the pillars, and what the call rests on ([clue]). A [suggestion] is never applied by itself:
- * until the user answers it, the holding counts as [kind] says.
+ * until the user answers it, the holding counts as [kind] says. A suggestion from the name while [clue] is fund data
+ * goes against that data, and says so.
  */
 data class HoldingKind(val kind: Kind, val confidence: Confidence, val clue: Clue, val suggestion: Suggestion? = null) {
     enum class Kind {
@@ -144,13 +144,6 @@ object Pillars {
     const val LIQUIDITY_MONTHS = 3
     const val EMERGENCY_MONTHS = 6
 
-    /** The spending is the middle of this many complete months at most, and there is none with fewer than [MIN_MONTHS]. */
-    const val SPENDING_MONTHS = 6
-    const val MIN_MONTHS = 3
-
-    /** How far back, in months, the spending looks for its complete months with expenses. */
-    const val LOOKBACK_MONTHS = 12
-
     /** The everyday account is sure when it pays at least this percent of the spending. */
     const val EVERYDAY_PCT = 60
 
@@ -162,19 +155,22 @@ object Pillars {
     const val CASH_SHARE = 0.9
     const val BOND_SHARE = 0.7
 
+    /** How far below a share a fund mix may sum and still reach it: 0.6 + 0.3 is 0.8999… */
+    private const val MIX_SLACK = 1e-9
+
     /** How many years ahead a maturity in a fund's name can be for Planned expenses. */
     const val PLANNED_YEARS = 10
 
-    /** The days `dao.categoryMonths` reads for [spending]: the [LOOKBACK_MONTHS] complete months before [today]'s. */
+    /** The days `dao.categoryMonths` reads for [spending]: the 12 complete months before [today]'s, as the month recap reads. */
     fun spendingWindow(today: LocalDate): Pair<LocalDate, LocalDate> {
         val month = today.yearMonth
-        return month.minus(LOOKBACK_MONTHS, DateTimeUnit.MONTH).firstDay to month.minus(1, DateTimeUnit.MONTH).lastDay
+        return month.minus(MonthRecap.LOOKBACK_MONTHS, DateTimeUnit.MONTH).firstDay to month.minus(1, DateTimeUnit.MONTH).lastDay
     }
 
-    /** The days `dao.accountHabits` reads: the [SPENDING_MONTHS] complete months before [today]'s. */
+    /** The days `dao.accountHabits` reads: the 6 complete months before [today]'s. */
     fun habitWindow(today: LocalDate): Pair<LocalDate, LocalDate> {
         val month = today.yearMonth
-        return month.minus(SPENDING_MONTHS, DateTimeUnit.MONTH).firstDay to month.minus(1, DateTimeUnit.MONTH).lastDay
+        return month.minus(MonthRecap.USUAL_MONTHS, DateTimeUnit.MONTH).firstDay to month.minus(1, DateTimeUnit.MONTH).lastDay
     }
 
     /** The expense categories a trade books into, which are investment costs rather than living ones: fees, tax and losses. */
@@ -184,32 +180,34 @@ object Pillars {
     }
 
     /**
-     * The monthly spending: the middle of the last [SPENDING_MONTHS] complete months before [today]'s that have
-     * expenses, from [rows] as `dao.categoryMonths` gives them for every account over [spendingWindow], rent included
-     * and the [excluded] categories left out. Null with fewer than [MIN_MONTHS] such months.
+     * The monthly spending: the middle of the months before [today]'s that the month recap would take a usual month
+     * from (the last 6 well-logged ones of the 12 before it, so a month logged only in part doesn't count), from [rows]
+     * as `dao.categoryMonths` gives them for every account over [spendingWindow], rent included and the [excluded]
+     * categories left out. Null with fewer than 3 such months.
      */
     fun spending(rows: List<CategoryMonth>, excluded: Set<Long>, today: LocalDate): Spending? {
-        val current = today.yearMonth.toString()
-        val months = rows.filter { it.categoryId !in excluded && it.month < current }
-            .groupBy { it.month }.mapValues { (_, r) -> r.sumOf { it.totalCents } }
-            .filterValues { it > 0 }.entries.sortedBy { it.key }.map { it.value }.takeLast(SPENDING_MONTHS)
-        if (months.size < MIN_MONTHS) return null
-        return Spending(MonthRecap.medianCents(months), months.size)
+        val byMonth = rows.filter { it.categoryId !in excluded }.groupBy { it.month }
+        fun of(month: kotlinx.datetime.YearMonth) = byMonth[month.toString()].orEmpty()
+        val months = MonthRecap.usualMonths(today.yearMonth) { m -> of(m).sumOf { it.count } }?.months.orEmpty()
+        if (months.size < MonthRecap.MIN_USUAL_MONTHS) return null
+        return Spending(MonthRecap.medianCents(months.map { m -> of(m).sumOf { it.totalCents } }), months.size)
     }
 
     /**
      * Each account's role, by id, from what it paid ([spent]) and how often money came in ([habits]); its [cash]
-     * below zero makes it a debt. With no [spending], or no account paying any, a guess.
+     * below zero makes it a debt. The everyday account has cash: a card paid off every month, at zero, isn't. With no
+     * [spending], or no account with cash paying any, a guess.
      */
     private fun roles(
         accounts: List<AccountBalance>, habits: Map<Long, AccountHabit>, spent: Map<Long, Long>, cash: Map<Long, Long>, spending: Spending?,
     ): Map<Long, AccountRole> {
         val total = spent.values.sum()
-        val everyday = accounts.sortedWith(bySpending(spent)).firstOrNull { cash.getValue(it.id) >= 0 && spent.getValue(it.id) > 0 }
+        val everyday = accounts.sortedWith(bySpending(spent)).firstOrNull { cash.getValue(it.id) > 0 && spent.getValue(it.id) > 0 }
         return accounts.associate { a ->
-            val share = if (total > 0) spent.getValue(a.id) * 100.0 / total else 0.0
+            // Rounded down, so the share shown and the one the thresholds read are the same number.
+            val share = if (total > 0) (spent.getValue(a.id) * 100 / total).toInt() else 0
             val months = habits[a.id]?.transferMonths ?: 0
-            fun role(kind: AccountRole.Kind, sure: Confidence) = AccountRole(kind, sure, share.roundToInt(), months)
+            fun role(kind: AccountRole.Kind, sure: Confidence) = AccountRole(kind, sure, share, months)
             a.id to when {
                 cash.getValue(a.id) < 0 -> role(AccountRole.Kind.DEBT, Confidence.SURE)
                 spending == null || everyday == null -> role(AccountRole.Kind.OTHER, Confidence.GUESS)
@@ -228,40 +226,42 @@ object Pillars {
      * What a holding is, from its [fund] data, else its [name]:
      * - extraETF's mix: at least [CASH_SHARE] cash is a money market fund, at least [BOND_SHARE] bonds a bond fund,
      *   anything else long-term, all sure, since extraETF classes the fund itself;
-     * - without it, Yahoo's: [BOND_SHARE] bonds is likely a bond fund; [CASH_SHARE] cash only suggests a money market
-     *   fund, since Yahoo's mix for a swap ETF can describe its collateral;
-     * - without either saying so, a money market word in the name suggests one, and, with no fund data, a bond word
-     *   makes it likely a bond fund;
-     * - a bond fund whose name says it matures within [PLANNED_YEARS] is suggested for Planned expenses.
+     * - without it, Yahoo's: [BOND_SHARE] bonds is likely a bond fund, and [CASH_SHARE] cash only suggests a money
+     *   market fund, since Yahoo's mix for a swap ETF can describe its collateral;
+     * - with no fund data at all, a bond word in the name makes it likely a bond fund.
+     * A money market word in the name suggests counting it as cash unless it already is, even against the fund data,
+     * which is then shown as disagreeing; a bond fund whose name says it matures within [PLANNED_YEARS] is suggested
+     * for Planned expenses.
      */
     fun holdingKind(name: String, fund: Fund?, today: LocalDate): HoldingKind {
         val extra = fund?.extraEtf?.takeIf { it.fetchedAt > 0 }?.assets.orEmpty()
         val yahoo = fund?.yahoo?.takeIf { it.fetchedAt > 0 }?.assets.orEmpty()
         val text = name.lowercase()
-        val planned = planned(text, today)
-        fun kind(kind: HoldingKind.Kind, sure: Confidence, clue: HoldingKind.Clue, suggestion: HoldingKind.Suggestion? = null) =
-            HoldingKind(kind, sure, clue, suggestion)
+        val byName = HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME).takeIf { CASH_WORDS.any { it in text } }
+        fun bond(sure: Confidence, clue: HoldingKind.Clue) = HoldingKind(HoldingKind.Kind.BOND, sure, clue, byName ?: planned(text, today))
         return when {
-            (extra[AssetClass.CASH] ?: 0.0) >= CASH_SHARE -> kind(HoldingKind.Kind.CASH_LIKE, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF)
-            (extra[AssetClass.BONDS] ?: 0.0) >= BOND_SHARE -> kind(HoldingKind.Kind.BOND, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF, planned)
-            extra.isNotEmpty() -> kind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF)
-            (yahoo[AssetClass.BONDS] ?: 0.0) >= BOND_SHARE -> kind(HoldingKind.Kind.BOND, Confidence.LIKELY, HoldingKind.Clue.YAHOO, planned)
-            (yahoo[AssetClass.CASH] ?: 0.0) >= CASH_SHARE ->
-                kind(HoldingKind.Kind.LONG_TERM, Confidence.LIKELY, HoldingKind.Clue.YAHOO, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.YAHOO))
-            CASH_WORDS.any { it in text } ->
-                kind(HoldingKind.Kind.LONG_TERM, Confidence.LIKELY, HoldingKind.Clue.NAME, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME))
-            yahoo.isNotEmpty() -> kind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.YAHOO)
-            BOND_WORDS.any { it in text } -> kind(HoldingKind.Kind.BOND, Confidence.LIKELY, HoldingKind.Clue.NAME, planned)
-            else -> kind(HoldingKind.Kind.LONG_TERM, Confidence.GUESS, HoldingKind.Clue.NO_FUND_DATA)
+            extra.reaches(AssetClass.CASH, CASH_SHARE) -> HoldingKind(HoldingKind.Kind.CASH_LIKE, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF)
+            extra.reaches(AssetClass.BONDS, BOND_SHARE) -> bond(Confidence.SURE, HoldingKind.Clue.EXTRA_ETF)
+            extra.isNotEmpty() -> HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.EXTRA_ETF, byName)
+            yahoo.reaches(AssetClass.BONDS, BOND_SHARE) -> bond(Confidence.LIKELY, HoldingKind.Clue.YAHOO)
+            yahoo.reaches(AssetClass.CASH, CASH_SHARE) -> HoldingKind(
+                HoldingKind.Kind.LONG_TERM, Confidence.LIKELY, HoldingKind.Clue.YAHOO, HoldingKind.Suggestion.CashLike(HoldingKind.Clue.YAHOO),
+            )
+            yahoo.isNotEmpty() -> HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.SURE, HoldingKind.Clue.YAHOO, byName)
+            byName != null -> HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.LIKELY, HoldingKind.Clue.NAME, byName)
+            BOND_WORDS.any { it in text } -> bond(Confidence.LIKELY, HoldingKind.Clue.NAME)
+            else -> HoldingKind(HoldingKind.Kind.LONG_TERM, Confidence.GUESS, HoldingKind.Clue.NO_FUND_DATA)
         }
     }
+
+    private fun Map<AssetClass, Double>.reaches(asset: AssetClass, share: Double) = (this[asset] ?: 0.0) + MIX_SLACK >= share
 
     /**
      * Planned expenses, when a fund's lowercase [text] says it matures: in a year from [today]'s to [PLANNED_YEARS]
      * ahead, or, with no year at all, by a maturity word. A year past or further ahead suggests nothing.
      */
     private fun planned(text: String, today: LocalDate): HoldingKind.Suggestion.Planned? {
-        val years = Regex("""(?:^|\D)(20\d\d)(?=\D|$)""").findAll(text).map { it.groupValues[1].toInt() }.toList()
+        val years = YEAR.findAll(text).map { it.groupValues[1].toInt() }.toList()
         val year = years.firstOrNull { it in today.year..today.year + PLANNED_YEARS }
         return when {
             year != null -> HoldingKind.Suggestion.Planned(year)
@@ -270,17 +270,20 @@ object Pillars {
         }
     }
 
+    private val YEAR = Regex("""(?:^|\D)(20\d\d)(?=\D|$)""")
     private val CASH_WORDS = listOf("money market", "monetari", "overnight", "€str", "geldmarkt")
     private val BOND_WORDS = listOf("bond", "obblig", "btp", "bund", "treasur", "govt", "gilt")
     private val MATURITY_WORDS = listOf("maturity", "ibonds", "scadenza")
 
     /**
      * The pillars of [input]. Each account's cash and each holding is a source, and the cascade fills, in order:
-     * 1. the debts, from the accounts that pay the most spending first;
-     * 2. Liquidity, from account cash, the accounts that pay the most first;
+     * 1. the debts, from account cash, the accounts that pay the most spending first, then from cash-like holdings,
+     *    then from the other holdings, so that what the pillars hold adds up to the net worth while it is above zero;
+     * 2. Liquidity, from account cash, the accounts that pay the most first, then from cash-like holdings;
      * 3. the emergency fund, from cash-like holdings first, then account cash, the accounts that pay the least first;
      * 4. Planned expenses, from the account cash left, then the cash-like holdings left.
-     * What is left of both is idle; every other holding is long-term. One account can end up in several pillars.
+     * What is left of both is idle; what is left of every other holding is long-term. One source can end up in
+     * several pillars.
      */
     fun of(input: PillarsInput): PillarsResult {
         val invested = input.holdings.groupBy { it.accountId }.mapValues { (_, hs) -> hs.sumOf { it.investedCents } }
@@ -304,43 +307,41 @@ object Pillars {
 
         // What is left of each source, by its place in [sources], as the cascade takes from it.
         val left = sources.map { it.cents.coerceAtLeast(0) }.toLongArray()
-        val inPillar = sources.map { HashMap<Pillar, Long>() }
+        val inPillar = sources.map { mutableMapOf<Pillar, Long>() }
         val debt = LongArray(sources.size)
         val positive = accounts.indices.filter { left[it] > 0 }
         val spendersFirst = positive.sortedWith(compareBy(bySpending(spent)) { accounts[it] })
         val saversFirst = positive.sortedWith(compareBy<Int> { spent.getValue(accounts[it].id) }.thenBy { accounts[it].id })
-        val cashLike = sources.indices.filter { (sources[it] as? PillarSource.Held)?.kind?.kind == HoldingKind.Kind.CASH_LIKE && left[it] > 0 }
+        val (cashLike, longTerm) = sources.indices.filter { sources[it] is PillarSource.Held && left[it] > 0 }
+            .partition { (sources[it] as PillarSource.Held).kind.kind == HoldingKind.Kind.CASH_LIKE }
 
-        var owed = -accounts.sumOf { cash.getValue(it.id).coerceAtMost(0) }
-        for (i in spendersFirst) {
-            val take = minOf(owed, left[i])
-            left[i] -= take
-            debt[i] = take
-            owed -= take
-        }
-        fun fill(pillar: Pillar, from: List<Int>) {
-            var need = targets.getValue(pillar)
+        /** Takes up to [need] from [from], in order, into [into]; returns what it couldn't find. */
+        fun take(need: Long, from: List<Int>, into: (Int, Long) -> Unit): Long {
+            var still = need
             for (i in from) {
-                val take = minOf(need, left[i])
-                if (take <= 0) continue
-                left[i] -= take
-                inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + take
-                need -= take
+                val part = minOf(still, left[i])
+                if (part <= 0) continue
+                left[i] -= part
+                into(i, part)
+                still -= part
             }
+            return still
         }
+        take(-accounts.sumOf { cash.getValue(it.id).coerceAtMost(0) }, spendersFirst + cashLike + longTerm) { i, part -> debt[i] += part }
+        fun fill(pillar: Pillar, from: List<Int>) = take(targets.getValue(pillar), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
         if (spending != null) {
-            fill(Pillar.LIQUIDITY, spendersFirst)
+            fill(Pillar.LIQUIDITY, spendersFirst + cashLike)
             fill(Pillar.EMERGENCY, cashLike + saversFirst)
             fill(Pillar.PLANNED, saversFirst + cashLike)
+        }
+        for (i in longTerm) {
+            if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = left[i]
+            left[i] = 0
         }
         return PillarsResult(
             spending, targets,
             sources.mapIndexed { i, s ->
-                when {
-                    s.cents < 0 -> SourceShare(s, emptyMap())
-                    s is PillarSource.Held && s.kind.kind != HoldingKind.Kind.CASH_LIKE -> SourceShare(s, mapOf(Pillar.LONG_TERM to s.cents))
-                    else -> SourceShare(s, inPillar[i], idleCents = left[i], debtCents = debt[i])
-                }
+                if (s.cents < 0) SourceShare(s, emptyMap()) else SourceShare(s, inPillar[i], idleCents = left[i], debtCents = debt[i])
             },
         )
     }
