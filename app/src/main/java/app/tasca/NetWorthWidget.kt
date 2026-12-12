@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
  * Home-screen widget with today's net worth, the figure Accounts shows, and its line over the Stats card's range, as
  * [WidgetNetWorth] has them for both phones. Small, it is the figure and the line. Once wide enough, it adds the range
  * and a faint rule at the line's bottom and top, each with its round amount while amounts show. It draws what is
- * stored and never fetches; a tap opens Stats at the Net worth card.
+ * stored and never fetches; a tap opens Stats on its Net worth page.
  */
 class NetWorthWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = inBackground {
@@ -60,7 +60,7 @@ class NetWorthWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) update(context, manager, ids)
         }
 
-        /** Opens Stats scrolled to the Net worth card. */
+        /** Opens Stats on its Net worth page. */
         internal fun opening(context: Context): PendingIntent = PendingIntent.getActivity(
             context, 300,
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_NET_WORTH, true)

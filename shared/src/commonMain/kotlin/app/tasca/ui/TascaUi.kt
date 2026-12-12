@@ -114,7 +114,7 @@ const val INVESTMENTS_ROUTE = "investments/breakdown"
 /** The full-screen recap of last month, which opens by itself on the 1st and from Settings › Month recap. */
 internal const val RECAP_ROUTE = "recap"
 
-/** The [TascaUi] route the net worth widget opens: Stats, scrolled to the Net worth card; with the chart off, just the app. */
+/** The [TascaUi] route the net worth widget opens: Stats, on its Net worth page; with the chart off, just the app. */
 const val NET_WORTH_ROUTE = "stats/networth"
 
 /**
@@ -153,7 +153,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         openRoute.value = null
         when {
             route == NET_WORTH_ROUTE -> if (Features.netWorthChart) {
-                vm.netWorthAsked.value = true
+                vm.setStatsPage(StatsPage.NET_WORTH)
                 landingOn = Tab.STATS.route
                 nav.goTab(Tab.STATS.route)
             }

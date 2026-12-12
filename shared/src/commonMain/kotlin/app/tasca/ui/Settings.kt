@@ -59,6 +59,8 @@ data class Prefs(
     val netWorthLines: Set<NetWorthLine> = NetWorthLine.DEFAULT,
     /** The range picked for the net worth chart, shown while the points reach back that far. */
     val netWorthRange: NetWorthRange = NetWorthRange.ALL,
+    /** The Stats page last shown, which Stats opens on. */
+    val statsPage: StatsPage = StatsPage.SPENDING,
 ) {
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
@@ -124,6 +126,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         /** The names of the lines that are on, separated by commas. */
         private val NET_WORTH_LINES = stringPreferencesKey("netWorthLines")
         private val NET_WORTH_RANGE = stringPreferencesKey("netWorthRange")
+        private val STATS_PAGE = stringPreferencesKey("statsPage")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
         private const val WIDGET_FIGURE = "widgetAccount"
 
@@ -154,6 +157,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                     ?.mapNotNull { name -> NetWorthLine.entries.firstOrNull { it.name == name } }?.toSet()
                     ?.ifEmpty { null } ?: d.netWorthLines,
                 netWorthRange = this[NET_WORTH_RANGE]?.let { r -> NetWorthRange.entries.firstOrNull { it.name == r } } ?: d.netWorthRange,
+                statsPage = this[STATS_PAGE]?.let { p -> StatsPage.entries.firstOrNull { it.name == p } } ?: d.statsPage,
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
                     val figure = (value as? Long)?.let(WidgetFigure::decode)
@@ -190,6 +194,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             putOrRemove(POINT_TRIED_AT, p.pointTries?.lastAt?.toEpochMilliseconds())
             this[NET_WORTH_LINES] = NetWorthLine.entries.filter { it in p.netWorthLines }.joinToString(",") { it.name }
             this[NET_WORTH_RANGE] = p.netWorthRange.name
+            this[STATS_PAGE] = p.statsPage.name
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
             p.widgetFigures.forEach { (widget, figure) -> this[longPreferencesKey("$WIDGET_FIGURE$widget")] = figure.encode() }
         }

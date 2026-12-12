@@ -104,7 +104,7 @@ object IosApp {
         return controller
     }
 
-    // To verify on a Mac: tasca://add opens the keypad, tasca://txn/<id> that transaction and tasca://voice listens, tasca://breakdown/sectors opens Investments › Breakdown, and tasca://networth opens Stats at the Net worth card, also on a cold launch.
+    // To verify on a Mac: tasca://add opens the keypad, tasca://txn/<id> that transaction and tasca://voice listens, tasca://breakdown/sectors opens Investments › Breakdown, and tasca://networth opens Stats on its Net worth page, also on a cold launch.
     fun open(url: String) {
         if (!NSThread.isMainThread) return dispatch_async(dispatch_get_main_queue()) { open(url) }
         val model = vm
@@ -125,7 +125,7 @@ object IosApp {
             "txn" -> path.getOrNull(1)?.toLongOrNull()?.let { openRoute.value = "txn?id=$it" }
             // The breakdown widget: Investments › Breakdown with that donut large, as on Android.
             "breakdown" -> openRoute.value = listOfNotNull(INVESTMENTS_ROUTE, path.getOrNull(1)?.uppercase()).joinToString("/")
-            // The net worth widget: Stats, scrolled to the Net worth card, as on Android.
+            // The net worth widget: Stats, on its Net worth page, as on Android.
             "networth" -> openRoute.value = NET_WORTH_ROUTE
             "voice" -> Voice.listen(
                 onHeard = { text ->
