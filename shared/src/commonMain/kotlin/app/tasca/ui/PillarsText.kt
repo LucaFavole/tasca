@@ -74,7 +74,8 @@ internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (p
 
 /** What the targets rest on, under the summary; without spending, why there are none. */
 internal fun targetsBasis(r: PillarsResult, hidden: Boolean): String {
-    val s = r.spending ?: return "Pillars need ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses to set their targets. Until then your cash shows as idle."
+    val s = r.spending ?: return "Targets in months need ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses, or a monthly spending typed in " +
+        "Targets and choices." + if (r.targets.values.none { it > 0 }) " Until then your cash shows as idle." else ""
     return when {
         s.typed && hidden -> "Targets use the monthly spending you typed."
         s.typed -> "Targets use ${Money.format(s.cents, true)} a month, as you typed it."
@@ -111,9 +112,20 @@ internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = b
 
 /** What the idle cash card says: with a month of spending or more idle, what to do with it; a smaller leftover doesn't nag. */
 internal fun idleLine(r: PillarsResult): String = when {
-    r.spending == null -> "Your cash, until the pillars have targets to fill."
+    r.targets.values.none { it > 0 } -> "Your cash, until the pillars have targets to fill."
     r.idleNotable -> "Cash beyond what the first pillars need: invest it, or keep it for a goal."
     else -> "Cash beyond what the first pillars need."
+}
+
+/**
+ * Where [pillar] stands, under its bar: "Full", "In range", "X € under" or "X € over", how far from the target; while
+ * [hidden], "Under" or "Over" with no amount. Null without a target.
+ */
+internal fun statusLine(r: PillarsResult, pillar: Pillar, hidden: Boolean): String? = when (val s = r.status(pillar)) {
+    is PillarStatus.Under -> if (hidden) "Under" else "${Money.format(s.cents, true)} under"
+    is PillarStatus.Over -> if (hidden) "Over" else "${Money.format(s.cents, true)} over"
+    PillarStatus.InRange -> if (r.short(pillar) == 0L) "Full" else "In range"
+    null -> null
 }
 
 /** The four pillars' shares of what is sorted, as the summary reads them while amounts are hidden: "12% · 24% · 16% · 48% of what you have." */

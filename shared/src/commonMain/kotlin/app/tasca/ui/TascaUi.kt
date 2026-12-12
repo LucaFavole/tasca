@@ -96,6 +96,7 @@ import app.tasca.ui.screens.EditTxnScreen
 import app.tasca.ui.screens.GoalsScreen
 import app.tasca.ui.screens.HomeScreen
 import app.tasca.ui.screens.PlanScreen
+import app.tasca.ui.screens.PillarsSettingsScreen
 import app.tasca.ui.screens.SettingsScreen
 import app.tasca.ui.screens.StatsScreen
 import app.tasca.ui.screens.StocksScreen
@@ -114,6 +115,9 @@ const val INVESTMENTS_ROUTE = "investments/breakdown"
 
 /** The full-screen recap of last month, which opens by itself on the 1st and from Settings › Month recap. */
 internal const val RECAP_ROUTE = "recap"
+
+/** The pillars' targets and choices, from the Pillars page and from Settings. */
+internal const val PILLARS_ROUTE = "pillars"
 
 /** The [TascaUi] route the net worth widget opens: Stats, on its Net worth page; with the chart off, just the app. */
 const val NET_WORTH_ROUTE = "stats/networth"
@@ -270,6 +274,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                 composable(Tab.STATS.route) {
                     StatsScreen(
                         vm, padding, onCategory = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") },
+                        onPillarsSettings = { nav.navigate(PILLARS_ROUTE) },
                         onGoals = { adding -> nav.navigate(if (adding) "$GOALS_ROUTE?add=true" else GOALS_ROUTE) },
                     )
                 }
@@ -296,7 +301,10 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     ShowAmounts { EditRecurringScreen(vm, e.id()) { nav.popBackStack() } }
                 }
                 composable("settings") {
-                    SettingsScreen(vm, platform, { nav.popBackStack() }, { nav.navigate("categories") }, onRecap = { nav.navigate(RECAP_ROUTE) })
+                    SettingsScreen(
+                        vm, platform, { nav.popBackStack() }, { nav.navigate("categories") }, onRecap = { nav.navigate(RECAP_ROUTE) },
+                        onPillars = { nav.navigate(PILLARS_ROUTE) },
+                    )
                 }
                 composable(RECAP_ROUTE) { entry ->
                     val review by vm.lastRecap.collectAsStateWithLifecycle()
@@ -312,6 +320,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     else if (known) LaunchedEffect(Unit) { if (nav.currentBackStackEntry == entry) nav.popBackStack() }
                 }
                 composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
+                composable(PILLARS_ROUTE) { PillarsSettingsScreen(vm) { nav.popBackStack() } }
                 composable(
                     "$GOALS_ROUTE?add={add}",
                     arguments = listOf(navArgument("add") { type = NavType.BoolType; defaultValue = false }),

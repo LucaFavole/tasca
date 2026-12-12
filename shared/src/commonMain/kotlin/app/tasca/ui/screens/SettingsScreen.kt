@@ -105,7 +105,7 @@ fun SubScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit, onPillars: () -> Unit) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()
@@ -229,6 +229,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         trailingContent = { Switch(pillarsOn, vm::setPillars) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
+                    if (pillarsOn) NavRow("Targets and choices", "Monthly spending, targets and margins", onPillars)
                 }
             }
             item {
@@ -409,7 +410,7 @@ private fun ThemePicker(selected: ColorTheme, onPick: (ColorTheme) -> Unit) {
 }
 
 @Composable
-private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
+internal fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },

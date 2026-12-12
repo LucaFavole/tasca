@@ -61,6 +61,17 @@ data class PillarTargets(
     /** [pillar]'s margin in percent, always between 0 and [MAX_MARGIN]. */
     fun margin(pillar: Pillar): Int = (margins[pillar] ?: DEFAULT_MARGIN).coerceIn(0, MAX_MARGIN)
 
+    /** These targets with [pillar] aiming at [target] within [margin] percent; long-term has none to set. */
+    fun with(pillar: Pillar, target: Target, margin: Int): PillarTargets {
+        val changed = when (pillar) {
+            Pillar.LIQUIDITY -> copy(liquidity = target)
+            Pillar.EMERGENCY -> copy(emergency = target)
+            Pillar.PLANNED -> copy(planned = target)
+            Pillar.LONG_TERM -> return this
+        }
+        return changed.copy(margins = margins + (pillar to margin))
+    }
+
     /** These targets, each one [pillar] can't take replaced by its default, and each margin brought within 0–[MAX_MARGIN]. */
     fun valid(): PillarTargets {
         val d = PillarTargets()
@@ -75,17 +86,17 @@ data class PillarTargets(
         const val DEFAULT_MARGIN = 10
         const val MAX_MARGIN = 50
 
-        /**
-         * Whether [pillar] can aim at [target]: Liquidity 1 to 12 months, the emergency fund 3 to 12 (Coletti's
-         * range), Planned expenses the goals, and each an amount of zero or more.
-         */
+        /** The months [pillar] can aim at: Liquidity 1 to 12, the emergency fund 3 to 12 (Coletti's range); none for the others. */
+        fun monthsRange(pillar: Pillar): IntRange? = when (pillar) {
+            Pillar.LIQUIDITY -> 1..12
+            Pillar.EMERGENCY -> 3..12
+            else -> null
+        }
+
+        /** Whether [pillar] can aim at [target]: months within [monthsRange], the goals for Planned expenses, or an amount. */
         fun allows(pillar: Pillar, target: Target): Boolean = when (target) {
             is Target.Amount -> pillar != Pillar.LONG_TERM && target.cents in 0..Target.MAX_AMOUNT
-            is Target.Months -> when (pillar) {
-                Pillar.LIQUIDITY -> target.months in 1..12
-                Pillar.EMERGENCY -> target.months in 3..12
-                else -> false
-            }
+            is Target.Months -> monthsRange(pillar)?.contains(target.months) == true
             Target.Goals -> pillar == Pillar.PLANNED
         }
     }

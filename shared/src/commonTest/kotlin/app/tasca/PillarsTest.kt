@@ -297,9 +297,9 @@ class PillarsTest {
         assertFalse((r.of("World ETF").source as PillarSource.Held).atCost)
     }
 
-    @Test fun withoutSpendingNothingIsSorted() {
-        val r = pillars(worked().copy(spending = null))
-        assertTrue(r.targets.isEmpty())
+    @Test fun withoutSpendingNothingInMonthsIsSorted() {
+        val r = pillars(worked(goals = emptyList()).copy(spending = null))
+        assertEquals(mapOf(Pillar.PLANNED to 0L), r.targets, "months have nothing to count")
         assertEquals(listOf(0L, 0L, 0L, 22_800_00L), r.amounts(), "holdings other than cash are long-term still")
         assertEquals(25_000_00, r.idleCents, "account cash and the money market fund")
         assertNull(r.next)
@@ -552,6 +552,24 @@ class PillarsTest {
         assertEquals(2_850_00, r.short(Pillar.LIQUIDITY))
         assertEquals(Pillar.LIQUIDITY, r.next)
         assertFalse(r.investedWhileShort, "nothing invested")
+    }
+
+    @Test fun withoutSpendingATypedAmountAndTheGoalsStillHaveTargets() {
+        val r = pillars(worked(goals = goal(5_000_00)).copy(spending = null, targets = PillarTargets(liquidity = Target.Amount(4_000_00))))
+        assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L, Pillar.PLANNED to 5_000_00L), r.targets, "the emergency fund's months need the spending")
+        assertEquals(listOf(4_000_00L, 0L, 5_000_00L, 22_800_00L), r.amounts())
+        assertNull(r.status(Pillar.EMERGENCY))
+        assertEquals(PillarStatus.InRange, r.status(Pillar.LIQUIDITY))
+    }
+
+    @Test fun oneTargetCanBeChangedWithItsMarginLeavingTheOthers() {
+        val t = PillarTargets().with(Pillar.EMERGENCY, Target.Amount(9_000_00), 20)
+        assertEquals(PillarTargets(emergency = Target.Amount(9_000_00), margins = mapOf(Pillar.LIQUIDITY to 10, Pillar.EMERGENCY to 20, Pillar.PLANNED to 10)), t)
+        assertEquals(Target.Goals, t.with(Pillar.PLANNED, Target.Goals, 10).planned)
+        assertEquals(t, t.with(Pillar.LONG_TERM, Target.Amount(1), 30), "long-term has no target")
+        assertEquals(1..12, PillarTargets.monthsRange(Pillar.LIQUIDITY))
+        assertEquals(3..12, PillarTargets.monthsRange(Pillar.EMERGENCY))
+        assertNull(PillarTargets.monthsRange(Pillar.PLANNED))
     }
 
     @Test fun targetsAreMonthsOfSpendingATypedAmountOrTheGoals() {
