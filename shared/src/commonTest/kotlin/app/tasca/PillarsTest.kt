@@ -14,6 +14,9 @@ import app.tasca.domain.CategoryMonth
 import app.tasca.domain.Confidence
 import app.tasca.domain.HoldingKind
 import app.tasca.domain.Pillar
+import app.tasca.domain.PillarStatus
+import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsInput
@@ -411,8 +414,12 @@ class PillarsTest {
         assertEquals(5_850_00, r.short(Pillar.EMERGENCY))
         assertFalse(r.investedWhileShort, "counted as cash, it would fill the emergency fund")
         assertTrue(r.investedWhileShortWaits)
-        // Savings at 6.300 €: 7.050 € short, which the 6.000 € wouldn't fill.
-        val more = pillars(mmCalled(worked(savings = 6_300_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
+        // Savings at 6.300 €: 7.050 € short of the target but 5.880 € under the range's 10.530 €, which the 6.000 € covers.
+        val edge = pillars(mmCalled(worked(savings = 6_300_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
+        assertEquals(PillarStatus.Under(7_050_00), edge.status(Pillar.EMERGENCY))
+        assertTrue(edge.investedWhileShortWaits, "what the range needs, not the target")
+        // Savings at 6.000 €: 6.180 € under the range, which the 6.000 € wouldn't fill.
+        val more = pillars(mmCalled(worked(savings = 6_000_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
         assertEquals(1, more.pending.size)
         assertTrue(more.investedWhileShort)
         assertFalse(more.investedWhileShortWaits)
@@ -535,10 +542,84 @@ class PillarsTest {
         assertFalse(r.investedWhileShort, "nothing invested")
     }
 
-    @Test fun moreMonthsRaiseTheTargets() {
-        val r = pillars(worked().copy(liquidityMonths = 2, emergencyMonths = 12))
-        assertEquals(3_900_00, r.targets[Pillar.LIQUIDITY])
-        assertEquals(23_400_00, r.targets[Pillar.EMERGENCY])
+    @Test fun targetsAreMonthsOfSpendingATypedAmountOrTheGoals() {
+        val months = pillars(worked().copy(targets = PillarTargets(Target.Months(2), Target.Months(12), Target.Goals)))
+        assertEquals(mapOf(Pillar.LIQUIDITY to 3_900_00L, Pillar.EMERGENCY to 23_400_00L, Pillar.PLANNED to 21_000_00L), months.targets)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 2, Pillar.EMERGENCY to 12), months.months)
+        val typed = pillars(worked().copy(targets = PillarTargets(Target.Amount(4_000_00), Target.Months(6), Target.Amount(5_000_00))))
+        assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L, Pillar.EMERGENCY to 11_700_00L, Pillar.PLANNED to 5_000_00L), typed.targets)
+        assertEquals(mapOf(Pillar.EMERGENCY to 6), typed.months, "a typed amount is no number of months")
+        assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L), typed.of("Main").inPillar)
+        assertEquals(Target.Amount(5_000_00), typed.chosen.planned, "the kind of each target, for the page and the reminder")
+        assertEquals(Target.Goals, months.chosen.planned)
+    }
+
+    @Test fun aPillarIsInRangeWithinItsMarginElseUnderOrOverByHowFarItIsFromItsTarget() {
+        // Liquidity aims at 4.000 € with 10%: in range from 3.600 € to 4.400 €.
+        fun liquidity(cents: Long, margin: Int = 10) = PillarsResult(
+            Spending(1_000_00, 6), mapOf(Pillar.LIQUIDITY to 4_000_00L),
+            listOf(SourceShare(PillarSource.Cash(1, "Main", cents, AccountRole(AccountRole.Kind.EVERYDAY)), mapOf(Pillar.LIQUIDITY to cents))),
+            margins = mapOf(Pillar.LIQUIDITY to margin),
+        ).status(Pillar.LIQUIDITY)
+        assertEquals(PillarStatus.InRange, liquidity(4_000_00))
+        assertEquals(PillarStatus.InRange, liquidity(3_600_00))
+        assertEquals(PillarStatus.InRange, liquidity(4_400_00))
+        assertEquals(PillarStatus.Under(400_01), liquidity(3_599_99), "how far from the target, not from the range")
+        assertEquals(PillarStatus.Over(500_00), liquidity(4_500_00))
+        assertEquals(PillarStatus.Under(1), liquidity(3_999_99, margin = 0))
+        assertEquals(PillarStatus.Under(400_00), liquidity(3_600_00, margin = -20), "a margin below zero counts as none")
+
+        val r = pillars(worked())
+        assertEquals(PillarStatus.InRange, r.status(Pillar.LIQUIDITY))
+        assertEquals(PillarStatus.Under(13_550_00), r.status(Pillar.PLANNED), "7.450 € of the goals' 21.000 €")
+        assertNull(r.status(Pillar.LONG_TERM))
+        assertNull(pillars(worked().copy(spending = null)).status(Pillar.LIQUIDITY), "no targets")
+    }
+
+    @Test fun theRangeRoundsItsSlackDownSoItsEdgeIsInIt() {
+        // 10% of 3.333,33 € is 333,333 €: 333,33 € of slack, so the range starts at 3.000,00 €.
+        fun status(cents: Long) = PillarsResult(
+            Spending(1_000_00, 6), mapOf(Pillar.LIQUIDITY to 3_333_33L),
+            listOf(SourceShare(PillarSource.Cash(1, "Main", cents, AccountRole(AccountRole.Kind.EVERYDAY)), mapOf(Pillar.LIQUIDITY to cents))),
+        ).status(Pillar.LIQUIDITY)
+        assertEquals(PillarStatus.InRange, status(3_000_00), "the default margin, 10%")
+        assertEquals(PillarStatus.Under(333_34), status(2_999_99))
+    }
+
+    @Test fun marginsStayBetweenNoneAndHalfAndTargetsAPillarCantTakeGoBackToTheirDefaults() {
+        val odd = PillarTargets(Target.Goals, Target.Months(2), Target.Months(3), mapOf(Pillar.LIQUIDITY to -5, Pillar.EMERGENCY to 80))
+        assertEquals(listOf(0, 50, 10), PillarTargets.TARGETED.map { odd.margin(it) })
+        assertEquals(PillarTargets(margins = mapOf(Pillar.LIQUIDITY to 0, Pillar.EMERGENCY to 50, Pillar.PLANNED to 10)), odd.valid())
+        assertEquals(PillarTargets(), PillarTargets().valid())
+    }
+
+    @Test fun aPillarShortByLessThanItsMarginIsNoReasonToWarn() {
+        // Savings at 12.650 €: the emergency fund holds 11.000 € of 11.700 €, 700 € short, within its 10%.
+        val input = mmCalled(worked(savings = 12_650_00, mm = equity, planned = 0), "Dividend ETF")
+        val r = pillars(input)
+        assertEquals(700_00, r.short(Pillar.EMERGENCY))
+        assertEquals(PillarStatus.InRange, r.status(Pillar.EMERGENCY))
+        assertFalse(r.investedWhileShort)
+        assertEquals(Pillar.EMERGENCY, r.next, "the next savings still go where the target isn't reached")
+        assertTrue(pillars(input.copy(targets = PillarTargets(margins = PillarTargets.TARGETED.associateWith { 0 }))).investedWhileShort, "with no margin")
+    }
+
+    @Test fun aTargetIsKeptAsShortTextAndEachPillarAllowsItsOwnKinds() {
+        for (t in listOf(Target.Months(3), Target.Amount(4_000_00), Target.Amount(0), Target.Goals)) assertEquals(t, Target.decode(t.encode()))
+        assertEquals(listOf("3m", "400000", "goals"), listOf(Target.Months(3), Target.Amount(4_000_00), Target.Goals).map { it.encode() })
+        for (broken in listOf("three months", "m", "", "-3m", "-100", "+100", "99999999999999999999", "3.5m", "4000.00", "0m", "13m", "1000000000001")) {
+            assertNull(Target.decode(broken), "\"$broken\"")
+        }
+        assertEquals(Target.Amount(Target.MAX_AMOUNT), Target.decode("1000000000000"))
+        assertFalse(PillarTargets.allows(Pillar.PLANNED, Target.Amount(Target.MAX_AMOUNT + 1)))
+        assertTrue(PillarTargets.allows(Pillar.LIQUIDITY, Target.Months(1)))
+        assertFalse(PillarTargets.allows(Pillar.EMERGENCY, Target.Months(2)), "Coletti's range starts at 3")
+        assertFalse(PillarTargets.allows(Pillar.LIQUIDITY, Target.Months(13)))
+        assertFalse(PillarTargets.allows(Pillar.LIQUIDITY, Target.Goals))
+        assertFalse(PillarTargets.allows(Pillar.PLANNED, Target.Months(3)))
+        assertTrue(PillarTargets.allows(Pillar.PLANNED, Target.Amount(0)))
+        assertFalse(PillarTargets.allows(Pillar.LIQUIDITY, Target.Amount(-1)))
+        assertFalse(PillarTargets.allows(Pillar.LONG_TERM, Target.Amount(1)), "long-term has no target")
     }
 
     // Shares

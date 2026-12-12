@@ -7,12 +7,24 @@ import app.tasca.domain.HoldingKind
 import app.tasca.domain.Money
 import app.tasca.domain.MonthRecap
 import app.tasca.domain.Pillar
+import app.tasca.domain.PillarStatus
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
 
 // What the Pillars page says, apart from how it draws it. While amounts are hidden, it says no amount.
+
+/**
+ * The line the daily reminder adds while a pillar is out of its range ([PillarsResult.status]), such as "Liquidity is
+ * 400 € under its target"; null while none is, and without targets. Which ones count:
+ * - Liquidity and the emergency fund, under or over;
+ * - Planned expenses under or over only while its target is an amount typed in the pillars' settings. While it is the
+ *   goals, only over: being under while saving towards goals is how it is meant to be, and would come up every night.
+ * The amount is how far from the target, as [PillarStatus] measures it. While [hidden] the line names the pillar and
+ * whether it is under or over, with no amount. Both phones show it as it is.
+ */
+fun pillarAlert(r: PillarsResult, hidden: Boolean): String? = null
 
 /** A pillar's name on its card. */
 internal val Pillar.title: String
@@ -61,6 +73,8 @@ internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (p
 internal fun targetsBasis(r: PillarsResult, hidden: Boolean): String {
     val s = r.spending ?: return "Pillars need ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses to set their targets. Until then your cash shows as idle."
     return when {
+        s.typed && hidden -> "Targets use the monthly spending you typed."
+        s.typed -> "Targets use ${Money.format(s.cents, true)} a month, as you typed it."
         hidden && s.rentCents > 0 -> "Targets use the middle of your last ${s.months} months of spending without rent, plus your rent on average."
         hidden -> "Targets use the middle of your last ${s.months} months of spending."
         s.rentCents > 0 -> "Targets use ${Money.format(s.cents, true)} a month: the middle of your last ${s.months} months without rent, " +
@@ -80,7 +94,7 @@ internal fun nextSavings(r: PillarsResult, hidden: Boolean): String? {
 /** What the page points out above the pillars, most pressing first. Idle cash is said on its own card ([idleLine]). */
 internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = buildList {
     if (r.investedWhileShort) {
-        val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.short(it) > 0 }
+        val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.status(it) is PillarStatus.Under }
         val who = andList(short.map { it.inSentence }).replaceFirstChar(Char::uppercase)
         val verb = if (short.size == 1) "is" else "are"
         val how = if (hidden) "$who $verb short while money is invested."
