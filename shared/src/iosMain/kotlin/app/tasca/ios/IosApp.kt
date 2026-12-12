@@ -27,6 +27,7 @@ import app.tasca.ui.TascaUi
 import app.tasca.ui.TypedEntry
 import app.tasca.ui.TypingChoices
 import app.tasca.ui.TypingSheet
+import app.tasca.ui.reminderBookings
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.typingChoices
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,9 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -66,6 +69,8 @@ object IosApp {
     private val ledger by lazy { Ledger.open("$folder/tasca.db") }
     private val settings by lazy { Settings.at("$folder/settings.preferences_pb") }
     private val scope = MainScope()
+    /** Today, set again each time the app comes back, so that a new day works the pillars line out again. */
+    private val days = MutableStateFlow(today())
     private val openRoute = mutableStateOf<String?>(null)
     /** Whether `tasca://type` has the typing sheet up, as Android's typing widget opens its own. */
     private val typing = mutableStateOf(false)
@@ -178,7 +183,7 @@ object IosApp {
         scope.launch(Dispatchers.IO) {
             ledger.dao.ledgerChanges().debounce(500).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
-        scope.launch { settings.prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().collect { (on, minutes) -> Reminder.schedule(on, minutes) } }
+        scope.launch { ledger.dao.reminderBookings(settings.prefs, days).flowOn(Dispatchers.Default).collect { Reminder.schedule(it) } }
         scope.launch(Dispatchers.IO) {
             settings.prefs.map { listOf(it.widgetsHideAmounts, it.defaultAccounts, it.colors, it.netWorthRange) }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
@@ -196,8 +201,9 @@ object IosApp {
             scope.launch {
                 runCatching { ledger.postDueRecurring() }
                 runCatching { WidgetSnapshot.write(ledger, settings) }
-                settings.current().let { Reminder.schedule(it.reminder, it.reminderMinutes) }
+                Reminder.rebook()
             }
+            days.value = today()
             takePointSoon()
         }
         takePointSoon()
