@@ -34,6 +34,8 @@ import app.tasca.domain.monthReview
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
+import app.tasca.domain.PillarPrefs
+import app.tasca.domain.PillarTargets
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
@@ -426,14 +428,46 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _pillarsOn.value = on
     }
 
+    private val _pillarTargets = MutableStateFlow(stored.pillarTargets)
+    /** The first three pillars' targets and margins, kept in Settings. */
+    val pillarTargets = _pillarTargets.asStateFlow()
+
+    /** Keeps [targets], each one a pillar can't take replaced by its default and each margin within range. */
+    fun setPillarTargets(targets: PillarTargets) {
+        val valid = targets.valid()
+        save { it.copy(pillarTargets = valid) }
+        _pillarTargets.value = valid
+    }
+
+    private val _pillarSpending = MutableStateFlow(stored.pillarSpending)
+    /** The monthly spending typed for the pillars; null while it comes from the expenses. */
+    val pillarSpending = _pillarSpending.asStateFlow()
+
+    /** Keeps the typed monthly spending; null, or nothing above zero, goes back to the one from the expenses. */
+    fun setPillarSpending(cents: Long?) {
+        val typed = cents?.takeIf { it > 0 }
+        save { it.copy(pillarSpending = typed) }
+        _pillarSpending.value = typed
+    }
+
+    private val _pillarAlerts = MutableStateFlow(stored.pillarAlerts)
+    /** Whether the daily reminder also says when a pillar is out of its range. */
+    val pillarAlerts = _pillarAlerts.asStateFlow()
+
+    fun setPillarAlerts(on: Boolean) {
+        save { it.copy(pillarAlerts = on) }
+        _pillarAlerts.value = on
+    }
+
     val pillarsKnown = Known()
     /**
      * The four pillars, worked out only while the Pillars page shows them, and again when what they read changes.
      * Null, until [pillarsKnown], only means they aren't known yet.
      */
     val pillars: StateFlow<PillarsResult?> = pillarsKnown.track(
-        combine(recapDay, _rentChoice, _defaultAccounts, ::Triple)
-            .flatMapLatest { (day, rent, defaults) -> dao.pillars(day, rent, defaults.expense) }.flowOn(Dispatchers.Default),
+        combine(recapDay, combine(_rentChoice, _defaultAccounts, _pillarTargets, _pillarSpending) { rent, defaults, targets, spending ->
+            PillarPrefs(rent, defaults.expense, targets, spending)
+        }, ::Pair).flatMapLatest { (day, prefs) -> dao.pillars(day, prefs) }.flowOn(Dispatchers.Default),
     ).state(null)
 
     /** How many complete months the Stats averages look back over. */

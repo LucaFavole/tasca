@@ -14,6 +14,10 @@ import app.tasca.data.TxnKind
 import app.tasca.data.WidgetFigure
 import app.tasca.domain.NetWorthLine
 import app.tasca.domain.NetWorthRange
+import app.tasca.domain.Pillar
+import app.tasca.domain.PillarPrefs
+import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
 import app.tasca.domain.RentChoice
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
@@ -63,7 +67,16 @@ data class Prefs(
     val statsPage: StatsPage = StatsPage.SPENDING,
     /** Whether Stats sorts the money into the four pillars, on a page of its own. */
     val pillars: Boolean = false,
+    /** The monthly spending typed for the pillars' targets; null while it comes from the expenses. */
+    val pillarSpending: Long? = null,
+    /** The first three pillars' targets and margins. */
+    val pillarTargets: PillarTargets = PillarTargets(),
+    /** Whether the daily reminder also says when a pillar is out of its range. */
+    val pillarAlerts: Boolean = false,
 ) {
+    /** What the pillars read from these settings, for every place that works them out. */
+    fun pillarPrefs(): PillarPrefs = PillarPrefs(rent, defaultAccounts.expense, pillarTargets, pillarSpending)
+
     /** Whether the balance widget hides every figure but the default expense account. */
     val widgetsHideAmounts: Boolean get() = WIDGETS_FOLLOW_HIDDEN_AMOUNTS && hideAmounts
 
@@ -130,6 +143,16 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
         private val NET_WORTH_RANGE = stringPreferencesKey("netWorthRange")
         private val STATS_PAGE = stringPreferencesKey("statsPage")
         private val PILLARS = booleanPreferencesKey("pillars")
+        private val PILLAR_SPENDING = longPreferencesKey("pillarSpending")
+        /** Each as [Target.encode] writes it, which the backup's Settings sheet carries as it is. */
+        private val PILLAR_TARGETS = mapOf(
+            Pillar.LIQUIDITY to stringPreferencesKey("pillarTargetLiquidity"),
+            Pillar.EMERGENCY to stringPreferencesKey("pillarTargetEmergency"),
+            Pillar.PLANNED to stringPreferencesKey("pillarTargetPlanned"),
+        )
+        /** The three margins in percent, Liquidity's first, separated by commas. */
+        private val PILLAR_MARGINS = stringPreferencesKey("pillarMargins")
+        private val PILLAR_ALERTS = booleanPreferencesKey("pillarAlerts")
         /** Followed by the widget id. The name is from when a widget could only show an account. */
         private const val WIDGET_FIGURE = "widgetAccount"
 
@@ -162,6 +185,19 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 netWorthRange = this[NET_WORTH_RANGE]?.let { r -> NetWorthRange.entries.firstOrNull { it.name == r } } ?: d.netWorthRange,
                 statsPage = this[STATS_PAGE]?.let { p -> StatsPage.entries.firstOrNull { it.name == p } } ?: d.statsPage,
                 pillars = this[PILLARS] ?: d.pillars,
+                pillarSpending = this[PILLAR_SPENDING]?.takeIf { it > 0 },
+                pillarTargets = d.pillarTargets.let { t ->
+                    // Each target and each margin on its own: one that a pillar can't take reads as its default.
+                    fun target(p: Pillar) = this[PILLAR_TARGETS.getValue(p)]?.let(Target::decode)?.takeIf { PillarTargets.allows(p, it) } ?: t.of(p)!!
+                    val margins = this[PILLAR_MARGINS]?.split(',').orEmpty()
+                    PillarTargets(
+                        target(Pillar.LIQUIDITY), target(Pillar.EMERGENCY), target(Pillar.PLANNED),
+                        PillarTargets.TARGETED.withIndex().associate { (i, p) ->
+                            p to (margins.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 0..PillarTargets.MAX_MARGIN } ?: t.margin(p))
+                        },
+                    )
+                },
+                pillarAlerts = this[PILLAR_ALERTS] ?: d.pillarAlerts,
                 widgetFigures = asMap().entries.mapNotNull { (key, value) ->
                     val widget = key.name.takeIf { it.startsWith(WIDGET_FIGURE) }?.removePrefix(WIDGET_FIGURE)?.toIntOrNull()
                     val figure = (value as? Long)?.let(WidgetFigure::decode)
@@ -200,6 +236,11 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[NET_WORTH_RANGE] = p.netWorthRange.name
             this[STATS_PAGE] = p.statsPage.name
             this[PILLARS] = p.pillars
+            putOrRemove(PILLAR_SPENDING, p.pillarSpending?.takeIf { it > 0 })
+            val targets = p.pillarTargets.valid()
+            PILLAR_TARGETS.forEach { (pillar, key) -> this[key] = targets.of(pillar)!!.encode() }
+            this[PILLAR_MARGINS] = PillarTargets.TARGETED.joinToString(",") { targets.margin(it).toString() }
+            this[PILLAR_ALERTS] = p.pillarAlerts
             asMap().keys.filter { it.name.startsWith(WIDGET_FIGURE) }.forEach { this -= it }
             p.widgetFigures.forEach { (widget, figure) -> this[longPreferencesKey("$WIDGET_FIGURE$widget")] = figure.encode() }
         }
