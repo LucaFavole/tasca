@@ -74,6 +74,8 @@ An Excel import is the one way to change a past point: a day in the file's "Net 
 
 On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the regular payments due that day, then takes the day's net worth point if the app hasn't. Each run is booked with its day, so a run that Doze holds past midnight still works for that day, and then records what falls due on the new one. Each run books the next one for the following 23:00. The reminder is a job of its own, `ReminderWorker`, booked for the time picked in Settings › Daily reminder (23:00 unless changed) and only while the reminder is on: it shows the reminder and books its next run. Changing the time books the reminder again, turning the reminder off removes its job, and neither touches the 23:00 job. On iPhone, the reminder is a repeating local notification booked for the same time (`ios/Reminder.kt`), and regular payments are recorded when the app starts or comes to the foreground.
 
+While the four pillars and Settings › Pillars in the daily reminder are on, the reminder's text starts with a line about the pillars out of their range (`pillarAlert` in `ui/PillarsText.kt`), then its usual line (`reminderBody` in `ui/ReminderAlert.kt`). Android's `ReminderWorker` works the line out when it fires. On iPhone the notification's text is fixed when it is booked, so `IosApp` books it again whenever the line or the time changes (`reminderBookings`), and only then: the pillars are worked out only while the line is on, and again on a new day. Each booking has the same identifier and its time alone, so it replaces the one pending, and the reminder stays one and keeps its time.
+
 ### Market data
 
 `Ledger` owns three clients in `io/`, and each one makes its requests through `Http`:

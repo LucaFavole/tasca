@@ -124,6 +124,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val vibration by vm.vibration.collectAsStateWithLifecycle()
     val recapOn by vm.monthRecap.collectAsStateWithLifecycle()
     val pillarsOn by vm.pillarsOn.collectAsStateWithLifecycle()
+    val pillarAlerts by vm.pillarAlerts.collectAsStateWithLifecycle()
     val rent by vm.rentCategory.collectAsStateWithLifecycle()
     val rentKnown by vm.rentCategoryKnown.state.collectAsStateWithLifecycle()
     val lastRecap by vm.lastRecap.collectAsStateWithLifecycle()
@@ -227,6 +228,12 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                             )
                         },
                         trailingContent = { Switch(pillarsOn, vm::setPillars) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    if (pillarsOn) ListItem(
+                        headlineContent = { Text("Pillars in the daily reminder") },
+                        supportingContent = { Text("Adds a line when a pillar is out of its range. Needs the daily reminder.") },
+                        trailingContent = { Switch(pillarAlerts, vm::setPillarAlerts) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }

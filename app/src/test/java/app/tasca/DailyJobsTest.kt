@@ -2,6 +2,7 @@ package app.tasca
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +15,13 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.tasca.data.Account
+import app.tasca.data.Ledger
+import app.tasca.data.get
+import app.tasca.domain.Money
+import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
+import app.tasca.ui.REMINDER_LINE
 import app.tasca.ui.Settings
 import app.tasca.ui.get
 import kotlinx.coroutines.runBlocking
@@ -110,6 +118,45 @@ class DailyJobsTest {
         assertEquals(ListenableWorker.Result.success(), TestListenableWorkerBuilder<ReminderWorker>(context).build().doWork())
         assertEquals("on, the notification shows", before + 1, shown())
         assertTrue("a next reminder waits", waiting(Reminder.WORK).isNotEmpty())
+    }
+
+    /** The reminder as the last run showed it: its folded line, and its unfolded text when it has one. */
+    private fun reminderText(): Pair<String?, String?> {
+        val extras = shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification(Reminder.ID).extras
+        return extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() to extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+    }
+
+    @Test fun theReminderLeadsWithThePillarsLineWhileItIsOn() = runBlocking {
+        val settings = Settings.get(context)
+        val ledger = Ledger.get(context)
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        // 1.000 € a month typed: Liquidity aims at 3.000 € and Main holds 1.000 €; the emergency fund aims at nothing.
+        ledger.eraseAll()
+        ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 1_000_00))
+        val line = "Liquidity is ${Money.format(2_000_00, true)} under its target"
+        suspend fun fire() = assertEquals(ListenableWorker.Result.success(), TestListenableWorkerBuilder<ReminderWorker>(context).build().doWork())
+        try {
+            settings.update {
+                it.copy(
+                    reminder = true, pillars = true, pillarAlerts = true, pillarSpending = 1_000_00,
+                    pillarTargets = PillarTargets(emergency = Target.Amount(0)),
+                )
+            }
+            fire()
+            assertEquals(line to "$line\n$REMINDER_LINE", reminderText())
+
+            settings.update { it.copy(hideAmounts = true) }
+            fire()
+            assertEquals("Liquidity is under its target", reminderText().first)
+
+            settings.update { it.copy(pillarAlerts = false) }
+            fire()
+            assertEquals("off, the reminder is as it always was", REMINDER_LINE to null, reminderText())
+        } finally {
+            settings.update { it.copy(hideAmounts = false, pillars = false, pillarAlerts = false, pillarSpending = null, pillarTargets = PillarTargets()) }
+            ledger.eraseAll()
+            ledger.ensureSeeded()
+        }
     }
 
     @Test fun theDailyJobKeepsTheDayItWasBookedFor() {

@@ -8,10 +8,12 @@ import app.tasca.domain.Money
 import app.tasca.domain.MonthRecap
 import app.tasca.domain.Pillar
 import app.tasca.domain.PillarStatus
+import app.tasca.domain.PillarTargets
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
+import app.tasca.domain.Target
 
 // What the Pillars page says, apart from how it draws it. While amounts are hidden, it says no amount.
 
@@ -24,7 +26,22 @@ import app.tasca.domain.SourceShare
  * The amount is how far from the target, as [PillarStatus] measures it. While [hidden] the line names the pillar and
  * whether it is under or over, with no amount. Both phones show it as it is.
  */
-fun pillarAlert(r: PillarsResult, hidden: Boolean): String? = null
+fun pillarAlert(r: PillarsResult, hidden: Boolean): String? {
+    val out = PillarTargets.TARGETED.mapNotNull { p ->
+        when (val status = r.status(p)) {
+            is PillarStatus.Over -> Triple(p, status.cents, "over")
+            is PillarStatus.Under -> Triple(p, status.cents, "under").takeIf { p != Pillar.PLANNED || r.chosen.planned is Target.Amount }
+            PillarStatus.InRange, null -> null
+        }
+    }
+    if (out.size > 1) return "${andList(out.map { it.first.inSentence }).capitalized} are out of range"
+    val (pillar, cents, side) = out.singleOrNull() ?: return null
+    val how = if (hidden) side else "${Money.format(cents, true)} $side"
+    // Planned expenses are many, so they take "are" and "their".
+    return if (pillar == Pillar.PLANNED) "${pillar.inSentence.capitalized} are $how their target" else "${pillar.inSentence.capitalized} is $how its target"
+}
+
+private val String.capitalized: String get() = replaceFirstChar(Char::uppercaseChar)
 
 /** A pillar's name on its card. */
 internal val Pillar.title: String
