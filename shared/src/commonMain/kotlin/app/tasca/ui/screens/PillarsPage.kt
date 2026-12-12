@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -252,11 +253,15 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen
     }
 }
 
-/** A pillar's number in a disc of its colour; the card's name says the same to a screen reader. */
+/**
+ * A pillar's number in a disc of its colour. The digit keeps its size at the phone's large text sizes, as the disc
+ * does, so it never spills out of it: the pillar's name beside it grows, and says the same to a screen reader.
+ */
 @Composable
 private fun Number(n: Int, color: Color) {
+    val digit = with(LocalDensity.current) { 18.dp.toSp() }
     Box(Modifier.size(36.dp).clip(CircleShape).background(color).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Text("$n", color = inkOn(color), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("$n", color = inkOn(color), fontSize = digit, lineHeight = digit, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
