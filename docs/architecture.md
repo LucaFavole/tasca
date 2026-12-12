@@ -100,7 +100,7 @@ While Settings › Four pillars is on, Stats has a Pillars page. `LedgerDao.pill
 - the cash left is idle, never long-term, and every other holding is long-term;
 - a holding that may be a money market fund, by its name or Yahoo's data alone, is pending and counts as long-term. While the pending funds that fund data could still settle are enough to fill what Liquidity and the emergency fund are short of, the warning about investing while a pillar is short waits. One whose name says money market while extraETF says otherwise is pending too, but doesn't hold the warning back, as extraETF is sure.
 
-`AppViewModel.pillars` works them out only while the page shows, and again when what they read changes. The page's words are in `ui/PillarsText.kt`, apart from how it draws them. Nothing runs in the background, and `widget.json` doesn't change.
+`AppViewModel.pillars` works them out only while the Pillars page or its Targets and choices screen shows, and again when what they read changes. Everything they read from Settings comes as one `PillarPrefs`, built by `Prefs.pillarPrefs()`: the rent, the default account for expenses, the targets with their margins (`PillarTargets`) and a typed monthly spending. Each target is months of spending, a typed amount, or the goals. `PillarsResult.status` says whether a pillar is in range, under or over, measured from the target. The page's words are in `ui/PillarsText.kt`, apart from how it draws them. Nothing runs in the background, and `widget.json` doesn't change.
 
 ## Widgets
 

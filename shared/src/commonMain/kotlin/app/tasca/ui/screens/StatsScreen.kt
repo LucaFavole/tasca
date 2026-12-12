@@ -98,7 +98,7 @@ import kotlin.math.abs
  * figures only while it shows.
  */
 @Composable
-fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit) {
+fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit, onPillarsSettings: () -> Unit) {
     val pillarsOn by vm.pillarsOn.collectAsStateWithLifecycle()
     val pages = StatsPage.entries.filter { it.shows(pillarsOn) }
     val stored by vm.statsPage.collectAsStateWithLifecycle()
@@ -117,7 +117,7 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
                 // With one page, Settings stays beside the ranges, as Stats had it before it had pages.
                 StatsPage.SPENDING -> SpendingPage(vm, listPadding, onCategory, settings.takeIf { pages.size == 1 })
                 StatsPage.NET_WORTH -> NetWorthPage(vm, listPadding)
-                StatsPage.PILLARS -> PillarsPage(vm, listPadding)
+                StatsPage.PILLARS -> PillarsPage(vm, listPadding, onPillarsSettings)
             }
         }
     }

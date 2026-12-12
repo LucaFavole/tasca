@@ -185,7 +185,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
                 netWorthRange = this[NET_WORTH_RANGE]?.let { r -> NetWorthRange.entries.firstOrNull { it.name == r } } ?: d.netWorthRange,
                 statsPage = this[STATS_PAGE]?.let { p -> StatsPage.entries.firstOrNull { it.name == p } } ?: d.statsPage,
                 pillars = this[PILLARS] ?: d.pillars,
-                pillarSpending = this[PILLAR_SPENDING]?.takeIf { it > 0 },
+                pillarSpending = this[PILLAR_SPENDING]?.takeIf { it in 1..Target.MAX_AMOUNT },
                 pillarTargets = d.pillarTargets.let { t ->
                     // Each target and each margin on its own: one that a pillar can't take reads as its default.
                     fun target(p: Pillar) = this[PILLAR_TARGETS.getValue(p)]?.let(Target::decode)?.takeIf { PillarTargets.allows(p, it) } ?: t.of(p)!!
@@ -236,7 +236,7 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
             this[NET_WORTH_RANGE] = p.netWorthRange.name
             this[STATS_PAGE] = p.statsPage.name
             this[PILLARS] = p.pillars
-            putOrRemove(PILLAR_SPENDING, p.pillarSpending?.takeIf { it > 0 })
+            putOrRemove(PILLAR_SPENDING, p.pillarSpending?.takeIf { it in 1..Target.MAX_AMOUNT })
             val targets = p.pillarTargets.valid()
             PILLAR_TARGETS.forEach { (pillar, key) -> this[key] = targets.of(pillar)!!.encode() }
             this[PILLAR_MARGINS] = PillarTargets.TARGETED.joinToString(",") { targets.margin(it).toString() }

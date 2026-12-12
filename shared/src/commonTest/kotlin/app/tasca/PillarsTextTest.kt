@@ -30,6 +30,7 @@ import app.tasca.ui.reason
 import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
 import app.tasca.ui.splitLine
+import app.tasca.ui.statusLine
 import app.tasca.ui.targetsBasis
 import app.tasca.ui.warningWaits
 import kotlinx.datetime.LocalDate
@@ -105,11 +106,42 @@ class PillarsTextTest {
         val r = Pillars.of(
             PillarsInput(listOf(account(1, "Main", 4_200_00), account(2, "Old", 500_00, deleted = true)), emptyList(), emptyMap(), emptyMap(), null, today),
         )
-        assertEquals("Pillars need 3 full months of expenses to set their targets. Until then your cash shows as idle.", targetsBasis(r, hidden = false))
+        assertEquals(
+            "Targets in months need 3 full months of expenses, or a monthly spending typed in Targets and choices. Until then your cash shows as idle.",
+            targetsBasis(r, hidden = false),
+        )
         assertNull(nextSavings(r, hidden = false))
         assertEquals(emptyList(), pillarWarnings(r, hidden = false))
         assertEquals("Your cash, until the pillars have targets to fill.", idleLine(r))
         assertEquals("Deleted, but it still holds money, so its cash is used after your open accounts' cash.", r.why("Old"))
+    }
+
+    @Test fun withoutSpendingATypedAmountStillFillsItsPillar() {
+        val r = Pillars.of(
+            PillarsInput(
+                listOf(account(1, "Main", 6_000_00)), emptyList(), emptyMap(), emptyMap(), null, today,
+                targets = PillarTargets(liquidity = Target.Amount(4_000_00)),
+            ),
+        )
+        assertEquals("Targets in months need 3 full months of expenses, or a monthly spending typed in Targets and choices.", targetsBasis(r, hidden = false))
+        assertEquals("Full", statusLine(r, Pillar.LIQUIDITY, hidden = false))
+        assertNull(statusLine(r, Pillar.EMERGENCY, hidden = false), "its months need the spending")
+        assertEquals("Cash beyond what the first pillars need.", idleLine(r))
+    }
+
+    @Test fun eachPillarSaysWhetherItIsFullInRangeUnderOrOver() {
+        fun liquidity(cents: Long) = PillarsResult(
+            Spending(1_000_00, 6), mapOf(Pillar.LIQUIDITY to 4_000_00L),
+            listOf(SourceShare(PillarSource.Cash(1, "Main", cents, AccountRole(AccountRole.Kind.EVERYDAY)), mapOf(Pillar.LIQUIDITY to cents))),
+        )
+        assertEquals("Full", statusLine(liquidity(4_000_00), Pillar.LIQUIDITY, hidden = false))
+        assertEquals("In range", statusLine(liquidity(3_700_00), Pillar.LIQUIDITY, hidden = false))
+        assertEquals("In range", statusLine(liquidity(3_700_00), Pillar.LIQUIDITY, hidden = true))
+        assertEquals("${eur("1.000")} under", statusLine(liquidity(3_000_00), Pillar.LIQUIDITY, hidden = false))
+        assertEquals("Under", statusLine(liquidity(3_000_00), Pillar.LIQUIDITY, hidden = true))
+        assertEquals("${eur("1.000")} over", statusLine(liquidity(5_000_00), Pillar.LIQUIDITY, hidden = false))
+        assertEquals("Over", statusLine(liquidity(5_000_00), Pillar.LIQUIDITY, hidden = true))
+        assertNull(statusLine(liquidity(5_000_00), Pillar.LONG_TERM, hidden = false))
     }
 
     @Test fun idleCashOfAMonthOrMoreGetsAdviceOnItsCardAndNoBanner() {

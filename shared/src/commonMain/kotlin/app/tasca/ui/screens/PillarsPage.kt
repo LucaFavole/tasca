@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.domain.MonthRecap
 import app.tasca.domain.Pillar
 import app.tasca.domain.PillarSource
+import app.tasca.domain.PillarStatus
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.HoldingKind
@@ -71,6 +73,7 @@ import app.tasca.ui.reason
 import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
 import app.tasca.ui.splitLine
+import app.tasca.ui.statusLine
 import app.tasca.ui.targetsBasis
 import app.tasca.ui.warningWaits
 import app.tasca.ui.title
@@ -89,7 +92,7 @@ import app.tasca.ui.theme.LocalMoneyColors
  * pillars are worked out only while this page shows.
  */
 @Composable
-internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues) {
+internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues, onSettings: () -> Unit) {
     val result by vm.pillars.collectAsStateWithLifecycle()
     val known by vm.pillarsKnown.state.collectAsStateWithLifecycle()
     val hidden = LocalAmountsHidden.current
@@ -102,7 +105,7 @@ internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues) {
             if (known) item { EmptyHint("Nothing to sort yet: an account's balance or an investment shows here, in its pillar.") }
             return@LazyColumn
         }
-        item { Summary(r, hidden) }
+        item { Summary(r, hidden, onSettings) }
         pillarWarnings(r, hidden).forEach { item { Warning(it) } }
         if (r.pending.isNotEmpty()) item { Pending(r) }
         Pillar.entries.forEach { p -> item(p.name) { PillarCard(r, p, hidden) { opened = Opened(p) } } }
@@ -141,7 +144,7 @@ internal fun inkOn(disc: Color): Color = if ((disc.luminance() + 0.05f) * (disc.
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Summary(r: PillarsResult, hidden: Boolean) {
+private fun Summary(r: PillarsResult, hidden: Boolean, onSettings: () -> Unit) {
     SectionCard(
         title = "Your money in pillars",
         action = { if (!hidden) AmountsText(money(r.totalCents, true), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
@@ -159,6 +162,8 @@ private fun Summary(r: PillarsResult, hidden: Boolean) {
             Spacer(Modifier.height(6.dp))
             AmountsText(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
+        // Not a gear: Stats' own opens the app's Settings.
+        TextButton(onClick = onSettings, Modifier.padding(top = 4.dp)) { Text("Targets and choices") }
     }
 }
 
@@ -221,12 +226,13 @@ private fun Pending(r: PillarsResult) {
 private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen: () -> Unit) {
     val color = pillarColor(pillar)
     val amount = r.amount(pillar)
-    val target = r.targets[pillar]?.takeIf { pillar != Pillar.PLANNED }
+    // Planned expenses has a target once there are goals or one is typed.
+    val target = r.targets[pillar]?.takeIf { pillar != Pillar.PLANNED || it > 0 }
     val months = r.months[pillar]
     val share = r.percents()[pillar.ordinal]
     val (figure, under) = when {
         pillar == Pillar.LONG_TERM -> if (hidden) "$share%" to "of what you have" else money(amount, true) to "what is left"
-        pillar == Pillar.PLANNED -> (if (hidden) null else money(amount, true)) to null
+        pillar == Pillar.PLANNED && target == null -> (if (hidden) null else money(amount, true)) to null
         target == null -> (if (hidden) null else money(amount, true)) to "no target yet"
         // A target typed as an amount has no months to say.
         hidden -> "${percentOf(amount, target)}%" to if (months != null) "of $months months" else "of its target"
@@ -250,7 +256,7 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen
                     lead = {
                         Column {
                             Text(pillar.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            val by = if (pillar == Pillar.PLANNED) "No goals yet"
+                            val by = if (pillar == Pillar.PLANNED && target == null) "No goals yet"
                             else filledBy(r, pillar, hidden) ?: if (pillar == Pillar.LONG_TERM) "Nothing invested yet" else "Nothing yet"
                             Text(by, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -284,12 +290,15 @@ private fun Number(n: Int, color: Color) {
     }
 }
 
-/** How far a pillar is from full, or, for the two without a target to fill, what it is for. */
+/**
+ * Where a pillar stands: full or in range within its margin, else how far under or over its target; for a pillar
+ * without a target to fill, what it is for.
+ */
 @Composable
 private fun Status(r: PillarsResult, pillar: Pillar, amount: Long, target: Long?, hidden: Boolean) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     when {
-        pillar == Pillar.PLANNED -> Text(
+        pillar == Pillar.PLANNED && target == null -> Text(
             "Known costs within 10 years, such as a car or a wedding. Goals for them come in a later update.",
             style = MaterialTheme.typography.bodyMedium, color = quiet,
         )
@@ -298,16 +307,19 @@ private fun Status(r: PillarsResult, pillar: Pillar, amount: Long, target: Long?
             style = MaterialTheme.typography.bodyMedium, color = quiet,
         )
         target == null -> Text("Needs ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses", style = MaterialTheme.typography.bodyMedium, color = quiet)
-        r.short(pillar) == 0L -> Row(verticalAlignment = Alignment.CenterVertically) {
-            val full = LocalMoneyColors.current.income
-            Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = full)
-            Spacer(Modifier.width(4.dp))
-            Text("Full", style = MaterialTheme.typography.labelLarge, color = full)
+        else -> {
+            val line = statusLine(r, pillar, hidden).orEmpty()
+            when (r.status(pillar)) {
+                is PillarStatus.Under -> Text(line, style = MaterialTheme.typography.labelLarge, color = LocalMoneyColors.current.expense)
+                is PillarStatus.Over -> Text(line, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                PillarStatus.InRange, null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    val good = LocalMoneyColors.current.income
+                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = good)
+                    Spacer(Modifier.width(4.dp))
+                    Text(line, style = MaterialTheme.typography.labelLarge, color = good)
+                }
+            }
         }
-        else -> AmountsText(
-            if (hidden) "Short" else "${money(r.short(pillar), true)} short",
-            style = MaterialTheme.typography.labelLarge, color = LocalMoneyColors.current.expense,
-        )
     }
 }
 
@@ -355,7 +367,7 @@ private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDis
     val rows = r.sources.filter { part(it) > 0 }.sortedByDescending(::part)
     val total = rows.sumOf(::part)
     val shares = Pillars.percents(rows.map(::part))
-    val target = pillar?.let { r.targets[it] }?.takeIf { pillar != Pillar.PLANNED }
+    val target = pillar?.let { r.targets[it] }?.takeIf { pillar != Pillar.PLANNED || it > 0 }
     val months = pillar?.let { r.months[it] }
     ScrollingSheet(onDismiss) {
         Text(pillar?.title ?: "Idle cash", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
