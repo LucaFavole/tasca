@@ -43,12 +43,12 @@ flowchart TD
     Open["Android intent extras, tasca:// links"] -->|"openRoute"| UI
 ```
 
-- **`AppDb`** (`data/Ledger.kt`) is the Room database, with nine tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote`, `fund` and `net_worth_point`. Amounts are `Long` cents.
+- **`AppDb`** (`data/Ledger.kt`) is the Room database, with ten tables: `account`, `category`, `txn`, `recurring`, `budget`, `holding`, `quote`, `fund`, `net_worth_point` and `goal`. Amounts are `Long` cents.
 - **`LedgerDao`** (`data/Dao.kt`) holds the queries. Reads return `Flow`s, so a screen updates whenever its tables change. `ledgerChanges()` emits on every change to accounts, transactions, regular payments, holdings, prices, fund data or net worth points; the widgets listen to it.
 - **`Ledger`** owns the database. It exposes the DAO as `ledger.dao`, which the view model, the widgets and the typing window use for simple reads and single-row writes, and it adds the operations that need more: a change that touches several rows runs in one write transaction, and it records due regular payments, imports and exports Excel files, and fetches market data. Every market request goes through its `Http` function, so tests hand it a fake. `Ledger.open(builder)` opens the database the same way everywhere. Android uses the phone's own SQLite, which wrote the existing databases, and iOS and the tests use the bundled SQLite.
 - **`Settings`** (`ui/Settings.kt`) is a DataStore file with the theme, the colour theme, the currency, the tax rate on gains, the reminder and its time, the default accounts, whether amounts are hidden, whether the app vibrates, whether the month recap opens by itself, the rent category it leaves out, the month whose recap was seen and the month whose confetti played, what each balance widget shows, the price fetches tried for the day's net worth point, the lines and the range of the net worth chart in Stats, the Stats page last shown, and whether the four pillars are on. On Android its keys are those of the SharedPreferences file that earlier versions wrote.
 - **`AppViewModel`** turns the DAO's flows into `StateFlow`s for the screens. It also holds what the screens share, such as Home's period and filters, and starts the work that does not belong to one screen: refreshing prices and fund data, Excel import and export, and recording due regular payments when it starts.
-- **`TascaUi`** (`ui/TascaUi.kt`) is the Compose UI: a `NavHost` with four tabs (Home, Accounts, Stats, Investments) and the routes `plan`, `txn`, `holding`, `category`, `recurring`, `settings`, `categories` and `recap`. Each screen is in `ui/screens`. `recap` is last month's full-screen recap: `TascaUi` opens it over Home on or after the 1st, once Home shows, while Settings' switch is on and the month isn't seen, but never beneath a link, a widget's screen or a quick add: those hold it (`AppViewModel.holdRecap`) until the app next comes back from the background on its own (`releaseRecap`, from `MainActivity` and `IosApp`). Settings › Month recap opens it whatever the date. Its pages come from `monthReview` (`domain/MonthReview.kt`), each only when it has data.
+- **`TascaUi`** (`ui/TascaUi.kt`) is the Compose UI: a `NavHost` with four tabs (Home, Accounts, Stats, Investments) and the routes `plan`, `txn`, `holding`, `category`, `recurring`, `settings`, `categories`, `recap` and `goals`. Each screen is in `ui/screens`. Nothing opens `goals` yet: the Pillars page's Planned expenses card will. `recap` is last month's full-screen recap: `TascaUi` opens it over Home on or after the 1st, once Home shows, while Settings' switch is on and the month isn't seen, but never beneath a link, a widget's screen or a quick add: those hold it (`AppViewModel.holdRecap`) until the app next comes back from the background on its own (`releaseRecap`, from `MainActivity` and `IosApp`). Settings › Month recap opens it whatever the date. Its pages come from `monthReview` (`domain/MonthReview.kt`), each only when it has data.
 - **`Platform`** (`ui/Platform.kt`) is what the shared screens need from the phone: the receipt scanner, the file pickers for import and export, and the notification permission. `AndroidPlatform` (in `app/`) and `IosPlatform` (in `iosMain`) implement it.
 
 ### Start-up on each phone
@@ -69,6 +69,12 @@ An Excel import is the one way to change a past point: a day in the file's "Net 
 - Android's daily job takes the point of the day it was booked for, even when Doze runs it after midnight. It waits for a take that is running, ignores the hour between tries, and stores the point with the prices already stored when its fetch fails or no try is left.
 - On iPhone, a day the app is not opened has no point.
 - Fund data is never fetched here.
+
+### Goals
+
+A goal (`goal`) is a planned expense: a name, an amount and the month it is needed by (`due`, stored as text such as `2027-09`). Goals are kept in order of importance (`position`), and `goalsFlow()` lists them in that order, done ones included. On the Goals screen (`GoalsScreen`), a goal moves by dragging its handle, or with Move up and Move down from TalkBack or VoiceOver. The order is saved once, when the goal is let go, by `Ledger.moveGoals`, which rewrites the positions in one transaction. A done goal keeps its position among the others, so marking it not done puts it back where it was. A new goal goes last. Backups find goals by name, so `Ledger.saveGoal` refuses a name another goal has in any case. Deleting a goal offers Undo, which puts it back in its place through `saveGoal`, so not while another goal has taken its name.
+
+The backup's "Goals" sheet has a goal's name, amount, month, order and whether it is done. Its month is written as text such as `2027-09`, and a date in that month reads too, since a spreadsheet turns a retyped `2027-09` into a date; a number counts as a date only from 2000 on, so a year typed alone is reported as unreadable. Its amount reads as the Goals screen reads a typed one, and Done reads `yes` or `TRUE` in any case. An import finds goals by name, in any case. A goal the phone has takes the file's amount, month and done but keeps its place, so an old backup doesn't undo reordering done since. The file's other goals go after, in its order. Importing the same backup again changes nothing. The import message says how many goals it added and replaced.
 
 ### The daily job
 
@@ -177,7 +183,7 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 
 ## Database versions
 
-`AppDb` is at version 6. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
+`AppDb` is at version 7. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
 
 | Version | Change | Migration |
 | --- | --- | --- |
@@ -187,8 +193,9 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | 4 | `account` gets `code`, filled with `A` and the account id. | `AutoMigration(3, 4)` with `AccountCodes` |
 | 5 | New table `fund`, for the investment breakdown, with separate columns for Yahoo's data, extraETF's data and what the user typed. App version 1.1. | `AutoMigration(4, 5)` |
 | 6 | New table `net_worth_point`, for the daily net worth point. | `AutoMigration(5, 6)` |
+| 7 | New table `goal`, for planned expenses. | `AutoMigration(6, 7)` |
 
-`UpgradeTest` (`shared/src/jvmTest`) builds version 3, 4 and 5 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
+`UpgradeTest` (`shared/src/jvmTest`) builds version 3 to 6 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
 
 To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrationSpec` for a renamed or deleted column), build once so Room exports the new schema, commit that file, and extend `UpgradeTest`. Never edit an exported schema or a migration that has shipped.
 

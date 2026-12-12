@@ -93,6 +93,7 @@ import app.tasca.ui.screens.CategoryScreen
 import app.tasca.ui.screens.EditHoldingScreen
 import app.tasca.ui.screens.EditRecurringScreen
 import app.tasca.ui.screens.EditTxnScreen
+import app.tasca.ui.screens.GoalsScreen
 import app.tasca.ui.screens.HomeScreen
 import app.tasca.ui.screens.PlanScreen
 import app.tasca.ui.screens.PillarsSettingsScreen
@@ -120,6 +121,9 @@ internal const val PILLARS_ROUTE = "pillars"
 
 /** The [TascaUi] route the net worth widget opens: Stats, on its Net worth page; with the chart off, just the app. */
 const val NET_WORTH_ROUTE = "stats/networth"
+
+/** The goals for planned expenses. Nothing opens it yet: the Pillars page's Planned expenses card will. */
+internal const val GOALS_ROUTE = "goals"
 
 /**
  * The whole app, the same on every phone. Setting [openRoute] opens that screen, such as "txn" for the keypad,
@@ -316,6 +320,7 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                 }
                 composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
                 composable(PILLARS_ROUTE) { PillarsSettingsScreen(vm) { nav.popBackStack() } }
+                composable(GOALS_ROUTE) { ShowAmounts { GoalsScreen(vm) { nav.popBackStack() } } }
             }
         }
     }
