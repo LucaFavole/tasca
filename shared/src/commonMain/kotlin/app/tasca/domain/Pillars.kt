@@ -1,7 +1,6 @@
 package app.tasca.domain
 
 import app.tasca.data.AccountBalance
-import app.tasca.data.AccountHabit
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
@@ -20,29 +19,27 @@ enum class Pillar { LIQUIDITY, EMERGENCY, PLANNED, LONG_TERM }
 enum class Confidence { SURE, LIKELY, GUESS }
 
 /**
- * Monthly spending: the middle of [months] complete months' expenses without rent, plus their rent on average
- * ([rentCents], included in [cents]).
+ * Monthly spending: the middle of [months] complete months' expenses without rent, plus the rent of the months logged
+ * on average ([rentCents], included in [cents]).
  */
 data class Spending(val cents: Long, val months: Int, val rentCents: Long = 0)
 
 /**
- * What an account is, from its habits over the last complete months: it paid [sharePct] of the expenses, by number,
- * and received a transfer in [transferMonths] of those months.
+ * What an account is for the pillars. Which account pays the expenses has nothing to do with them, so nothing is
+ * guessed from it: the everyday account is the default account for expenses picked in Settings ([fromSettings]), or
+ * else the first in the list with money.
  */
-data class AccountRole(val kind: Kind, val confidence: Confidence, val sharePct: Int, val transferMonths: Int) {
+data class AccountRole(val kind: Kind, val fromSettings: Boolean = false) {
     enum class Kind {
-        /** It pays the most expenses: it fills Liquidity first. */
+        /** The default account for expenses, or the first in the list with money: it fills Liquidity first. */
         EVERYDAY,
 
-        /** It pays little: it fills the emergency fund and planned expenses first. Sure when money is moved into it regularly. */
-        SAVINGS,
-
-        /** A second account that pays a fair part of the expenses, such as a card. */
+        /** Any other account: its cash fills the pillars in the order of the list, after the everyday account's. */
         OTHER,
 
         /**
-         * It holds investments and pays little, such as a broker's account: money moved into it is for investing, not
-         * saving. Its cash still fills the pillars, after every other account's.
+         * It holds investments, such as a broker's account: its cash comes after every other account's. Below zero, its
+         * balance is short of what its investments cost, and they cover it.
          */
         INVESTMENT,
 
@@ -85,7 +82,7 @@ sealed interface PillarSource {
 
     /**
      * The cash of an account: its balance less what the holdings bought from it cost. A [deleted] account that still
-     * holds money counts, as it does in the net worth, and pays nothing, so it reads as savings.
+     * holds money counts, as it does in the net worth, after the open ones.
      */
     data class Cash(val accountId: Long, val name: String, override val cents: Long, val role: AccountRole, val deleted: Boolean = false) : PillarSource
 
@@ -102,12 +99,12 @@ sealed interface PillarSource {
 data class SourceShare(val source: PillarSource, val inPillar: Map<Pillar, Long>, val idleCents: Long = 0, val debtCents: Long = 0)
 
 /**
- * What the pillars are worked out from: every account's balance (deleted ones too, as the net worth counts them),
- * their [habits] over [Pillars.habitWindow], the holdings with their quotes and fund data, and the [spending].
+ * What the pillars are worked out from: every account's balance in the order of the list (deleted ones too, as the
+ * net worth counts them), the holdings with their quotes and fund data, the [spending], and the [defaultAccount] for
+ * expenses picked in Settings, if any.
  */
 data class PillarsInput(
     val accounts: List<AccountBalance>,
-    val habits: List<AccountHabit>,
     val holdings: List<Holding>,
     val quotes: Map<String, Quote>,
     val funds: Map<String, Fund>,
@@ -117,6 +114,7 @@ data class PillarsInput(
     val emergencyMonths: Int = Pillars.EMERGENCY_MONTHS,
     /** What the goals of the next 10 years add up to: Planned expenses' target. */
     val plannedCents: Long = 0,
+    val defaultAccount: Long? = null,
 )
 
 /**
@@ -152,12 +150,18 @@ data class PillarsResult(
 
     /**
      * Liquidity or the emergency fund is short while money is invested long-term, though the pillars fill in order.
-     * Not said while a holding is [pending]: counted as cash, it could fill them.
+     * Not said while it [waits][investedWhileShortWaits].
      */
-    val investedWhileShort: Boolean get() = shortWhileInvested && pending.isEmpty()
+    val investedWhileShort: Boolean get() = shortWhileInvested && !investedWhileShortWaits
 
-    /** [investedWhileShort] would be said, but waits for the [pending] holdings. */
-    val investedWhileShortWaits: Boolean get() = shortWhileInvested && pending.isNotEmpty()
+    /**
+     * [investedWhileShort] would be said, but the [pending] holdings that fund data could still settle are enough to
+     * fill what Liquidity and the emergency fund are short of, were they cash. One extraETF already calls something
+     * else doesn't count: extraETF is sure, and only a choice by hand could make it cash.
+     */
+    val investedWhileShortWaits: Boolean
+        get() = shortWhileInvested &&
+            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= short(Pillar.LIQUIDITY) + short(Pillar.EMERGENCY)
 
     /** How much more than everything counted the first three pillars need; 0 when there is enough. */
     val beyondCents: Long get() = (targets.values.sum() - totalCents).coerceAtLeast(0)
@@ -173,22 +177,12 @@ data class PillarsResult(
 }
 
 /**
- * Sorts money into Coletti's four pillars by itself: from the spending, the accounts' habits and the holdings' fund
- * data, each choice with how sure it is and what it rests on.
+ * Sorts money into Coletti's four pillars by itself: from the spending, the accounts' order and the holdings' fund
+ * data, each holding's call with how sure it is and what it rests on.
  */
 object Pillars {
     const val LIQUIDITY_MONTHS = 3
     const val EMERGENCY_MONTHS = 6
-
-    /** The everyday account is sure when it pays at least this percent of the expenses, by number. */
-    const val EVERYDAY_PCT = 60
-
-    /**
-     * An account paying less than this percent of the expenses, by number, is savings: sure with a transfer in for
-     * [SAVINGS_TRANSFER_MONTHS] of the months. Holding investments, it is an investment account instead.
-     */
-    const val SAVINGS_PCT = 20
-    const val SAVINGS_TRANSFER_MONTHS = 4
 
     /** A fund at least this much cash is a money market fund; at least this much bonds, a bond fund. */
     const val CASH_SHARE = 0.9
@@ -206,12 +200,6 @@ object Pillars {
         return month.minus(MonthRecap.LOOKBACK_MONTHS, DateTimeUnit.MONTH).firstDay to month.minus(1, DateTimeUnit.MONTH).lastDay
     }
 
-    /** The days `dao.accountHabits` reads: the 6 complete months before [today]'s. */
-    fun habitWindow(today: LocalDate): Pair<LocalDate, LocalDate> {
-        val month = today.yearMonth
-        return month.minus(MonthRecap.USUAL_MONTHS, DateTimeUnit.MONTH).firstDay to month.minus(1, DateTimeUnit.MONTH).lastDay
-    }
-
     /** The expense categories a trade books into, which are investment costs rather than living ones: fees, tax and losses. */
     fun tradeCategories(categories: List<Category>): Set<Long> {
         val names = setOf(Defaults.FEES, Defaults.TAX, Defaults.LOSSES).map { it.lowercase() }
@@ -222,51 +210,41 @@ object Pillars {
      * The monthly spending, from [rows] as `dao.categoryMonths` gives them for every account over [spendingWindow],
      * the [excluded] categories left out. Its months are those before [today]'s that the month recap would take a
      * usual month from: the last 6 well-logged ones of the 12 before it, so a month logged only in part doesn't count.
-     * It is the middle of those months without the [rent] category, plus their rent on average: rent paid every few
-     * months would otherwise land the middle between a month with it and one without. Null with fewer than 3 months.
+     * It is the middle of those months without the [rent] category (none when null), plus the rent of the 12 months on
+     * average, from the first month with an expense: rent paid every few months would otherwise land the middle
+     * between a month with it and one without, and rent paid once a year would fall outside the 6. Null with fewer
+     * than 3 months.
      */
-    fun spending(rows: List<CategoryMonth>, excluded: Set<Long>, today: LocalDate, rent: Long? = null): Spending? {
+    fun spending(rows: List<CategoryMonth>, excluded: Set<Long>, today: LocalDate, rent: Long?): Spending? {
         val byMonth = rows.filter { it.categoryId !in excluded }.groupBy { it.month }
         fun of(month: kotlinx.datetime.YearMonth) = byMonth[month.toString()].orEmpty()
         val months = MonthRecap.usualMonths(today.yearMonth) { m -> of(m).sumOf { it.count } }?.months.orEmpty()
         if (months.size < MonthRecap.MIN_USUAL_MONTHS) return null
-        val rentCents = months.sumOf { m -> of(m).filter { it.categoryId == rent }.sumOf { it.totalCents } } / months.size
+        val window = (1..MonthRecap.LOOKBACK_MONTHS).map { today.yearMonth.minus(it, DateTimeUnit.MONTH) }
+        val logged = window.filter { m -> window.any { it <= m && of(it).isNotEmpty() } }
+        val rentCents = logged.sumOf { m -> of(m).filter { it.categoryId == rent }.sumOf { it.totalCents } } / logged.size.coerceAtLeast(1)
         val middle = MonthRecap.medianCents(months.map { m -> of(m).filter { it.categoryId != rent }.sumOf { it.totalCents } })
         return Spending(middle + rentCents, months.size, rentCents)
     }
 
     /**
-     * Each account's role, by id, from how many expenses it paid ([paid]), how often money came in ([habits]) and
-     * whether it holds investments ([investing]); its [cash] below zero makes it a debt. The everyday account has
-     * cash: a card paid off every month, at zero, isn't. With no [spending], or no account with cash paying any, a
-     * guess. Expenses count by number, not amount: rent paid now and then from a savings account doesn't make it the
-     * everyday one.
+     * Each account's role, by id, [ordered] as the pillars take them. An account whose [cash] is below zero is a debt,
+     * unless it holds investments ([investing]), which cover it. The everyday account is the [defaultAccount] for
+     * expenses while it is open and has cash, else the first open account with cash.
      */
-    private fun roles(
-        accounts: List<AccountBalance>, habits: Map<Long, AccountHabit>, paid: Map<Long, Long>, cash: Map<Long, Long>,
-        investing: Set<Long>, spending: Spending?,
-    ): Map<Long, AccountRole> {
-        val total = paid.values.sum()
-        val everyday = accounts.sortedWith(byExpenses(paid)).firstOrNull { cash.getValue(it.id) > 0 && paid.getValue(it.id) > 0 }
-        return accounts.associate { a ->
-            // Rounded down, so the share shown and the one the thresholds read are the same number.
-            val share = if (total > 0) (paid.getValue(a.id) * 100 / total).toInt() else 0
-            val months = habits[a.id]?.transferMonths ?: 0
-            fun role(kind: AccountRole.Kind, sure: Confidence) = AccountRole(kind, sure, share, months)
+    private fun roles(ordered: List<AccountBalance>, cash: Map<Long, Long>, investing: Set<Long>, defaultAccount: Long?): Map<Long, AccountRole> {
+        fun usable(a: AccountBalance) = !a.deleted && cash.getValue(a.id) > 0
+        val chosen = ordered.firstOrNull { it.id == defaultAccount && usable(it) }
+        val everyday = chosen ?: ordered.firstOrNull(::usable)
+        return ordered.associate { a ->
             a.id to when {
-                cash.getValue(a.id) < 0 -> role(AccountRole.Kind.DEBT, Confidence.SURE)
-                spending == null || everyday == null -> role(AccountRole.Kind.OTHER, Confidence.GUESS)
-                a.id == everyday.id -> role(AccountRole.Kind.EVERYDAY, if (share >= EVERYDAY_PCT) Confidence.SURE else Confidence.LIKELY)
-                share >= SAVINGS_PCT -> role(AccountRole.Kind.OTHER, Confidence.SURE)
-                a.id in investing -> role(AccountRole.Kind.INVESTMENT, Confidence.SURE)
-                months >= SAVINGS_TRANSFER_MONTHS -> role(AccountRole.Kind.SAVINGS, Confidence.SURE)
-                else -> role(AccountRole.Kind.SAVINGS, Confidence.LIKELY)
+                cash.getValue(a.id) < 0 -> AccountRole(if (a.id in investing) AccountRole.Kind.INVESTMENT else AccountRole.Kind.DEBT)
+                a.id == everyday?.id -> AccountRole(AccountRole.Kind.EVERYDAY, fromSettings = chosen != null)
+                a.id in investing -> AccountRole(AccountRole.Kind.INVESTMENT)
+                else -> AccountRole(AccountRole.Kind.OTHER)
             }
         }
     }
-
-    /** The accounts that paid the most expenses first; on a tie, the one added first. */
-    private fun byExpenses(paid: Map<Long, Long>) = compareByDescending<AccountBalance> { paid.getValue(it.id) }.thenBy { it.id }
 
     /**
      * What a holding is, from its [fund] data, else its [name]:
@@ -323,23 +301,26 @@ object Pillars {
 
     /**
      * The pillars of [input]. Each account's cash and each holding is a source, and the cascade fills, in order:
-     * 1. the debts, from account cash, the accounts that pay the most expenses first, then from cash-like holdings,
-     *    then from the other holdings, so that what the pillars hold adds up to the net worth while it is above zero;
-     * 2. Liquidity, from account cash, the accounts that pay the most expenses first, then from cash-like holdings;
-     * 3. the emergency fund, from cash-like holdings first, then account cash, the accounts that pay the least first;
+     * 1. the debts, from account cash, the everyday account first, then from cash-like holdings,
+     *    then from the other holdings, so that what the pillars hold adds up to the net worth while it is above zero.
+     *    An account below zero that holds investments is covered by them first, long-term ones before cash-like ones,
+     *    so that the emergency fund keeps its money market fund: its balance is short of what they cost;
+     * 2. Liquidity, from account cash, the everyday account first, then from cash-like holdings;
+     * 3. the emergency fund, from cash-like holdings first, then account cash, the everyday account last;
      * 4. Planned expenses, from the account cash left, then the cash-like holdings left.
-     * Investment accounts' cash comes after every other account's. What is left of the cash is idle, never long-term;
+     * Accounts come in the order of the list, investment accounts' after every other's. What is left of the cash is
+     * idle, never long-term;
      * what is left of every other holding is long-term. One source can end up in several pillars.
      */
     fun of(input: PillarsInput): PillarsResult {
         val invested = input.holdings.groupBy { it.accountId }.mapValues { (_, hs) -> hs.sumOf { it.investedCents } }
         val cash = input.accounts.associate { it.id to it.balanceCents - (invested[it.id] ?: 0) }
-        val habits = input.habits.associateBy { it.accountId }
-        val paid = input.accounts.associate { a -> a.id to if (a.deleted) 0L else habits[a.id]?.expenses?.toLong()?.coerceAtLeast(0) ?: 0L }
         val investing = input.holdings.mapTo(HashSet()) { it.accountId }
-        val roles = roles(input.accounts, habits, paid, cash, investing, input.spending)
+        // The list's order, deleted accounts after the open ones and investment accounts after the others.
+        val ordered = input.accounts.sortedWith(compareBy<AccountBalance> { it.id in investing }.thenBy { it.deleted })
+        val roles = roles(ordered, cash, investing, input.defaultAccount)
 
-        val accounts = input.accounts.filter { cash.getValue(it.id) != 0L }
+        val accounts = ordered.filter { cash.getValue(it.id) != 0L }
         val sources: List<PillarSource> = accounts.map { PillarSource.Cash(it.id, it.name, cash.getValue(it.id), roles.getValue(it.id), it.deleted) } +
             input.holdings.mapNotNull { h ->
                 val quote = input.quotes[h.symbol]
@@ -358,9 +339,10 @@ object Pillars {
         val inPillar = sources.map { mutableMapOf<Pillar, Long>() }
         val debt = LongArray(sources.size)
         val positive = accounts.indices.filter { left[it] > 0 }
-        fun investment(i: Int) = roles.getValue(accounts[i].id).kind == AccountRole.Kind.INVESTMENT
-        val spendersFirst = positive.sortedWith(compareBy<Int> { investment(it) }.thenBy(byExpenses(paid)) { accounts[it] })
-        val saversFirst = positive.sortedWith(compareBy<Int> { investment(it) }.thenBy { paid.getValue(accounts[it].id) }.thenBy { accounts[it].id })
+        fun kind(i: Int) = roles.getValue(accounts[i].id).kind
+        // In the list's order, which already has investment accounts last; the everyday account first or last.
+        val everydayFirst = positive.sortedBy { kind(it) != AccountRole.Kind.EVERYDAY }
+        val everydayLast = positive.sortedBy { if (kind(it) == AccountRole.Kind.INVESTMENT) 2 else if (kind(it) == AccountRole.Kind.EVERYDAY) 1 else 0 }
         val (cashLike, longTerm) = sources.indices.filter { sources[it] is PillarSource.Held && left[it] > 0 }
             .partition { (sources[it] as PillarSource.Held).kind.kind == HoldingKind.Kind.CASH_LIKE }
 
@@ -376,12 +358,17 @@ object Pillars {
             }
             return still
         }
-        take(-accounts.sumOf { cash.getValue(it.id).coerceAtMost(0) }, spendersFirst + cashLike + longTerm) { i, part -> debt[i] += part }
+        val holdingAccount = input.holdings.associate { it.id to it.accountId }
+        fun heldBy(accountId: Long, from: List<Int>) = from.filter { holdingAccount[(sources[it] as PillarSource.Held).holdingId] == accountId }
+        val owed = accounts.filter { cash.getValue(it.id) < 0 }.sumOf { a ->
+            take(-cash.getValue(a.id), heldBy(a.id, longTerm) + heldBy(a.id, cashLike)) { i, part -> debt[i] += part }
+        }
+        take(owed, everydayFirst + cashLike + longTerm) { i, part -> debt[i] += part }
         fun fill(pillar: Pillar, from: List<Int>) = take(targets.getValue(pillar), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
         if (spending != null) {
-            fill(Pillar.LIQUIDITY, spendersFirst + cashLike)
-            fill(Pillar.EMERGENCY, cashLike + saversFirst)
-            fill(Pillar.PLANNED, saversFirst + cashLike)
+            fill(Pillar.LIQUIDITY, everydayFirst + cashLike)
+            fill(Pillar.EMERGENCY, cashLike + everydayLast)
+            fill(Pillar.PLANNED, everydayLast + cashLike)
         }
         for (i in longTerm) {
             if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = left[i]

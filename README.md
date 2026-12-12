@@ -22,7 +22,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - Stats has two pages, picked at its top, and opens on the one you used last. A third, Pillars, comes with Settings › Four pillars.
 - Spending covers a range of months, for all accounts or one: income and expenses, saving rate, how long your cash would last, what each category cost in the month you tap, and a category's history month by month.
 - Net worth is a chart of your net worth over time from the daily record: net worth, cash, invested and gain or loss, each turned on or off, over the last year, 5 or 10 years or all of it. A finger along the chart shows each day's figures.
-- Pillars sorts your money into Paolo Coletti's four pillars by itself: liquidity, an emergency fund, planned expenses and long-term investments. It reads which account pays most of your expenses, which gets money moved in, which holds investments and what each fund holds, and says why for each one.
+- Pillars sorts your money into Paolo Coletti's four pillars by itself: liquidity, an emergency fund, planned expenses and long-term investments. It starts from your default account for expenses, keeps investment accounts' cash for last, reads what each fund holds, and says why for each one.
 
 **Quick entry**
 - Voice entry in Italian, through the phone's speech recognizer.

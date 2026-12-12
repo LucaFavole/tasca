@@ -85,12 +85,12 @@ On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the reg
 
 ### The four pillars
 
-While Settings › Four pillars is on, Stats has a Pillars page. `LedgerDao.pillars(day, rent)` (`data/PillarsData.kt`) combines every account's balance, the holdings with their prices and fund data, the expenses of the 12 complete months before and each account's habits over the last 6 (`accountHabits`: how many expenses it paid, and in how many months money was moved into it), without the categories a trade books into. `Pillars.of` (`domain/Pillars.kt`) is pure:
-- the monthly spending is the middle of the months the month recap takes its usual month from, without the rent category the recap uses, plus that rent on average;
-- each account's cash and each holding is a source, sorted by what its habits or fund data say, with how sure that is. Accounts are ranked by how many expenses they pay, and one that holds investments is an investment account, whose cash comes last;
+While Settings › Four pillars is on, Stats has a Pillars page. `LedgerDao.pillars(day, rent, defaultAccount)` (`data/PillarsData.kt`) combines every account's balance, the holdings with their prices and fund data, and the expenses of the 12 complete months before, without the categories a trade books into. `Pillars.of` (`domain/Pillars.kt`) is pure:
+- the monthly spending is the middle of the months the month recap takes its usual month from, without the rent category the recap uses, plus that rent averaged over the 12 months, from the first month with an expense;
+- each account's cash and each holding is a source. The everyday account is Settings' default account for expenses, else the first account in the list with money. The others follow the list's order, and an account that holds investments comes last; below zero, its own investments cover it. Each holding is sorted by its fund data, with how sure that is;
 - a cascade fills Liquidity, the emergency fund and planned expenses in that order, and one source can be in several;
 - the cash left is idle, never long-term, and every other holding is long-term;
-- a holding that may be a money market fund, by its name or Yahoo's data alone, is pending: it counts as long-term, and the warning about investing while a pillar is short waits for it.
+- a holding that may be a money market fund, by its name or Yahoo's data alone, is pending and counts as long-term. While the pending funds that fund data could still settle are enough to fill what Liquidity and the emergency fund are short of, the warning about investing while a pillar is short waits. One whose name says money market while extraETF says otherwise is pending too, but doesn't hold the warning back, as extraETF is sure.
 
 `AppViewModel.pillars` works them out only while the page shows, and again when what they read changes. The page's words are in `ui/PillarsText.kt`, apart from how it draws them. Nothing runs in the background, and `widget.json` doesn't change.
 

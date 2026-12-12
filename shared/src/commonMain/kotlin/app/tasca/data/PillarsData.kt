@@ -13,27 +13,25 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /**
- * The four pillars on [today], worked out again whenever what they read changes: every account's balance, the
- * holdings with their prices and fund data, the spending over [Pillars.spendingWindow] and the accounts' habits over
- * [Pillars.habitWindow], both without the categories a trade books into. The spending averages the category [rent]
- * picks, as the month recap leaves it out.
+ * The four pillars on [today], worked out again whenever what they read changes: every account's balance in the
+ * order of the list, the holdings with their prices and fund data, and the spending over [Pillars.spendingWindow],
+ * without the categories a trade books into. The spending averages the category [rent] picks, which the month recap
+ * leaves out. The everyday account is [defaultAccount], the default account for expenses picked in Settings, if any.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-fun LedgerDao.pillars(today: kotlinx.datetime.LocalDate, rent: RentChoice): Flow<PillarsResult> {
+fun LedgerDao.pillars(today: kotlinx.datetime.LocalDate, rent: RentChoice, defaultAccount: Long?): Flow<PillarsResult> {
     val (from, to) = Pillars.spendingWindow(today)
-    val (habitsFrom, habitsTo) = Pillars.habitWindow(today)
     return categoriesFlow().map { Pillars.tradeCategories(it) to rentCategory(rent, it)?.id }.distinctUntilChanged().flatMapLatest { (trade, rentId) ->
         combine(
             categoryMonths(from, to, null),
-            accountHabits(habitsFrom, habitsTo, trade.toList()),
             balances(),
             holdingsFlow(),
             combine(quotesFlow(), fundsFlow(), ::Pair),
-        ) { months, habits, accounts, holdings, (quotes, funds) ->
+        ) { months, accounts, holdings, (quotes, funds) ->
             Pillars.of(
                 PillarsInput(
-                    accounts, habits, holdings, quotes.associateBy { it.symbol }, funds.associateBy { it.symbol },
-                    Pillars.spending(months, trade, today, rentId), today,
+                    accounts, holdings, quotes.associateBy { it.symbol }, funds.associateBy { it.symbol },
+                    Pillars.spending(months, trade, today, rentId), today, defaultAccount = defaultAccount,
                 ),
             )
         }

@@ -114,17 +114,19 @@ internal fun sharesSpoken(r: PillarsResult): String {
 
 /**
  * What fills [pillar], in a line under its name: the holdings by name, then how much of it is account cash, as a
- * share of the pillar while amounts are [hidden].
+ * share of the pillar while amounts are [hidden]. Beside a holding, the share stays between 1% and 99%, so that it
+ * never reads as none or all of the pillar.
  */
 internal fun filledBy(r: PillarsResult, pillar: Pillar, hidden: Boolean): String? {
     val parts = r.sources.filter { (it.inPillar[pillar] ?: 0) > 0 }
+    val held = parts.mapNotNull { (it.source as? PillarSource.Held)?.name }
     val cash = parts.filter { it.source is PillarSource.Cash }.sumOf { it.inPillar[pillar] ?: 0 }
     val inAccounts = when {
         cash <= 0 -> null
-        hidden -> "${Pillars.percents(listOf(cash, r.amount(pillar) - cash)).first()}% in accounts"
+        hidden -> Pillars.percents(listOf(cash, r.amount(pillar) - cash)).first().let { if (held.isEmpty()) it else it.coerceIn(1, 99) }.let { "$it% in accounts" }
         else -> "${Money.format(cash, true)} in accounts"
     }
-    return (parts.mapNotNull { (it.source as? PillarSource.Held)?.name } + listOfNotNull(inAccounts)).joinToString(" · ").ifEmpty { null }
+    return (held + listOfNotNull(inAccounts)).joinToString(" · ").ifEmpty { null }
 }
 
 /**
@@ -132,21 +134,23 @@ internal fun filledBy(r: PillarsResult, pillar: Pillar, hidden: Boolean): String
  * long-term meanwhile, and what would settle it. It asks nothing, as the page can't take an answer yet.
  */
 internal fun pendingLine(h: PillarSource.Held): String {
-    val update = Features.investmentBreakdown
-    val settle = if (update) "If extraETF has data for it, Update fund data on Investments settles it" else "A choice for it comes in a later update"
+    val settle = if (Features.investmentBreakdown) "Update fund data on Investments may settle it. Until then it counts as long-term."
+    else "For now it counts as long-term; you'll be able to choose in a later update."
     return when {
+        // extraETF is sure, so only a choice by hand could settle it.
+        h.kind.clue == HoldingKind.Clue.EXTRA_ETF ->
+            "Its name says money market, but extraETF says it isn't, so it counts as long-term. You'll be able to choose in a later update."
         (h.kind.suggestion as? HoldingKind.Suggestion.CashLike)?.clue == HoldingKind.Clue.YAHOO ->
-            "Yahoo reads it as mostly cash, which can be only what backs a fund. $settle; until then it counts as long-term."
-        h.kind.clue == HoldingKind.Clue.NAME -> "Its name says money market. $settle; until then it counts as long-term."
-        else -> "Its name says money market, though its fund data doesn't, so it counts as long-term. A choice for it comes in a later update."
+            "Yahoo lists it as mostly cash, but for some funds that cash only backs other assets. $settle"
+        else -> "Its name says money market, so it may be cash. $settle"
     }
 }
 
 /** Under the [PillarsResult.pending] holdings, when the warning about investing while a pillar is short waits for them. */
 internal fun warningWaits(r: PillarsResult): String? {
     if (!r.investedWhileShortWaits) return null
-    val (they, would) = if (r.pending.size == 1) "it" to "it" else "they" to "them"
-    return "Counted as cash, $they would fill the first pillars, so the warning about investing while a pillar is short waits for $would."
+    val they = if (r.pending.count { it.kind.clue != HoldingKind.Clue.EXTRA_ETF } == 1) "it is cash, it" else "they are cash, they"
+    return "If $they may fill your first pillars, so the warning about investing while one is short waits."
 }
 
 /**
@@ -154,7 +158,8 @@ internal fun warningWaits(r: PillarsResult): String? {
  * also paying other accounts' debts, or left idle, says so.
  */
 internal fun places(share: SourceShare): String {
-    val where = if (share.source.cents < 0) listOf("Debt")
+    val below = (share.source as? PillarSource.Cash)?.role?.kind == AccountRole.Kind.INVESTMENT
+    val where = if (share.source.cents < 0) listOf(if (below) "Below zero, covered by its investments" else "Debt")
     else Pillar.entries.filter { (share.inPillar[it] ?: 0) > 0 }.map { it.title } +
         listOfNotNull("Pays debts".takeIf { share.debtCents > 0 }, "Idle".takeIf { share.idleCents > 0 })
     return share.source.what + " · " + where.joinToString(", ")
@@ -180,55 +185,34 @@ internal fun splitLine(share: SourceShare, pillar: Pillar?, hidden: Boolean): St
 
 /** How a pillar fills, under what fills it; null for idle cash, which is what is left. */
 internal fun howItFills(pillar: Pillar?): String? = when (pillar) {
-    Pillar.LIQUIDITY -> "Liquidity takes the cash of the accounts that pay most of your expenses first, then money market funds."
-    Pillar.EMERGENCY -> "The emergency fund takes money market funds first, then the cash of the accounts that pay the fewest of your expenses."
-    Pillar.PLANNED -> "Planned expenses take the cash left, savings first, then money market funds."
+    Pillar.LIQUIDITY -> "Liquidity takes your everyday account's cash first, then your other accounts', in the order of your list, then money market funds."
+    Pillar.EMERGENCY -> "The emergency fund takes money market funds first, then your accounts' cash in the order of your list, your everyday account last."
+    Pillar.PLANNED -> "Planned expenses take the cash left, in the same order, then money market funds."
     Pillar.LONG_TERM -> "Long-term holds every investment that isn't counted as cash: stocks, bonds and mixed funds."
     null -> null
 }
 
-/** Why [source], one of [r]'s, is where it is, in a sentence or two without amounts. */
-internal fun reason(source: PillarSource, r: PillarsResult): String = when (source) {
-    is PillarSource.Cash -> cashReason(source, r)
+/** Why [source] is where it is, in a sentence or two without amounts. */
+internal fun reason(source: PillarSource): String = when (source) {
+    is PillarSource.Cash -> cashReason(source)
     is PillarSource.Held -> heldReason(source)
 }
 
-private fun cashReason(c: PillarSource.Cash, r: PillarsResult): String {
-    val role = c.role
-    val pays = if (role.sharePct == 0) "Under 1% of your expenses are paid from it" else "${role.sharePct}% of your expenses are paid from it"
+private fun cashReason(c: PillarSource.Cash): String {
+    val kind = c.role.kind
     return when {
-        role.kind == AccountRole.Kind.DEBT -> "Below zero, as a card can be: the cash of your other accounts pays it off first."
-        r.spending == null -> (if (c.deleted) "Deleted, but it still holds money. " else "") +
-            "There aren't enough months of expenses yet to tell what it is for."
-        c.deleted -> "Deleted, but it still holds money, so it counts as savings."
-        role.kind == AccountRole.Kind.EVERYDAY && role.confidence == Confidence.SURE -> "$pays, so it is your everyday account."
-        role.kind == AccountRole.Kind.EVERYDAY -> closeEveryday(c, pays, r)
-        role.kind == AccountRole.Kind.OTHER && role.confidence == Confidence.SURE -> "$pays, so it fills Liquidity after your everyday account."
-        role.kind == AccountRole.Kind.OTHER -> "None of your accounts with money pays an expense, so what this one is for can't be told."
-        role.kind == AccountRole.Kind.INVESTMENT ->
-            "It holds investments, so money moved into it is for investing, not saving: its cash fills the pillars after your other accounts'."
-        role.confidence == Confidence.SURE -> {
-            val months = MonthRecap.USUAL_MONTHS
-            val often = if (role.transferMonths >= months) "every month" else "in ${role.transferMonths} of the last $months months"
-            "$pays and money is moved into it $often: savings, split as the pillars need it."
-        }
-        else -> "$pays: likely savings, split as the pillars need it."
-    }
-}
-
-/**
- * Why [c], the everyday account with less than [Pillars.EVERYDAY_PCT] of the expenses, is: it pays the most of the
- * accounts with money (a card at zero or below can pay more), and the account paying the next most, when one does,
- * is named with its share, or as paying about as many.
- */
-private fun closeEveryday(c: PillarSource.Cash, pays: String, r: PillarsResult): String {
-    val next = r.sources.map { it.source }.filterIsInstance<PillarSource.Cash>()
-        .filter { it.accountId != c.accountId && it.cents > 0 && it.role.sharePct > 0 }
-        .maxByOrNull { it.role.sharePct }
-    return when {
-        next == null -> "$pays, more than from any other account with money, so it fills Liquidity first."
-        next.role.sharePct >= c.role.sharePct -> "$pays, about as many as from ${next.name}: it fills Liquidity first, then ${next.name}."
-        else -> "$pays, more than from any other account with money (${next.role.sharePct}% from ${next.name}), so it fills Liquidity first."
+        kind == AccountRole.Kind.DEBT -> "Below zero, as a card can be: the cash of your other accounts pays it off first."
+        kind == AccountRole.Kind.INVESTMENT && c.cents < 0 -> "Its balance is below what its investments cost, so its investments cover the difference first."
+        c.deleted && kind == AccountRole.Kind.INVESTMENT ->
+            "Deleted, but it still holds money and investments, so its cash is used after your other accounts' cash."
+        c.deleted -> "Deleted, but it still holds money, so its cash is used after your open accounts' cash."
+        kind == AccountRole.Kind.EVERYDAY && c.role.fromSettings ->
+            "Your default account for expenses in Settings, so it is your everyday account: it fills Liquidity first."
+        kind == AccountRole.Kind.EVERYDAY ->
+            "The first account in your list with money, so it is your everyday account: it fills Liquidity first. " +
+                "Pick a default account for expenses in Settings to choose another."
+        kind == AccountRole.Kind.INVESTMENT -> "It holds investments, so its cash is used after your other accounts' cash."
+        else -> "Its cash fills the pillars after your everyday account's, in the order of your list."
     }
 }
 

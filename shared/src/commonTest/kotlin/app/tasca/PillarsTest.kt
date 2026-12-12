@@ -1,7 +1,6 @@
 package app.tasca
 
 import app.tasca.data.AccountBalance
-import app.tasca.data.AccountHabit
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Fund
@@ -21,14 +20,17 @@ import app.tasca.domain.PillarsInput
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
 import app.tasca.domain.Spending
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.yearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The four pillars worked out from made-up accounts, habits and holdings. */
+/** The four pillars worked out from made-up accounts and holdings. */
 class PillarsTest {
     private val today = LocalDate(2026, 12, 12)
 
@@ -79,7 +81,6 @@ class PillarsTest {
      */
     private fun worked(savings: Long = 14_800_00, mm: Fund? = moneyMarket, planned: Long = 21_000_00) = PillarsInput(
         accounts = listOf(account(1, "Main", 4_200_00), account(2, "Savings", savings), account(3, "Broker", 25_000_00)),
-        habits = listOf(AccountHabit(1, 85_000, 0), AccountHabit(2, 15_000, 6), AccountHabit(3, 0, 6)),
         holdings = listOf(
             held(10, 3, "MM", "Money market ETF", 6_000_00),
             held(11, 3, "WORLD", "World ETF", 15_000_00),
@@ -113,11 +114,11 @@ class PillarsTest {
             row("2026-12", food, 5_000_00),
         )
         assertEquals(
-            Spending(1_970_00, 6), Pillars.spending(rows, setOf(fees), today),
+            Spending(1_970_00, 6), Pillars.spending(rows, setOf(fees), today, rent = null),
             "1.880, 1.950, 2.010, 1.920, 3.400 and 1.990: the holiday doesn't pull it up as it would an average of 2.192; " +
                 "April is older than the six, August had only a fee, December isn't over",
         )
-        assertEquals(Spending(1_980_00, 6), Pillars.spending(rows, emptySet(), today), "with the fees, August counts as 40 € and April drops out")
+        assertEquals(Spending(1_980_00, 6), Pillars.spending(rows, emptySet(), today, rent = null), "with the fees, August counts as 40 € and April drops out")
     }
 
     @Test fun rentPaidEveryFewMonthsIsAveragedOverTheMonths() {
@@ -126,29 +127,36 @@ class PillarsTest {
             listOf(row("2026-$m", food, 1_000_00)) + listOfNotNull(row("2026-$m", rent, 1_500_00).takeIf { m == "06" || m == "09" })
         }
         assertEquals(Spending(1_500_00, 6, rentCents = 500_00), Pillars.spending(rows, emptySet(), today, rent = rent), "1.000 € and 3.000 € of rent over 6 months")
-        assertEquals(Spending(1_000_00, 6), Pillars.spending(rows, emptySet(), today), "the middle alone falls on a month without rent")
+        assertEquals(Spending(1_000_00, 6), Pillars.spending(rows, emptySet(), today, rent = null), "the middle alone falls on a month without rent")
     }
 
     @Test fun thereIsNoSpendingBeforeThreeCompleteMonths() {
         val two = listOf(row("2026-10", food, 1_800_00), row("2026-11", food, 2_000_00), row("2026-12", food, 900_00))
-        assertNull(Pillars.spending(two, emptySet(), today), "December isn't complete")
-        assertEquals(Spending(1_800_00, 3), Pillars.spending(two + row("2026-01", food, 1_500_00), emptySet(), today))
-        assertNull(Pillars.spending(listOf(row("2026-09", fees, 10_00)) + two, setOf(fees), today), "a month of only fees has no expenses")
+        assertNull(Pillars.spending(two, emptySet(), today, rent = null), "December isn't complete")
+        assertEquals(Spending(1_800_00, 3), Pillars.spending(two + row("2026-01", food, 1_500_00), emptySet(), today, rent = null))
+        assertNull(Pillars.spending(listOf(row("2026-09", fees, 10_00)) + two, setOf(fees), today, rent = null), "a month of only fees has no expenses")
     }
 
     @Test fun aMonthLoggedOnlyInPartDoesNotCount() {
         val full = listOf(row("2026-09", food, 1_800_00, 30), row("2026-10", food, 2_000_00, 28), row("2026-11", food, 1_900_00, 31))
         assertEquals(
-            Spending(1_900_00, 3), Pillars.spending(listOf(row("2026-08", food, 300_00, 3)) + full, emptySet(), today),
+            Spending(1_900_00, 3), Pillars.spending(listOf(row("2026-08", food, 300_00, 3)) + full, emptySet(), today, rent = null),
             "logging began late in August: 3 expenses against a usual 30",
         )
-        assertNull(Pillars.spending(listOf(row("2026-09", food, 300_00, 3)) + full.drop(1), emptySet(), today), "two full months and a thin one")
+        assertNull(Pillars.spending(listOf(row("2026-09", food, 300_00, 3)) + full.drop(1), emptySet(), today, rent = null), "two full months and a thin one")
     }
 
-    @Test fun theSpendingAndTheHabitsReadTheCompleteMonthsBeforeToday() {
+    @Test fun theSpendingReadsTheTwelveCompleteMonthsBeforeToday() {
         assertEquals(LocalDate(2025, 12, 1) to LocalDate(2026, 11, 30), Pillars.spendingWindow(today))
-        assertEquals(LocalDate(2026, 6, 1) to LocalDate(2026, 11, 30), Pillars.habitWindow(today))
-        assertEquals(LocalDate(2026, 7, 1) to LocalDate(2026, 12, 31), Pillars.habitWindow(LocalDate(2027, 1, 1)))
+        assertEquals(LocalDate(2026, 1, 1) to LocalDate(2026, 12, 31), Pillars.spendingWindow(LocalDate(2027, 1, 1)))
+    }
+
+    @Test fun rentPaidOnceAYearIsAveragedOverTheYear() {
+        // 1.000 € of food every month of the year, and 6.000 € of rent paid in March, outside the last 6 months.
+        val rows = (1..12).map { today.yearMonth.minus(it, DateTimeUnit.MONTH).toString() }.flatMap { m ->
+            listOf(row(m, food, 1_000_00)) + listOfNotNull(row(m, rent, 6_000_00).takeIf { m == "2026-03" })
+        }
+        assertEquals(Spending(1_500_00, 6, rentCents = 500_00), Pillars.spending(rows, emptySet(), today, rent = rent))
     }
 
     @Test fun aTradesFeesTaxAndLossesAreLeftOutOfTheSpendingButNotItsGains() {
@@ -162,84 +170,74 @@ class PillarsTest {
 
     // Accounts
 
-    @Test fun theAccountThatPaysMostIsTheEverydayOneAndOneThatPaysLittleIsSavings() {
+    @Test fun withoutADefaultAccountTheFirstWithMoneyIsTheEverydayOne() {
         val r = pillars(worked())
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 85, 0), r.role("Main"))
-        assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.SURE, 15, 6), r.role("Savings"), "money moves in every month")
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), r.role("Main"))
+        assertEquals(AccountRole(AccountRole.Kind.OTHER), r.role("Savings"))
     }
 
-    @Test fun theShareShownIsTheOneTheThresholdsRead() {
-        val close = worked().copy(habits = listOf(AccountHabit(1, 596, 0), AccountHabit(2, 404, 6)))
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 59, 0), pillars(close).role("Main"), "59,6% isn't 60%")
-        val under = worked().copy(habits = listOf(AccountHabit(1, 804, 0), AccountHabit(2, 196, 0)))
-        assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.LIKELY, 19, 0), pillars(under).role("Savings"), "19,6% is under 20%")
+    @Test fun theDefaultAccountForExpensesIsTheEverydayOneAndFillsLiquidityFirst() {
+        val r = pillars(worked(planned = 0).copy(defaultAccount = 2))
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, fromSettings = true), r.role("Savings"))
+        assertEquals(AccountRole(AccountRole.Kind.OTHER), r.role("Main"))
+        // Savings fills Liquidity; the emergency fund takes the money market ETF, then Main, then what Savings has left.
+        assertEquals(mapOf(Pillar.LIQUIDITY to 5_850_00L, Pillar.EMERGENCY to 1_500_00L), r.of("Savings").inPillar)
+        assertEquals(7_450_00, r.of("Savings").idleCents)
+        assertEquals(mapOf(Pillar.EMERGENCY to 4_200_00L), r.of("Main").inPillar)
     }
 
-    @Test fun aCardPaidOffEveryMonthIsNotTheEverydayAccount() {
-        val input = worked().copy(
-            accounts = listOf(account(1, "Card", 0), account(2, "Main", 2_000_00)),
-            habits = listOf(AccountHabit(1, 70_000, 0), AccountHabit(2, 30_000, 0)),
-            holdings = emptyList(),
-        )
-        val r = pillars(input)
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 30, 0), r.role("Main"))
-        assertTrue(r.sources.none { (it.source as? PillarSource.Cash)?.name == "Card" }, "nothing in it")
+    @Test fun aDefaultAccountDeletedGoneOrWithoutMoneyGivesWayToTheFirstWithMoney() {
+        val deleted = pillars(worked().copy(accounts = worked().accounts + account(5, "Old", 1_000_00, deleted = true), defaultAccount = 5))
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), deleted.role("Main"))
+        assertEquals(AccountRole(AccountRole.Kind.OTHER), deleted.role("Old"))
+        val empty = pillars(worked().copy(accounts = worked().accounts + account(5, "Card", 0), defaultAccount = 5))
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), empty.role("Main"), "a card paid off every month, at zero")
+        val below = pillars(worked().copy(accounts = worked().accounts + account(5, "Card", -300_00), defaultAccount = 5))
+        assertEquals(AccountRole(AccountRole.Kind.DEBT), below.role("Card"))
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), below.role("Main"))
+        assertEquals(300_00, below.of("Main").debtCents, "the everyday account pays the debt first")
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), pillars(worked().copy(defaultAccount = 9)).role("Main"), "an account that is gone")
     }
 
-    @Test fun anAccountThatPaysLittleWithoutMoneyMovedInIsLikelySavings() {
-        val r = pillars(worked().copy(habits = listOf(AccountHabit(1, 85_000, 0), AccountHabit(2, 15_000, 3))))
-        assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.LIKELY, 15, 3), r.role("Savings"))
-    }
-
-    @Test fun aCardToppedUpEveryMonthThatPaysAFairPartIsNotSavings() {
-        val input = worked().copy(
-            accounts = listOf(account(1, "Main", 4_200_00), account(2, "Card", 300_00)),
-            habits = listOf(AccountHabit(1, 55_000, 0), AccountHabit(2, 45_000, 6)),
-        )
-        val r = pillars(input)
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.LIKELY, 55, 0), r.role("Main"), "no account pays 60%")
-        assertEquals(AccountRole(AccountRole.Kind.OTHER, Confidence.SURE, 45, 6), r.role("Card"))
-    }
-
-    @Test fun onATieTheAccountAddedFirstIsTheEverydayOneAndFillsLiquidityFirst() {
-        val input = worked().copy(
-            accounts = listOf(account(1, "First", 3_000_00), account(2, "Second", 3_000_00)),
-            habits = listOf(AccountHabit(2, 50_000, 0), AccountHabit(1, 50_000, 0)),
-            holdings = emptyList(),
-            plannedCents = 0,
-        )
-        val r = pillars(input)
-        assertEquals(AccountRole.Kind.EVERYDAY, r.role("First").kind)
-        assertEquals(Confidence.LIKELY, r.role("First").confidence)
-        assertEquals(AccountRole.Kind.OTHER, r.role("Second").kind)
-        assertEquals(mapOf(Pillar.LIQUIDITY to 3_000_00L), r.of("First").inPillar)
-        assertEquals(mapOf(Pillar.LIQUIDITY to 2_850_00L, Pillar.EMERGENCY to 150_00L), r.of("Second").inPillar)
-    }
-
-    @Test fun theEverydayAccountPaysTheMostExpensesNotTheBiggest() {
-        // Savings pays the rent, three big expenses; Main pays everything else.
-        val r = pillars(worked().copy(habits = listOf(AccountHabit(1, 117, 0), AccountHabit(2, 3, 0))))
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 97, 0), r.role("Main"))
-        assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.LIKELY, 2, 0), r.role("Savings"))
-    }
-
-    @Test fun anAccountHoldingInvestmentsIsAnInvestmentAccountWhoseCashComesLast() {
-        // Broker gets money moved in every month to invest, pays few expenses and keeps 1.000 € in cash.
+    @Test fun anInvestmentAccountComesAfterTheOthersThoughListedFirst() {
+        // Broker, first in the list, keeps 1.000 € in cash beside its ETF.
         val input = worked(planned = 0).copy(
-            accounts = listOf(account(1, "Main", 4_200_00), account(2, "Savings", 3_000_00), account(3, "Broker", 6_000_00)),
-            habits = listOf(AccountHabit(1, 85, 0), AccountHabit(2, 10, 6), AccountHabit(3, 5, 6)),
+            accounts = listOf(account(3, "Broker", 6_000_00), account(1, "Main", 4_200_00), account(2, "Savings", 3_000_00)),
             holdings = listOf(held(11, 3, "WORLD", "World ETF", 5_000_00)),
             quotes = mapOf("WORLD" to quote("WORLD", 5_000_00)),
             spending = Spending(800_00, 6),
         )
         val r = pillars(input)
-        assertEquals(AccountRole(AccountRole.Kind.INVESTMENT, Confidence.SURE, 5, 6), r.role("Broker"), "not savings, though money moves in")
-        assertEquals(AccountRole.Kind.SAVINGS, r.role("Savings").kind)
-        // The emergency fund's 4.800 € come from Savings and what Liquidity left in Main, before Broker's cash.
-        assertEquals(mapOf(Pillar.EMERGENCY to 3_000_00L), r.of("Savings").inPillar)
+        assertEquals(AccountRole(AccountRole.Kind.INVESTMENT), r.role("Broker"))
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), r.role("Main"), "the first with money that isn't an investment account")
+        // Liquidity's 2.400 € from Main; the emergency fund's 4.800 € from Savings, then Main, before Broker's cash.
         assertEquals(mapOf(Pillar.LIQUIDITY to 2_400_00L, Pillar.EMERGENCY to 1_800_00L), r.of("Main").inPillar)
+        assertEquals(mapOf(Pillar.EMERGENCY to 3_000_00L), r.of("Savings").inPillar)
         assertEquals(SourceShare(r.of("Broker").source, emptyMap(), idleCents = 1_000_00), r.of("Broker"), "idle, never long-term")
         assertEquals(mapOf(Pillar.LONG_TERM to 5_000_00L), r.of("World ETF").inPillar)
+    }
+
+    @Test fun anInvestmentAccountBelowZeroIsCoveredByItsOwnInvestmentsFirst() {
+        // Broker's balance is 0, and it bought an ETF for 10.000 €: its cash is -10.000 €.
+        val input = worked(planned = 0).copy(
+            accounts = listOf(account(1, "Main", 4_200_00), account(2, "Savings", 14_800_00), account(3, "Broker", 0)),
+            holdings = listOf(held(11, 3, "WORLD", "World ETF", 10_000_00)),
+            quotes = mapOf("WORLD" to quote("WORLD", 10_000_00)),
+        )
+        val r = pillars(input)
+        assertEquals(AccountRole(AccountRole.Kind.INVESTMENT), r.role("Broker"), "not a debt")
+        assertEquals(SourceShare(r.of("World ETF").source, emptyMap(), debtCents = 10_000_00), r.of("World ETF"))
+        assertEquals(0, r.of("Main").debtCents, "the other accounts' cash stays theirs")
+        assertEquals(listOf(5_850_00L, 11_700_00L, 0L, 0L), r.amounts())
+        assertEquals(1_450_00, r.idleCents)
+        assertFalse(r.investedWhileShort)
+        assertEquals(19_000_00, r.totalCents, "the net worth")
+
+        // Worth 8.000 € after a loss: the other 2.000 € come out of the other accounts' cash, the everyday one first.
+        val loss = pillars(input.copy(quotes = mapOf("WORLD" to quote("WORLD", 8_000_00))))
+        assertEquals(8_000_00, loss.of("World ETF").debtCents)
+        assertEquals(2_000_00, loss.of("Main").debtCents)
+        assertEquals(17_000_00, loss.totalCents)
     }
 
     @Test fun accountCashIsNeverLongTerm() {
@@ -252,6 +250,8 @@ class PillarsTest {
             ),
             "a deleted account" to worked(planned = 0).copy(accounts = worked().accounts + account(5, "Old", 20_000_00, deleted = true)),
             "an investment account's cash" to worked(planned = 0).copy(accounts = listOf(account(1, "Main", 4_200_00), account(3, "Broker", 40_000_00))),
+            "an investment account below zero" to worked(planned = 0).copy(accounts = listOf(account(1, "Main", 4_200_00), account(3, "Broker", 0))),
+            "a default account for expenses" to worked(planned = 0).copy(defaultAccount = 2),
         )
         for ((what, input) in inputs) {
             val cash = Pillars.of(input).sources.filter { it.source is PillarSource.Cash && it.source.cents > 0 }
@@ -264,14 +264,14 @@ class PillarsTest {
     @Test fun aDeletedAccountCountsInTheTotalButIsNeverTheEverydayOne() {
         val input = worked().copy(
             accounts = listOf(account(1, "Old", 500_00, deleted = true), account(2, "Main", 4_200_00)),
-            habits = listOf(AccountHabit(1, 90_000, 0), AccountHabit(2, 10_000, 0)),
             holdings = emptyList(),
         )
         val r = pillars(input)
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 100, 0), r.role("Main"), "of what the accounts still open paid")
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), r.role("Main"), "though Old comes first")
         assertEquals(4_700_00, r.totalCents)
         assertTrue((r.of("Old").source as PillarSource.Cash).deleted, "so the page can say it is deleted and still holds money")
         assertFalse((r.of("Main").source as PillarSource.Cash).deleted)
+        assertEquals(listOf("Main", "Old"), r.sources.map { (it.source as PillarSource.Cash).name }, "deleted accounts after the open ones")
     }
 
     @Test fun aHoldingWithoutAPriceCountsAtCostAndSaysSo() {
@@ -282,11 +282,9 @@ class PillarsTest {
         assertFalse((r.of("World ETF").source as PillarSource.Held).atCost)
     }
 
-    @Test fun withoutSpendingNothingIsSortedAndEveryRoleIsAGuess() {
+    @Test fun withoutSpendingNothingIsSorted() {
         val r = pillars(worked().copy(spending = null))
         assertTrue(r.targets.isEmpty())
-        assertEquals(Confidence.GUESS, r.role("Main").confidence)
-        assertEquals(AccountRole.Kind.OTHER, r.role("Savings").kind)
         assertEquals(listOf(0L, 0L, 0L, 22_800_00L), r.amounts(), "holdings other than cash are long-term still")
         assertEquals(25_000_00, r.idleCents, "account cash and the money market fund")
         assertNull(r.next)
@@ -407,15 +405,21 @@ class PillarsTest {
         assertEquals(listOf(mm.source), r.pending)
     }
 
-    @Test fun aHoldingThatMayBeCashHoldsTheWarningAboutInvestingWhileShort() {
-        // Savings at 6.300 €: the emergency fund is 7.050 € short, and the money market fund has no fund data.
-        val r = pillars(mmCalled(worked(savings = 6_300_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
-        assertTrue(r.short(Pillar.EMERGENCY) > 0)
+    @Test fun aHoldingThatMayBeCashHoldsTheWarningOnlyWhenItWouldFillTheShortfall() {
+        // Savings at 7.500 €: the emergency fund is 5.850 € short, and the 6.000 € money market fund has no fund data.
+        val r = pillars(mmCalled(worked(savings = 7_500_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
+        assertEquals(5_850_00, r.short(Pillar.EMERGENCY))
         assertFalse(r.investedWhileShort, "counted as cash, it would fill the emergency fund")
         assertTrue(r.investedWhileShortWaits)
-        val against = pillars(worked(savings = 6_300_00, mm = equity, planned = 0))
-        assertEquals(1, against.pending.size, "its name says money market, though its fund data doesn't")
-        assertFalse(against.investedWhileShort)
+        // Savings at 6.300 €: 7.050 € short, which the 6.000 € wouldn't fill.
+        val more = pillars(mmCalled(worked(savings = 6_300_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
+        assertEquals(1, more.pending.size)
+        assertTrue(more.investedWhileShort)
+        assertFalse(more.investedWhileShortWaits)
+        // extraETF says it holds stocks: listed, as its name says money market, but extraETF is sure, so nothing waits.
+        val against = pillars(worked(savings = 7_500_00, mm = equity, planned = 0))
+        assertEquals(1, against.pending.size)
+        assertTrue(against.investedWhileShort)
         val equity = pillars(mmCalled(worked(savings = 6_300_00, mm = equity, planned = 0), "Dividend ETF"))
         assertTrue(equity.pending.isEmpty())
         assertTrue(equity.investedWhileShort, "nothing to wait for")
@@ -460,11 +464,10 @@ class PillarsTest {
     @Test fun debtsAreTakenFromTheEverydayAccountFirst() {
         val input = worked(planned = 0).copy(
             accounts = listOf(account(1, "Main", 4_200_00), account(2, "Savings", 14_800_00), account(4, "Credit card", -700_00)),
-            habits = listOf(AccountHabit(1, 50_000, 0), AccountHabit(2, 10_000, 6), AccountHabit(4, 40_000, 0)),
             holdings = emptyList(),
         )
         val r = pillars(input)
-        assertEquals(AccountRole(AccountRole.Kind.DEBT, Confidence.SURE, 40, 0), r.role("Credit card"))
+        assertEquals(AccountRole(AccountRole.Kind.DEBT), r.role("Credit card"))
         assertEquals(AccountRole.Kind.EVERYDAY, r.role("Main").kind)
         assertEquals(SourceShare(r.of("Main").source, mapOf(Pillar.LIQUIDITY to 3_500_00L), debtCents = 700_00), r.of("Main"))
         assertEquals(mapOf(Pillar.LIQUIDITY to 2_350_00L, Pillar.EMERGENCY to 11_700_00L), r.of("Savings").inPillar)
@@ -476,7 +479,6 @@ class PillarsTest {
     @Test fun debtsBeyondTheCashLeaveNothingToSort() {
         val input = worked().copy(
             accounts = listOf(account(1, "Main", 100_00), account(4, "Credit card", -500_00)),
-            habits = listOf(AccountHabit(1, 50_000, 0), AccountHabit(4, 50_000, 0)),
             holdings = emptyList(),
         )
         val r = pillars(input)
@@ -490,7 +492,6 @@ class PillarsTest {
     @Test fun debtsBeyondTheAccountCashComeOutOfTheHoldings() {
         val input = worked(planned = 0).copy(
             accounts = listOf(account(1, "Main", 100_00), account(4, "Credit card", -500_00), account(3, "Broker", 25_000_00)),
-            habits = listOf(AccountHabit(1, 50_000, 0), AccountHabit(4, 50_000, 0)),
         )
         val r = pillars(input)
         assertEquals(100_00, r.of("Main").debtCents)

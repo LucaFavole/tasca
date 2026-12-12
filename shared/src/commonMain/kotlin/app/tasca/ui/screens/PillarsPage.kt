@@ -340,7 +340,7 @@ private fun WhereEachCounts(r: PillarsResult) {
                 Text(s.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(places(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
-                Text(reason(s.source, r), style = MaterialTheme.typography.bodyMedium)
+                Text(reason(s.source), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -380,7 +380,7 @@ private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDis
                     AmountsText(if (hidden) "${shares[i]}%" else money(part(s), true), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 }
                 AmountsText(
-                    splitLine(s, pillar, hidden) ?: reason(s.source, r),
+                    splitLine(s, pillar, hidden) ?: reason(s.source),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

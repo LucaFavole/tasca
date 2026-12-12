@@ -17,7 +17,7 @@ import kotlinx.datetime.yearMonth
 
 /**
  * The pillars plan's worked example, made up, in a seeded ledger on [today]. Over the 6 complete months before
- * [today]'s, Main pays 17 expenses of 97,50 € a month and Savings 3 (85% and 15% of the expenses, and of 1.950 €), and
+ * [today]'s, Main pays 17 expenses of 97,50 € a month and Savings 3 (1.657,50 € and 292,50 € of 1.950 €), and
  * 300 € moves from Main to Savings each month. Main ends with 4.200 € and Savings with [savings]. Broker's cash is all
  * in a money market ETF worth 6.000 €, a World ETF worth 18.500 € and an Emerging ETF worth 4.300 €, with extraETF's
  * mixes. No expense is in a category the month recap would take for rent.

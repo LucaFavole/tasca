@@ -140,7 +140,8 @@ class PillarsPageTest {
             "Long-term", "Emerging ETF · World ETF", eur(22_800_00), "what is left",
             "Idle cash", eur(7_450_00), "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
             "Where each one counts", "Account · Liquidity, Emergency fund, Idle",
-            "85% of your expenses are paid from it, so it is your everyday account.",
+            "The first account in your list with money, so it is your everyday account: it fills Liquidity first. " +
+                "Pick a default account for expenses in Settings to choose another.",
             "Its fund data says it holds cash (extraETF): the emergency fund takes it first.",
             "Full",
         )) assertTrue(text in seen, "\"$text\" is on the page")
@@ -156,7 +157,7 @@ class PillarsPageTest {
             "Money market ETF · counted as cash", eur(6_000_00),
             "Savings · account", eur(5_700_00),
             "${eur(5_700_00)} of its ${eur(14_800_00)}: ${eur(1_650_00)} is in Liquidity and ${eur(7_450_00)} is idle.",
-            "The emergency fund takes money market funds first, then the cash of the accounts that pay the fewest of your expenses.",
+            "The emergency fund takes money market funds first, then your accounts' cash in the order of your list, your everyday account last.",
         )) assertEquals(1, count(text), text)
     }
 
@@ -195,10 +196,16 @@ class PillarsPageTest {
         waitFor("May be cash")
         for (text in listOf(
             "EUR Overnight Rate Swap",
-            "Its name says money market. If extraETF has data for it, Update fund data on Investments settles it; until then it counts as long-term.",
-            "Counted as cash, it would fill the first pillars, so the warning about investing while a pillar is short waits for it.",
+            "Its name says money market, so it may be cash. Update fund data on Investments may settle it. Until then it counts as long-term.",
+            "If it is cash, it may fill your first pillars, so the warning about investing while one is short waits.",
         )) assertEquals(1, count(text), text)
         assertEquals(0, count("short while", substring = true), "the warning waits")
+    }
+
+    @Test fun theMayBeCashCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
+        stats(pillarsOn(ledgerWithASwap()), fontScale = 2f)
+        waitFor("May be cash")
+        eachRow { assertEquals(emptyList(), brokenWords()) }
     }
 
     @Test fun withNothingToSortThePageSaysSo() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

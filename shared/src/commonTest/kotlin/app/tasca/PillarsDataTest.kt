@@ -7,7 +7,6 @@ import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.pillars
 import app.tasca.domain.AccountRole
-import app.tasca.domain.Confidence
 import app.tasca.domain.Pillar
 import app.tasca.domain.RentChoice
 import app.tasca.domain.PillarSource
@@ -31,19 +30,28 @@ class PillarsDataTest {
 
     @Test fun theWorkedExampleSortsAsThePlanSaysWithoutATradesFee() = runTest {
         ledger.seedPillars(today)
-        // A sale's fee from Main, put back into Main's opening balance: it is neither spending nor a habit of Main's.
+        // A sale's fee from Main, put back into Main's opening balance: it isn't spending.
         val fees = ledger.dao.upsertCategory(Category(name = Defaults.FEES, kind = CategoryKind.EXPENSE, color = 0, icon = "other"))
         val main = ledger.dao.accounts().single { it.name == "Main" }
         ledger.saveAccount(main.copy(initialCents = main.initialCents + 900_00))
         ledger.dao.insertTxns(listOf(Txn(kind = TxnKind.EXPENSE, amountCents = 900_00, date = LocalDate(2026, 11, 20), accountId = main.id, categoryId = fees)))
 
-        val r = ledger.dao.pillars(today, RentChoice.Guessed).first()
+        val r = ledger.dao.pillars(today, RentChoice.Guessed, defaultAccount = null).first()
         assertEquals(Spending(1_950_00, 6), r.spending)
-        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 85, 0), cash(r, "Main").role)
-        assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.SURE, 15, 6), cash(r, "Savings").role)
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY), cash(r, "Main").role, "the first in the list")
+        assertEquals(AccountRole(AccountRole.Kind.OTHER), cash(r, "Savings").role)
         assertEquals(listOf(5_850_00L, 11_700_00L, 0L, 22_800_00L), Pillar.entries.map { r.amount(it) })
         assertEquals(7_450_00, r.idleCents, "Planned expenses have no goals yet, so what Savings has left is idle")
         assertEquals(47_800_00, r.totalCents)
+    }
+
+    @Test fun theDefaultAccountForExpensesIsTheEverydayOne() = runTest {
+        ledger.seedPillars(today)
+        val savings = ledger.dao.accounts().single { it.name == "Savings" }.id
+        val r = ledger.dao.pillars(today, RentChoice.Guessed, defaultAccount = savings).first()
+        assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, fromSettings = true), cash(r, "Savings").role)
+        assertEquals(AccountRole(AccountRole.Kind.OTHER), cash(r, "Main").role)
+        assertEquals(listOf(5_850_00L, 11_700_00L, 0L, 22_800_00L), Pillar.entries.map { r.amount(it) }, "the totals don't change")
     }
 
     @Test fun rentPaidInTwoOfTheMonthsIsAveragedOverAllSix() = runTest {
@@ -57,7 +65,7 @@ class PillarsDataTest {
                 Txn(kind = TxnKind.EXPENSE, amountCents = 1_200_00, date = it, accountId = main.id, categoryId = home)
             },
         )
-        assertEquals(Spending(2_350_00, 6, rentCents = 400_00), ledger.dao.pillars(today, RentChoice.Guessed).first().spending, "Casa is the rent the recap guesses")
-        assertEquals(Spending(1_950_00, 6), ledger.dao.pillars(today, RentChoice.NoRent).first().spending, "as plain spending, the middle month has no rent")
+        assertEquals(Spending(2_350_00, 6, rentCents = 400_00), ledger.dao.pillars(today, RentChoice.Guessed, defaultAccount = null).first().spending, "Casa is the rent the recap guesses")
+        assertEquals(Spending(1_950_00, 6), ledger.dao.pillars(today, RentChoice.NoRent, defaultAccount = null).first().spending, "as plain spending, the middle month has no rent")
     }
 }
