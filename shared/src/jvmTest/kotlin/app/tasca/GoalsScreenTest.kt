@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -37,6 +38,7 @@ import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.GOALS_ROUTE
+import app.tasca.ui.LONG_TERM_GOAL
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.TascaUi
 import app.tasca.ui.screens.GoalsScreen
@@ -249,6 +251,25 @@ class GoalsScreenTest {
                 ledger.close()
             }
         }
+    }
+
+    @Test fun eachGoalShowsHowMuchOfItPlannedExpensesHoldOrThatItIsLongTerm() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        runBlocking {
+            ledger.seedPillars(today(), goals = true)
+            ledger.saveGoal(Goal(name = "House", amountCents = 50_000_00, due = today().yearMonth.plus(11, DateTimeUnit.YEAR)))
+        }
+        goalsScreen()
+        waitFor("${Money.format(7_450_00, true)} covered")
+        waitFor("Not covered yet")
+        waitFor(LONG_TERM_GOAL)
+        assertEquals(0, onAllNodesWithText("Covered once Tasca knows your monthly spending.").fetchSemanticsNodes().size)
+    }
+
+    @Test fun beforeThereIsAMonthlySpendingTheGoalsWaitToBeCovered() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        goals("Wedding", "New car")
+        goalsScreen()
+        waitFor("Covered once Tasca knows your monthly spending.")
+        assertEquals(0, onAllNodesWithText("Not covered yet").fetchSemanticsNodes().size)
     }
 
     @kotlin.test.AfterTest fun close() = ledger.close()

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,13 +57,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.data.Goal
+import app.tasca.domain.CoveredGoal
+import app.tasca.domain.Pillar
+import app.tasca.domain.Pillars
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Illustration
+import app.tasca.ui.LONG_TERM_GOAL
+import app.tasca.ui.coverText
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.ScrollingSheet
+import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.SideBySideOrStacked
 import app.tasca.ui.components.rememberHaptics
 import app.tasca.ui.motion
@@ -79,15 +87,18 @@ import kotlinx.datetime.yearMonth
 private data class Drag(val id: Long, val from: List<Long>, val ids: List<Long>, val top: Int, val moved: Float)
 
 /**
- * The goals for planned expenses, the most important first. A goal moves by dragging its handle, or with Move up and
- * Move down from TalkBack or VoiceOver, and the new order is saved when it is let go. A tap edits a goal in a sheet.
- * Done goals wait below, keeping their places among the others, until marked not done.
+ * The goals for planned expenses, the most important first, each with how much of it Planned expenses hold. A goal
+ * moves by dragging its handle, or with Move up and Move down from TalkBack or VoiceOver, and the new order is saved
+ * when it is let go. A tap edits a goal in a sheet; [adding] opens on a new one. Done goals wait below, keeping their
+ * places among the others, until marked not done.
  */
 @Composable
-fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
     val goals by vm.goals.collectAsStateWithLifecycle()
     val known by vm.goalsKnown.state.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<Goal?>(null) }
+    val pillars by vm.pillars.collectAsStateWithLifecycle()
+    fun newGoal() = Goal(name = "", amountCents = 0, due = today().yearMonth.plus(1, DateTimeUnit.YEAR))
+    var editing by remember { mutableStateOf(if (adding) newGoal() else null) }
     val haptics = rememberHaptics()
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -104,6 +115,9 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val order = drag?.ids ?: pending
     val open = if (order == null) stored else stored.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     val done = goals.filter { it.done }
+    // What Planned expenses hold for each goal they cover, once the pillars have targets; a goal they don't is long-term.
+    val covered = pillars?.takeIf { it.spending != null }?.goals?.associate { it.goal.id to it }
+    val planned = Pillars.planned(goals, today()).map { it.id }.toSet()
     val openIds by rememberUpdatedState(open.map { it.id })
 
     fun move(ids: List<Long>) {
@@ -175,6 +189,13 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
+            if (pillars?.spending == null && planned.isNotEmpty()) item {
+                Text(
+                    "Covered once Tasca knows your monthly spending.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             if (known && goals.isEmpty()) item { EmptyHint("No goals yet. Add what you're saving for, such as a car or a wedding.", Illustration.SPROUT) }
             items(open, key = { it.id }) { g ->
                 val i = open.indexOf(g)
@@ -185,7 +206,7 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                 } else placed()
                 GoalRow(
-                    g, raised = dragged,
+                    g, raised = dragged, covered = covered?.get(g.id), longTerm = g.id !in planned,
                     modifier = placed.semantics {
                         customActions = listOfNotNull(
                             CustomAccessibilityAction("Move up") { move(openIds.swapped(i, i - 1)); true }.takeIf { i > 0 },
@@ -200,7 +221,7 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 ) { editing = g }
             }
             item(key = "add") {
-                OutlinedButton(onClick = { editing = Goal(name = "", amountCents = 0, due = today().yearMonth.plus(1, DateTimeUnit.YEAR)) }, Modifier.fillMaxWidth().then(placed())) {
+                OutlinedButton(onClick = { editing = newGoal() }, Modifier.fillMaxWidth().then(placed())) {
                     Icon(Icons.Outlined.Add, null)
                     Text("Add a goal", Modifier.padding(start = 8.dp))
                 }
@@ -211,7 +232,7 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp).then(placed()),
                 )
             }
-            items(done, key = { it.id }) { g -> GoalRow(g, raised = false, placed(), handle = null) { editing = g } }
+            items(done, key = { it.id }) { g -> GoalRow(g, raised = false, covered = null, longTerm = false, placed(), handle = null) { editing = g } }
         }
     }
 
@@ -232,11 +253,12 @@ private fun LazyItemScope.placed() = Modifier.animateItem(fadeInSpec = null, pla
 private fun List<Long>.swapped(a: Int, b: Int) = toMutableList().also { it[a] = this[b]; it[b] = this[a] }
 
 /**
- * One goal: its name, amount and month, and [handle] to drag it by, or a check when it is done. [raised] lifts it while
- * it is dragged.
+ * One goal: its name, amount and month, and [handle] to drag it by, or a check when it is done. Under it, how much of
+ * it Planned expenses hold ([covered]) with a bar, or that it counts as [longTerm]. [raised] lifts it while it is
+ * dragged.
  */
 @Composable
-private fun GoalRow(g: Goal, raised: Boolean, modifier: Modifier, handle: Modifier?, onClick: () -> Unit) {
+private fun GoalRow(g: Goal, raised: Boolean, covered: CoveredGoal?, longTerm: Boolean, modifier: Modifier, handle: Modifier?, onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         onClick = onClick,
@@ -269,8 +291,20 @@ private fun GoalRow(g: Goal, raised: Boolean, modifier: Modifier, handle: Modifi
                     second = {},
                     stackedAlignment = Alignment.End,
                 )
-                // Once Planned expenses covers goals, how much of this one is covered goes here, with its bar.
-                Text(g.due.format(LONG_MONTH), style = MaterialTheme.typography.bodyMedium, color = muted)
+                val month = @Composable { Text(g.due.format(LONG_MONTH), Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, color = muted) }
+                if (covered == null) month()
+                else SideBySideOrStacked(
+                    lead = month,
+                    first = { Text(coverText(covered), style = MaterialTheme.typography.bodyMedium, color = muted) },
+                    separator = {},
+                    second = {},
+                    stackedAlignment = Alignment.End,
+                )
+                if (covered != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ShareBar(covered.coveredCents.toFloat() / covered.goal.amountCents, pillarColor(Pillar.PLANNED))
+                }
+                if (longTerm && !g.done) Text(LONG_TERM_GOAL, style = MaterialTheme.typography.bodyMedium, color = muted)
             }
         }
     }

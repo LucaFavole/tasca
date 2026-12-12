@@ -118,7 +118,7 @@ internal const val RECAP_ROUTE = "recap"
 /** The [TascaUi] route the net worth widget opens: Stats, on its Net worth page; with the chart off, just the app. */
 const val NET_WORTH_ROUTE = "stats/networth"
 
-/** The goals for planned expenses. Nothing opens it yet: the Pillars page's Planned expenses card will. */
+/** The goals for planned expenses, which the Pillars page's Planned expenses card opens; with `?add=true`, on a new goal. */
 internal const val GOALS_ROUTE = "goals"
 
 /**
@@ -268,7 +268,10 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
                 ) { e -> ShowAmounts { EditHoldingScreen(vm, e.id()) { nav.popBackStack() } } }
                 composable(Tab.STATS.route) {
-                    StatsScreen(vm, padding, onCategory = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") })
+                    StatsScreen(
+                        vm, padding, onCategory = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") },
+                        onGoals = { adding -> nav.navigate(if (adding) "$GOALS_ROUTE?add=true" else GOALS_ROUTE) },
+                    )
                 }
                 composable("category/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
                     CategoryScreen(vm, e.id()!!, { nav.popBackStack() }) { nav.navigate("txn?id=$it") }
@@ -309,7 +312,10 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
                     else if (known) LaunchedEffect(Unit) { if (nav.currentBackStackEntry == entry) nav.popBackStack() }
                 }
                 composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
-                composable(GOALS_ROUTE) { ShowAmounts { GoalsScreen(vm) { nav.popBackStack() } } }
+                composable(
+                    "$GOALS_ROUTE?add={add}",
+                    arguments = listOf(navArgument("add") { type = NavType.BoolType; defaultValue = false }),
+                ) { e -> ShowAmounts { GoalsScreen(vm, adding = e.arguments?.read { getBoolean("add") } ?: false) { nav.popBackStack() } } }
             }
         }
     }
