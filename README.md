@@ -39,7 +39,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - iPhone: quick add, balance, recent activity, investment breakdown and net worth widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
 
 **Your data**
-- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
+- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, goals, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
 - Edit categories: names, icons and colours.
 - Colour themes: Violet, Tasca, Professional, Forest, Graphite, Wallpaper (Android only) and Midnight.
 - The app currency sets how amounts are shown. Holdings priced in another currency are converted into it at Yahoo's exchange rate.

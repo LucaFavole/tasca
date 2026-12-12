@@ -678,10 +678,10 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** Puts the goals not done in the order of [ids]; done goals keep their places among them. */
     fun moveGoals(ids: List<Long>) = io { ledger.moveGoals(ids) }
 
-    /** Deletes [g], offering Undo, which puts it back in its place. */
+    /** Deletes [g], offering Undo, which puts it back in its place unless another goal has taken its name meanwhile. */
     fun deleteGoal(g: Goal) = io {
         dao.deleteGoal(g.id)
-        messages.tryEmit(Message("Deleted", "Undo") { io { dao.upsertGoal(g) } })
+        messages.tryEmit(Message("Deleted", "Undo") { saveGoal(g) })
     }
 
     fun eraseAll() = io {

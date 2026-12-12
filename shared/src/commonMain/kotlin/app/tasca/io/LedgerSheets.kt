@@ -352,13 +352,15 @@ object LedgerSheets {
         // A row without an order goes where it is in the sheet.
         val goals = body(sheets, "Goals", "Name").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
-            val amount = r.getOrNull(1)?.num()?.let(Money::fromDouble)
+            // Read as the Goals screen reads a typed amount: "1.200,50" and "€ 6000" too.
+            val amount = r.getOrNull(1)?.let(::amountOf)
             val due = monthOf(r.getOrNull(2) ?: Cell.Empty)
             if (name.isEmpty() || amount == null || amount <= 0 || due == null) {
                 problems += "Goals row ${i + 3}: unreadable"
                 return@mapIndexedNotNull null
             }
-            GoalSheetRow(name, amount, due, r.getOrNull(3)?.num()?.toInt() ?: (i + 1), r.getOrNull(4)?.text() == "yes")
+            val done = r.getOrNull(4)?.text().orEmpty().let { it.equals("yes", ignoreCase = true) || it.equals("true", ignoreCase = true) }
+            GoalSheetRow(name, amount, due, r.getOrNull(3)?.num()?.toInt() ?: (i + 1), done)
         }
         return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points, goals))
     }
@@ -381,9 +383,19 @@ object LedgerSheets {
         Cell.Empty -> null
     }
 
-    /** "2027-09" as written, or any date in the month: a spreadsheet turns a retyped "2027-09" into a date. */
-    private fun monthOf(c: Cell): YearMonth? =
-        (c as? Cell.Text)?.value?.trim()?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: dateOf(c)?.yearMonth
+    /**
+     * "2027-09" as written, or any date in the month: a spreadsheet turns a retyped "2027-09" into a date. A number is
+     * a date serial only from 2000 on ([FIRST_SERIAL]), so that a year typed alone, such as 2027, is unreadable rather
+     * than a month of 1905.
+     */
+    private fun monthOf(c: Cell): YearMonth? = when (c) {
+        is Cell.Text -> runCatching { YearMonth.parse(c.value.trim()) }.getOrNull() ?: dateOf(c)?.yearMonth
+        is Cell.Num -> c.takeIf { it.value >= FIRST_SERIAL }?.let(::dateOf)?.yearMonth
+        else -> dateOf(c)?.yearMonth
+    }
+
+    /** 1 January 2000 as a spreadsheet's date serial. */
+    private const val FIRST_SERIAL = 36_526.0
 
     private fun amountOf(c: Cell): Long? = when (c) {
         is Cell.Num -> Money.fromDouble(c.value)

@@ -173,6 +173,31 @@ class GoalsScreenTest {
         assertEquals(listOf("New car", "Wedding", "Kitchen"), onScreen("Wedding", "New car", "Kitchen"))
     }
 
+    @Test fun aGoalDraggedPastATallerOneSwapsOnceAndStaysPastIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val long = "Kitchen renovation with new appliances"
+        goals("Car", long, "Bike")
+        goalsScreen(fontScale = 2f)
+        waitFor("Bike")
+        fun bounds(name: String) = row(name).fetchSemanticsNode().boundsInRoot
+        val (a, b, c) = listOf(bounds("Car"), bounds(long), bounds("Bike"))
+        val gap = b.top - a.bottom
+        assertTrue(b.height > a.height + gap, "the long goal is taller than the short one and the gap together")
+        // Car's middle passes the long goal's middle at [cross], and would pass Bike's at [stop]: go halfway between.
+        val cross = a.height / 2 + gap + b.height / 2
+        val stop = a.height / 2 + b.height + 2 * gap + c.height / 2
+        val step = (cross + stop) / 2 / 20
+        val car = row("Car")
+        car.performTouchInput { down(Offset(28 * PX_PER_DP, center.y)) }
+        repeat(20) {
+            car.performTouchInput { moveBy(Offset(0f, step)) }
+            waitForIdle()
+        }
+        assertEquals(1, haptics.felt.count { it == HapticFeedbackType.SegmentTick }, "one swap, never back and forth")
+        assertEquals(listOf(long, "Car", "Bike"), onScreen("Car", long, "Bike"))
+        car.performTouchInput { up() }
+        waitUntilStored(listOf(long, "Car", "Bike"))
+    }
+
     @Test fun aScreenReaderMovesAGoalUpOrDownAndDoneGoalsDontMove() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         goals("Wedding", "New car", "Kitchen", "Sofa", done = "Sofa")
         goalsScreen()

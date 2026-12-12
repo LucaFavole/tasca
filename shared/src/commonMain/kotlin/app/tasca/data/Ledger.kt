@@ -403,14 +403,16 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
     }
 
     /**
-     * Saves [goal] with its name trimmed. A new goal goes after every other; a saved one keeps its place. Returns false,
-     * saving nothing, when another goal already has that name in any case.
+     * Saves [goal] with its name trimmed. A new goal, with id 0, goes after every other; a stored one keeps its place;
+     * a deleted one that Undo puts back takes the place it had. Returns false, saving nothing, when another goal already
+     * has that name in any case.
      */
     suspend fun saveGoal(goal: Goal): Boolean = transaction {
         val name = goal.name.trim()
         val goals = dao.goals()
         if (goals.any { it.id != goal.id && it.name.equals(name, ignoreCase = true) }) return@transaction false
-        val position = goals.firstOrNull { it.id == goal.id }?.position ?: ((goals.maxOfOrNull { it.position } ?: -1) + 1)
+        val position = goals.firstOrNull { it.id == goal.id }?.position
+            ?: if (goal.id != 0L) goal.position else (goals.maxOfOrNull { it.position } ?: -1) + 1
         dao.upsertGoal(goal.copy(name = name, position = position))
         true
     }

@@ -237,4 +237,27 @@ class ExcelTest {
         assertEquals(listOf("Goals row 3: unreadable", "Goals row 4: unreadable", "Goals row 5: unreadable"), parsed.problems)
         assertEquals(listOf(GoalSheetRow("Fine", 10_000, YearMonth(2027, 1), 1, true)), parsed.config.goals)
     }
+
+    @Test fun aYearTypedAloneIsUnreadableAndAnAmountAndDoneReadAsTyped() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(Sheet(
+            "Goals",
+            listOf(
+                listOf(Cell.Text("goals")),
+                listOf(Cell.Text("Name"), Cell.Text("Amount"), Cell.Text("By"), Cell.Text("Order"), Cell.Text("Done")),
+                listOf(Cell.Text("Year"), Cell.Num(100.0), Cell.Num(2027.0)),
+                listOf(Cell.Text("Italian"), Cell.Text("1.200,50"), Cell.Text("2027-01"), Cell.Num(1.0), Cell.Text("TRUE")),
+                listOf(Cell.Text("Euro"), Cell.Text("€ 6000"), Cell.Text("2027-02"), Cell.Num(2.0), Cell.Text("Yes")),
+                listOf(Cell.Text("Serial"), Cell.Num(500.0), Cell.Num(46_388.0), Cell.Num(3.0), Cell.Text("no")),
+            ),
+        )))))
+        assertEquals(listOf("Goals row 3: unreadable"), parsed.problems)
+        assertEquals(
+            listOf(
+                GoalSheetRow("Italian", 120_050, YearMonth(2027, 1), 1, true),
+                GoalSheetRow("Euro", 600_000, YearMonth(2027, 2), 2, true),
+                GoalSheetRow("Serial", 50_000, YearMonth(2027, 1), 3, false),
+            ),
+            parsed.config.goals,
+        )
+    }
 }

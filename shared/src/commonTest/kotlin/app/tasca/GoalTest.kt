@@ -60,6 +60,30 @@ class GoalTest {
         assertEquals(listOf("C" to false, "B" to false, "A" to false), ledger.dao.goals().map { it.name to it.done }, "B comes back where it was")
     }
 
+    @Test fun moveGoalsKeepsAnOpenGoalItWasNotGivenAfterTheOthers() = runTest {
+        val a = ledger.add("A", 100, YearMonth(2027, 1))
+        ledger.add("B", 100, YearMonth(2027, 1))
+        val c = ledger.add("C", 100, YearMonth(2027, 1))
+        ledger.moveGoals(listOf(c, a))
+        assertEquals(listOf("C" to 0, "A" to 1, "B" to 2), ledger.dao.goals().map { it.name to it.position })
+    }
+
+    @Test fun undoPutsADeletedGoalBackInItsPlaceUnlessAnotherGoalTookItsNameMeanwhile() = runTest {
+        ledger.add("Wedding", 1_200_000, YearMonth(2027, 9))
+        ledger.add("Car", 900_000, YearMonth(2028, 6))
+        ledger.add("Kitchen", 600_000, YearMonth(2029, 3))
+        val car = ledger.dao.goals().single { it.name == "Car" }
+        ledger.dao.deleteGoal(car.id)
+        assertTrue(ledger.saveGoal(car))
+        assertEquals(listOf("Wedding", "Car", "Kitchen"), ledger.dao.goals().map { it.name })
+        assertEquals(car, ledger.dao.goals()[1])
+
+        ledger.dao.deleteGoal(car.id)
+        ledger.add("car", 1_000_000, YearMonth(2030, 1))
+        assertFalse(ledger.saveGoal(car))
+        assertEquals(listOf("Wedding", "Kitchen", "car"), ledger.dao.goals().map { it.name })
+    }
+
     @Test fun eraseAllClearsTheGoals() = runTest {
         ledger.add("Wedding", 1_200_000, YearMonth(2027, 9))
         ledger.eraseAll()

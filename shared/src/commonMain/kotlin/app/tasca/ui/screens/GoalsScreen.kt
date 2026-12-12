@@ -127,14 +127,21 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
         val rows = info.visibleItemsInfo.filter { it.key in d.ids }
         // Until the list is laid out in the order reached, its rows' places are the old ones.
         val laidOut = rows.map { it.key } == d.ids.filter { id -> rows.any { it.key == id } }
-        val target = rows.firstOrNull { laidOut && it.key != d.id && middle > it.offset && middle < it.offset + it.size }
+        // The goal passes its neighbour once its middle passes the neighbour's middle, so that after the swap the
+        // neighbour's middle is behind it, however tall either row is.
+        val at = d.ids.indexOf(d.id)
+        val next = if (dy > 0) at + 1 else at - 1
+        val target = rows.firstOrNull { laidOut && it.key == d.ids.getOrNull(next) }?.takeIf {
+            val its = it.offset + it.size / 2f
+            if (dy > 0) middle > its else middle < its
+        }
         var ids = d.ids
         if (target != null) {
             // The list keeps its first row in view by key; moving that row would scroll the list instead.
             if (list.firstVisibleItemIndex == self.index || list.firstVisibleItemIndex == target.index) {
                 list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
             }
-            ids = d.ids.toMutableList().apply { remove(d.id); add(d.ids.indexOf(target.key as Long), d.id) }
+            ids = d.ids.swapped(at, next)
             haptics.tick()
         }
         drag = d.copy(ids = ids, moved = d.moved + dy)
@@ -163,7 +170,7 @@ fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "What you plan to pay within 10 years, most important first. Pillar 3 covers them in this order.",
+                    "What you plan to pay, most important first. Pillar 3 covers the ones due within 10 years, in this order; later ones count as long-term.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
