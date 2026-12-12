@@ -61,6 +61,14 @@ data class PillarTargets(
     /** [pillar]'s margin in percent, always between 0 and [MAX_MARGIN]. */
     fun margin(pillar: Pillar): Int = (margins[pillar] ?: DEFAULT_MARGIN).coerceIn(0, MAX_MARGIN)
 
+    /** These targets with [pillar] aiming at [target] within [margin] percent. */
+    fun with(pillar: Pillar, target: Target, margin: Int): PillarTargets = when (pillar) {
+        Pillar.LIQUIDITY -> copy(liquidity = target)
+        Pillar.EMERGENCY -> copy(emergency = target)
+        Pillar.PLANNED -> copy(planned = target)
+        Pillar.LONG_TERM -> this
+    }.let { it.copy(margins = it.margins + (pillar to margin)) }.takeIf { pillar != Pillar.LONG_TERM } ?: this
+
     /** These targets, each one [pillar] can't take replaced by its default, and each margin brought within 0–[MAX_MARGIN]. */
     fun valid(): PillarTargets {
         val d = PillarTargets()

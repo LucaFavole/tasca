@@ -206,8 +206,14 @@ class PillarsPageTest {
 
     @Test fun theMayBeCashCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
         stats(pillarsOn(ledgerWithASwap()), fontScale = 2f)
-        waitFor("May be cash")
-        eachRow { assertEquals(emptyList(), brokenWords()) }
+        // The card comes after the summary, below the first screen at this size; each row is scrolled to in turn.
+        waitFor("Your money in pillars")
+        var seen = false
+        eachRow {
+            assertEquals(emptyList(), brokenWords())
+            if (count("May be cash") > 0) seen = true
+        }
+        assertTrue(seen, "the card was on screen at some row")
     }
 
     @Test fun aTargetTypedAsAnAmountSaysNoMonths() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
