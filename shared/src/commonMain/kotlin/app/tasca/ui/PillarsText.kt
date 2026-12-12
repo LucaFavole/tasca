@@ -29,7 +29,10 @@ import app.tasca.ui.screens.format
  *   - Planned expenses under or over only while its target is an amount typed in the pillars' settings. While it is
  *     the goals, only over: being under while saving towards goals is how it is meant to be, and would come up every
  *     night.
- *   The amount is how far from the target, as [PillarStatus] measures it.
+ *   The amount is how far from the target, as [PillarStatus] measures it. While the page holds back its warning
+ *   because funds that may be cash could fill what Liquidity and the emergency fund lack
+ *   ([PillarsResult.investedWhileShortWaits]), their being under isn't said either, so that the evening and the page
+ *   agree.
  * - While idle cash is worth pointing out ([PillarsResult.idleNotable], as on the page), a line such as "7.450 € of
  *   cash is idle". The cascade never fills a pillar beyond its target, so idle cash is where money over the targets
  *   shows until pillars can be set by hand.
@@ -37,10 +40,13 @@ import app.tasca.ui.screens.format
  * idle". Both phones show it as it is.
  */
 fun pillarAlert(r: PillarsResult, hidden: Boolean): String? {
+    val waits = r.investedWhileShortWaits
     val out = PillarTargets.TARGETED.mapNotNull { p ->
         when (val status = r.status(p)) {
             is PillarStatus.Over -> Triple(p, status.cents, "over")
-            is PillarStatus.Under -> Triple(p, status.cents, "under").takeIf { p != Pillar.PLANNED || r.chosen.planned is Target.Amount }
+            is PillarStatus.Under -> Triple(p, status.cents, "under").takeIf {
+                if (p == Pillar.PLANNED) r.chosen.planned is Target.Amount else !waits
+            }
             PillarStatus.InRange, null -> null
         }
     }
