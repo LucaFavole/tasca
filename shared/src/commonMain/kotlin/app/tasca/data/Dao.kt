@@ -147,22 +147,6 @@ interface LedgerDao {
     )
     fun biggestExpense(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<ExpenseRow?>
 
-    /**
-     * For each account, deleted ones included: its expenses from [from] to [to] outside the [excluded] categories, and
-     * in how many calendar months of that stretch it received a transfer.
-     */
-    @Query(
-        """
-        SELECT a.id AS accountId,
-          (SELECT COALESCE(SUM(t.amountCents), 0) FROM txn t
-            WHERE t.accountId = a.id AND t.kind = 'EXPENSE' AND t.date BETWEEN :from AND :to AND t.categoryId NOT IN (:excluded)) AS spentCents,
-          (SELECT COUNT(DISTINCT strftime('%Y-%m', t.date * 86400, 'unixepoch')) FROM txn t
-            WHERE t.toAccountId = a.id AND t.kind = 'TRANSFER' AND t.date BETWEEN :from AND :to) AS transferMonths
-        FROM account a ORDER BY a.id
-        """
-    )
-    fun accountHabits(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<List<AccountHabit>>
-
     /** The days from [from] to [to] with an expense in any account, outside the [excluded] categories. */
     @Query("SELECT DISTINCT date FROM txn WHERE kind = 'EXPENSE' AND date BETWEEN :from AND :to AND categoryId NOT IN (:excluded) ORDER BY date")
     fun spendingDays(from: LocalDate, to: LocalDate, excluded: List<Long>): Flow<List<LocalDate>>
