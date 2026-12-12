@@ -368,11 +368,11 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val verb = if (side == TradeSide.BUY) "Buy" else "Sell"
             if (feeCents > 0) {
                 dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = feeCents, date = date, accountId = h.accountId,
-                    categoryId = categoryId("Commissioni", CategoryKind.EXPENSE), note = "$verb ${h.name}"))
+                    categoryId = categoryId(Defaults.FEES, CategoryKind.EXPENSE), note = "$verb ${h.name}"))
             }
             if (taxCents > 0) {
                 dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = taxCents, date = date, accountId = h.accountId,
-                    categoryId = categoryId("Tasse", CategoryKind.EXPENSE), note = "Tax on ${h.name}"))
+                    categoryId = categoryId(Defaults.TAX, CategoryKind.EXPENSE), note = "Tax on ${h.name}"))
             }
             if (p.realizedCents != 0L) {
                 val gain = p.realizedCents > 0
