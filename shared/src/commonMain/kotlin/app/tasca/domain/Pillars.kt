@@ -20,9 +20,9 @@ enum class Confidence { SURE, LIKELY, GUESS }
 
 /**
  * Monthly spending: the middle of [months] complete months' expenses without rent, plus the rent of the months logged
- * on average ([rentCents], included in [cents]).
+ * on average ([rentCents], included in [cents]); or, [typed], the amount typed for the pillars.
  */
-data class Spending(val cents: Long, val months: Int, val rentCents: Long = 0)
+data class Spending(val cents: Long, val months: Int, val rentCents: Long = 0, val typed: Boolean = false)
 
 /**
  * What an account is for the pillars. Which account pays the expenses has nothing to do with them, so nothing is
@@ -128,7 +128,7 @@ data class PillarsResult(
     val targets: Map<Pillar, Long>,
     val sources: List<SourceShare>,
     val months: Map<Pillar, Int> = emptyMap(),
-    val margins: Map<Pillar, Int> = emptyMap(),
+    val margins: Map<Pillar, Int> = PillarTargets.TARGETED.associateWith { PillarTargets.DEFAULT_MARGIN },
 ) {
     /** Everything counted, debts included: the net worth. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
@@ -140,7 +140,10 @@ data class PillarsResult(
     /** How much [pillar] is short of its target: 0 when full, and for long-term, which has none. */
     fun short(pillar: Pillar): Long = ((targets[pillar] ?: 0) - amount(pillar)).coerceAtLeast(0)
 
-    /** Where [pillar] stands against its target and margin; null for long-term, and without targets. */
+    /**
+     * Where [pillar] stands against its target and margin; null for long-term, and without targets. Under or over is
+     * measured from the target itself: a value just under the range reads Under(target − value).
+     */
     fun status(pillar: Pillar): PillarStatus? {
         val target = targets[pillar] ?: return null
         val amount = amount(pillar)
@@ -153,7 +156,8 @@ data class PillarsResult(
     }
 
     /** How far from its target [pillar] may be and still be in range. */
-    private fun slack(pillar: Pillar): Long = (targets[pillar] ?: 0) * (margins[pillar] ?: 0) / 100
+    private fun slack(pillar: Pillar): Long =
+        (targets[pillar] ?: 0) * (margins[pillar] ?: PillarTargets.DEFAULT_MARGIN).coerceIn(0, PillarTargets.MAX_MARGIN) / 100
 
     /** What [pillar] needs to come back into range from under it; 0 when it isn't under. */
     private fun underRange(pillar: Pillar): Long = ((targets[pillar] ?: 0) - slack(pillar) - amount(pillar)).coerceAtLeast(0)

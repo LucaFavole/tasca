@@ -228,8 +228,9 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen
         pillar == Pillar.LONG_TERM -> if (hidden) "$share%" to "of what you have" else money(amount, true) to "what is left"
         pillar == Pillar.PLANNED -> (if (hidden) null else money(amount, true)) to null
         target == null -> (if (hidden) null else money(amount, true)) to "no target yet"
-        hidden -> "${percentOf(amount, target)}%" to "of $months months"
-        else -> money(amount, true) to "of ${money(target, true)} · $months months"
+        // A target typed as an amount has no months to say.
+        hidden -> "${percentOf(amount, target)}%" to if (months != null) "of $months months" else "of its target"
+        else -> money(amount, true) to "of ${money(target, true)}" + if (months != null) " · $months months" else ""
     }
     SectionCard(Modifier.clip(MaterialTheme.shapes.large).clickable(onClickLabel = "See what fills it", onClick = onOpen)) {
         Row {
@@ -360,8 +361,8 @@ private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDis
         Text(pillar?.title ?: "Idle cash", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         val caption = when {
             pillar == Pillar.LONG_TERM -> if (hidden) "${r.percents()[pillar.ordinal]}% of what you have" else "${money(total, true)}: what is left"
-            target != null && hidden -> "${percentOf(total, target)}% of $months months"
-            target != null -> "${money(total, true)} of ${money(target, true)} · $months months"
+            target != null && hidden -> "${percentOf(total, target)}% of " + if (months != null) "$months months" else "its target"
+            target != null -> "${money(total, true)} of ${money(target, true)}" + if (months != null) " · $months months" else ""
             hidden -> null
             else -> money(total, true)
         }

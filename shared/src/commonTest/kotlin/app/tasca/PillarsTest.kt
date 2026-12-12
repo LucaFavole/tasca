@@ -414,7 +414,11 @@ class PillarsTest {
         assertEquals(5_850_00, r.short(Pillar.EMERGENCY))
         assertFalse(r.investedWhileShort, "counted as cash, it would fill the emergency fund")
         assertTrue(r.investedWhileShortWaits)
-        // Savings at 6.000 €: 6.180 € under the emergency fund's range, which the 6.000 € wouldn't fill.
+        // Savings at 6.300 €: 7.050 € short of the target but 5.880 € under the range's 10.530 €, which the 6.000 € covers.
+        val edge = pillars(mmCalled(worked(savings = 6_300_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
+        assertEquals(PillarStatus.Under(7_050_00), edge.status(Pillar.EMERGENCY))
+        assertTrue(edge.investedWhileShortWaits, "what the range needs, not the target")
+        // Savings at 6.000 €: 6.180 € under the range, which the 6.000 € wouldn't fill.
         val more = pillars(mmCalled(worked(savings = 6_000_00, mm = null, planned = 0), "EUR Overnight Rate Swap"))
         assertEquals(1, more.pending.size)
         assertTrue(more.investedWhileShort)
@@ -561,12 +565,30 @@ class PillarsTest {
         assertEquals(PillarStatus.Under(400_01), liquidity(3_599_99), "how far from the target, not from the range")
         assertEquals(PillarStatus.Over(500_00), liquidity(4_500_00))
         assertEquals(PillarStatus.Under(1), liquidity(3_999_99, margin = 0))
+        assertEquals(PillarStatus.Under(400_00), liquidity(3_600_00, margin = -20), "a margin below zero counts as none")
 
         val r = pillars(worked())
         assertEquals(PillarStatus.InRange, r.status(Pillar.LIQUIDITY))
         assertEquals(PillarStatus.Under(13_550_00), r.status(Pillar.PLANNED), "7.450 € of the goals' 21.000 €")
         assertNull(r.status(Pillar.LONG_TERM))
         assertNull(pillars(worked().copy(spending = null)).status(Pillar.LIQUIDITY), "no targets")
+    }
+
+    @Test fun theRangeRoundsItsSlackDownSoItsEdgeIsInIt() {
+        // 10% of 3.333,33 € is 333,333 €: 333,33 € of slack, so the range starts at 3.000,00 €.
+        fun status(cents: Long) = PillarsResult(
+            Spending(1_000_00, 6), mapOf(Pillar.LIQUIDITY to 3_333_33L),
+            listOf(SourceShare(PillarSource.Cash(1, "Main", cents, AccountRole(AccountRole.Kind.EVERYDAY)), mapOf(Pillar.LIQUIDITY to cents))),
+        ).status(Pillar.LIQUIDITY)
+        assertEquals(PillarStatus.InRange, status(3_000_00), "the default margin, 10%")
+        assertEquals(PillarStatus.Under(333_34), status(2_999_99))
+    }
+
+    @Test fun marginsStayBetweenNoneAndHalfAndTargetsAPillarCantTakeGoBackToTheirDefaults() {
+        val odd = PillarTargets(Target.Goals, Target.Months(2), Target.Months(3), mapOf(Pillar.LIQUIDITY to -5, Pillar.EMERGENCY to 80))
+        assertEquals(listOf(0, 50, 10), PillarTargets.TARGETED.map { odd.margin(it) })
+        assertEquals(PillarTargets(margins = mapOf(Pillar.LIQUIDITY to 0, Pillar.EMERGENCY to 50, Pillar.PLANNED to 10)), odd.valid())
+        assertEquals(PillarTargets(), PillarTargets().valid())
     }
 
     @Test fun aPillarShortByLessThanItsMarginIsNoReasonToWarn() {
@@ -583,8 +605,11 @@ class PillarsTest {
     @Test fun aTargetIsKeptAsShortTextAndEachPillarAllowsItsOwnKinds() {
         for (t in listOf(Target.Months(3), Target.Amount(4_000_00), Target.Amount(0), Target.Goals)) assertEquals(t, Target.decode(t.encode()))
         assertEquals(listOf("3m", "400000", "goals"), listOf(Target.Months(3), Target.Amount(4_000_00), Target.Goals).map { it.encode() })
-        assertNull(Target.decode("three months"))
-        assertNull(Target.decode("m"))
+        for (broken in listOf("three months", "m", "", "-3m", "-100", "+100", "99999999999999999999", "3.5m", "4000.00", "0m", "13m", "1000000000001")) {
+            assertNull(Target.decode(broken), "\"$broken\"")
+        }
+        assertEquals(Target.Amount(Target.MAX_AMOUNT), Target.decode("1000000000000"))
+        assertFalse(PillarTargets.allows(Pillar.PLANNED, Target.Amount(Target.MAX_AMOUNT + 1)))
         assertTrue(PillarTargets.allows(Pillar.LIQUIDITY, Target.Months(1)))
         assertFalse(PillarTargets.allows(Pillar.EMERGENCY, Target.Months(2)), "Coletti's range starts at 3")
         assertFalse(PillarTargets.allows(Pillar.LIQUIDITY, Target.Months(13)))

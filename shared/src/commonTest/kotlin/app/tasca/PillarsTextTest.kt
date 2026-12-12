@@ -90,6 +90,9 @@ class PillarsTextTest {
             targetsBasis(rent, hidden = false),
         )
         assertEquals("Targets use the middle of your last 6 months of spending without rent, plus your rent on average.", targetsBasis(rent, hidden = true))
+        val typed = r.copy(spending = Spending(2_000_00, 0, typed = true))
+        assertEquals("Targets use ${eur("2.000")} a month, as you typed it.", targetsBasis(typed, hidden = false))
+        assertEquals("Targets use the monthly spending you typed.", targetsBasis(typed, hidden = true))
         // 5.850, 11.700, 0, 22.800 and 7.450 idle of 47.800: 12,2 · 24,5 · 0 · 47,7 · 15,6.
         assertEquals("12% · 24% · 0% · 48% of what you have, and 16% is idle.", sharesLine(r))
         assertEquals("Liquidity 12%, Emergency fund 24%, Planned expenses 0%, Long-term 48%, Idle cash 16%", sharesSpoken(r))

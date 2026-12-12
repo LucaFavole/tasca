@@ -131,7 +131,7 @@ class SettingsTest {
         assertEquals(StatsPage.SPENDING, settings.current().statsPage)
     }
 
-    @Test fun thePillarTargetsSpendingAndWarningRoundTripAndBrokenOnesReadAsTheDefaults() = runTest {
+    @Test fun thePillarTargetsSpendingAndAlertsRoundTripAndBrokenOnesReadAsTheDefaults() = runTest {
         val store = PreferenceDataStoreFactory.createWithPath(
             produceFile = { Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString().toPath() },
         )
@@ -139,27 +139,35 @@ class SettingsTest {
         assertEquals(PillarTargets(), settings.current().pillarTargets)
         assertEquals(mapOf(Pillar.LIQUIDITY to 10, Pillar.EMERGENCY to 10, Pillar.PLANNED to 10), settings.current().pillarTargets.margins)
         assertNull(settings.current().pillarSpending)
-        assertFalse(settings.current().pillarWarnings)
+        assertFalse(settings.current().pillarAlerts)
 
         val targets = PillarTargets(
             Target.Amount(4_000_00), Target.Months(9), Target.Amount(12_000_00), mapOf(Pillar.LIQUIDITY to 5, Pillar.EMERGENCY to 0, Pillar.PLANNED to 50),
         )
-        settings.update { it.copy(pillarTargets = targets, pillarSpending = 1_950_00, pillarWarnings = true) }
+        settings.update { it.copy(pillarTargets = targets, pillarSpending = 1_950_00, pillarAlerts = true) }
         with(settings.current()) {
             assertEquals(targets, pillarTargets)
             assertEquals(1_950_00, pillarSpending)
-            assertTrue(pillarWarnings)
+            assertTrue(pillarAlerts)
         }
 
-        // Values a pillar can't take read as its default, each on its own.
+        // Values a pillar can't take read as its default, each on its own; the valid ones stay.
         store.edit {
             it[stringPreferencesKey("pillarTargetLiquidity")] = "goals"
             it[stringPreferencesKey("pillarTargetEmergency")] = "2m"
-            it[stringPreferencesKey("pillarTargetPlanned")] = "a lot"
-            it[stringPreferencesKey("pillarMargins")] = "10,99,10"
+            it[stringPreferencesKey("pillarTargetPlanned")] = "1200000"
+            it[stringPreferencesKey("pillarMargins")] = "5,99,a lot"
             it[longPreferencesKey("pillarSpending")] = 0
         }
-        assertEquals(PillarTargets(), settings.current().pillarTargets)
+        assertEquals(
+            PillarTargets(planned = Target.Amount(12_000_00), margins = mapOf(Pillar.LIQUIDITY to 5, Pillar.EMERGENCY to 10, Pillar.PLANNED to 10)),
+            settings.current().pillarTargets,
+        )
+        assertNull(settings.current().pillarSpending)
+
+        // What can't be kept isn't written either.
+        settings.update { it.copy(pillarTargets = PillarTargets(liquidity = Target.Goals, margins = mapOf(Pillar.LIQUIDITY to -5)), pillarSpending = -1) }
+        assertEquals(PillarTargets(margins = mapOf(Pillar.LIQUIDITY to 0, Pillar.EMERGENCY to 10, Pillar.PLANNED to 10)), settings.current().pillarTargets)
         assertNull(settings.current().pillarSpending)
     }
 

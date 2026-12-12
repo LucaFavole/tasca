@@ -17,8 +17,12 @@ import app.tasca.domain.SourceShare
 
 /**
  * The line the daily reminder adds while a pillar is out of its range ([PillarsResult.status]), such as "Liquidity is
- * 400 € under its target"; null while every pillar with a target is in range, and without targets. While [hidden] it
- * names the pillar and whether it is under or over, with no amount. Both phones show it as it is.
+ * 400 € under its target"; null while none is, and without targets. Which ones count:
+ * - Liquidity and the emergency fund, under or over;
+ * - Planned expenses under or over only while its target is an amount typed in the pillars' settings. While it is the
+ *   goals, only over: being under while saving towards goals is how it is meant to be, and would come up every night.
+ * The amount is how far from the target, as [PillarStatus] measures it. While [hidden] the line names the pillar and
+ * whether it is under or over, with no amount. Both phones show it as it is.
  */
 fun pillarAlert(r: PillarsResult, hidden: Boolean): String? = null
 
@@ -69,6 +73,8 @@ internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (p
 internal fun targetsBasis(r: PillarsResult, hidden: Boolean): String {
     val s = r.spending ?: return "Pillars need ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses to set their targets. Until then your cash shows as idle."
     return when {
+        s.typed && hidden -> "Targets use the monthly spending you typed."
+        s.typed -> "Targets use ${Money.format(s.cents, true)} a month, as you typed it."
         hidden && s.rentCents > 0 -> "Targets use the middle of your last ${s.months} months of spending without rent, plus your rent on average."
         hidden -> "Targets use the middle of your last ${s.months} months of spending."
         s.rentCents > 0 -> "Targets use ${Money.format(s.cents, true)} a month: the middle of your last ${s.months} months without rent, " +

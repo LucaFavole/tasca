@@ -24,6 +24,8 @@ import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
 import app.tasca.domain.Pillar
+import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Settings
@@ -206,6 +208,18 @@ class PillarsPageTest {
         stats(pillarsOn(ledgerWithASwap()), fontScale = 2f)
         waitFor("May be cash")
         eachRow { assertEquals(emptyList(), brokenWords()) }
+    }
+
+    @Test fun aTargetTypedAsAnAmountSaysNoMonths() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        vm.setPillarTargets(PillarTargets(liquidity = Target.Amount(4_000_00)))
+        stats(vm)
+        waitFor("of ${eur(4_000_00)}")
+        assertEquals(1, count("of ${eur(11_700_00)} · 6 months"), "the emergency fund's target is still in months")
+        assertEquals(0, count("null", substring = true))
+        vm.setAmountsHidden(true)
+        waitFor("of its target")
+        assertEquals(0, count("null", substring = true))
     }
 
     @Test fun withNothingToSortThePageSaysSo() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
