@@ -8,23 +8,53 @@ import app.tasca.domain.Money
 import app.tasca.domain.MonthRecap
 import app.tasca.domain.Pillar
 import app.tasca.domain.PillarStatus
+import app.tasca.domain.PillarTargets
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Pillars
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.SourceShare
+import app.tasca.domain.Target
 
 // What the Pillars page says, apart from how it draws it. While amounts are hidden, it says no amount.
 
 /**
- * The line the daily reminder adds while a pillar is out of its range ([PillarsResult.status]), such as "Liquidity is
- * 400 € under its target"; null while none is, and without targets. Which ones count:
- * - Liquidity and the emergency fund, under or over;
- * - Planned expenses under or over only while its target is an amount typed in the pillars' settings. While it is the
- *   goals, only over: being under while saving towards goals is how it is meant to be, and would come up every night.
- * The amount is how far from the target, as [PillarStatus] measures it. While [hidden] the line names the pillar and
- * whether it is under or over, with no amount. Both phones show it as it is.
+ * What the daily reminder adds about the pillars, in two lines at most; null when there is nothing to say, and without
+ * targets.
+ * - While a pillar is out of its range ([PillarsResult.status]), a line such as "Liquidity is 400 € under its target",
+ *   or one naming them all when more than one is. Which ones count:
+ *   - Liquidity and the emergency fund, under or over;
+ *   - Planned expenses under or over only while its target is an amount typed in the pillars' settings. While it is
+ *     the goals, only over: being under while saving towards goals is how it is meant to be, and would come up every
+ *     night.
+ *   The amount is how far from the target, as [PillarStatus] measures it.
+ * - While idle cash is worth pointing out ([PillarsResult.idleNotable], as on the page), a line such as "7.450 € of
+ *   cash is idle". The cascade never fills a pillar beyond its target, so idle cash is where money over the targets
+ *   shows until pillars can be set by hand.
+ * While [hidden], no amount: the line names the pillar and whether it is under or over, and says "Some of your cash is
+ * idle". Both phones show it as it is.
  */
-fun pillarAlert(r: PillarsResult, hidden: Boolean): String? = null
+fun pillarAlert(r: PillarsResult, hidden: Boolean): String? {
+    val out = PillarTargets.TARGETED.mapNotNull { p ->
+        when (val status = r.status(p)) {
+            is PillarStatus.Over -> Triple(p, status.cents, "over")
+            is PillarStatus.Under -> Triple(p, status.cents, "under").takeIf { p != Pillar.PLANNED || r.chosen.planned is Target.Amount }
+            PillarStatus.InRange, null -> null
+        }
+    }
+    val pillars = out.singleOrNull()?.let { (pillar, cents, side) ->
+        val how = if (hidden) side else "${Money.format(cents, true)} $side"
+        // Planned expenses are many, so they take "are" and "their".
+        if (pillar == Pillar.PLANNED) "${pillar.inSentence.capitalized} are $how their target" else "${pillar.inSentence.capitalized} is $how its target"
+    } ?: out.takeIf { it.size > 1 }?.let { "${andList(it.map { o -> o.first.inSentence }).capitalized} are out of range" }
+    val idle = when {
+        !r.idleNotable -> null
+        hidden -> "Some of your cash is idle"
+        else -> "${Money.format(r.idleCents, true)} of cash is idle"
+    }
+    return listOfNotNull(pillars, idle).joinToString("\n").ifEmpty { null }
+}
+
+private val String.capitalized: String get() = replaceFirstChar(Char::uppercaseChar)
 
 /** A pillar's name on its card. */
 internal val Pillar.title: String
