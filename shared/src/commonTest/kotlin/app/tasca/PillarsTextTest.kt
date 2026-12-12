@@ -21,6 +21,8 @@ import app.tasca.domain.Spending
 import app.tasca.domain.Target
 import app.tasca.ui.filledBy
 import app.tasca.ui.idleLine
+import app.tasca.ui.leftOutLine
+import app.tasca.ui.leftOutPlace
 import app.tasca.ui.nextSavings
 import app.tasca.ui.pendingLine
 import app.tasca.ui.pillarWarnings
@@ -259,8 +261,8 @@ class PillarsTextTest {
 
     private fun pending(name: String, fund: Fund?) = PillarSource.Held(1, "X", name, 100_00, Pillars.holdingKind(name, fund, today))
 
-    @Test fun aHoldingThatMayBeCashSaysWhatWouldSettleItAndAsksNothing() {
-        val settle = "Update fund data on Investments may settle it. Until then it counts as long-term."
+    @Test fun aHoldingThatMayBeCashSaysWhatWouldSettleIt() {
+        val settle = "Update fund data on Investments may settle it, or answer below. Until then it counts as long-term."
         assertEquals("Its name says money market, so it may be cash. $settle", pendingLine(pending("EUR Overnight Rate Swap", null)))
         assertEquals(
             "Its name says money market, so it may be cash. $settle", pendingLine(pending("EUR Overnight Rate Swap", Fund("X", yahoo = FundProfile(assets = mapOf(AssetClass.STOCKS to 1.0), fetchedAt = 1)))),
@@ -271,22 +273,41 @@ class PillarsTextTest {
             pendingLine(pending("Fund", Fund("X", yahoo = FundProfile(assets = mapOf(AssetClass.CASH to 1.0), fetchedAt = 1)))),
         )
         assertEquals(
-            "Its name says money market, but extraETF says it isn't, so it counts as long-term. You'll be able to choose in a later update.",
+            "Its name says money market, but extraETF says it isn't, so it counts as long-term unless you answer that it's cash.",
             pendingLine(pending("EUR Overnight Rate Swap", mix(AssetClass.STOCKS to 1.0))),
         )
-        assertFalse("?" in pendingLine(pending("EUR Overnight Rate Swap", null)), "the page can't take an answer yet")
     }
 
     @Test fun withTheBreakdownOffAPendingHoldingWaitsForAChoiceByHand() {
         Features.investmentBreakdown = false
         try {
             assertEquals(
-                "Its name says money market, so it may be cash. For now it counts as long-term; you'll be able to choose in a later update.",
+                "Its name says money market, so it may be cash. Answer below; until then it counts as long-term.",
                 pendingLine(pending("EUR Overnight Rate Swap", null)),
             )
         } finally {
             Features.investmentBreakdown = true
         }
+    }
+
+    @Test fun aChoiceByHandSaysSoAndWhetherTheFundDataAgrees() {
+        assertEquals("You put it in Emergency fund.", reason(PillarSource.Cash(1, "Main", 100_00, AccountRole(AccountRole.Kind.EVERYDAY), pinned = Pillar.EMERGENCY)))
+        assertEquals("You put it in Long-term.", reason(pending("Fund", null).copy(pinned = Pillar.LONG_TERM)), "before whether it's cash")
+        fun answered(cash: Boolean, fund: Fund?) = reason(pending("Fund", (fund ?: Fund("X")).let { it.copy(typed = it.typed.copy(cashLike = cash)) }))
+        assertEquals("You count it as cash, as its fund data does.", answered(true, mix(AssetClass.CASH to 1.0)))
+        assertEquals("You count it as cash, though its fund data doesn't.", answered(true, mix(AssetClass.STOCKS to 1.0)))
+        assertEquals("You count it as cash.", answered(true, null), "no fund data to disagree")
+        assertEquals("You don't count it as cash, though its fund data does, so it is long-term.", answered(false, mix(AssetClass.CASH to 1.0)))
+        assertEquals("You don't count it as cash, so it is long-term.", answered(false, null))
+    }
+
+    @Test fun whatIsLeftOutIsSaidUnderTheSummaryWithItsAmountOrWithout() {
+        val none = PillarsResult(null, emptyMap(), emptyList())
+        assertNull(leftOutLine(none, hidden = false))
+        val out = none.copy(leftOut = listOf(PillarSource.Cash(1, "Card", 1_234_00, AccountRole(AccountRole.Kind.OTHER))))
+        assertEquals("1.234\u00A0€ is left out, as you chose.", leftOutLine(out, hidden = false))
+        assertEquals("Some of your money is left out, as you chose.", leftOutLine(out, hidden = true))
+        assertEquals("Account · Left out", leftOutPlace(out.leftOut.single()))
     }
 
     @Test fun theWarningWaitsOnlyWhileThePendingHoldingsCouldFillTheShortfall() {

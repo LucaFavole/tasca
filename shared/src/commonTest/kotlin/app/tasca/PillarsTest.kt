@@ -8,6 +8,7 @@ import app.tasca.data.FundProfile
 import app.tasca.data.Holding
 import app.tasca.data.LookThrough
 import app.tasca.data.Quote
+import app.tasca.data.TypedDetails
 import app.tasca.domain.AccountRole
 import app.tasca.domain.AssetClass
 import app.tasca.domain.CategoryMonth
@@ -37,10 +38,11 @@ import kotlin.test.assertTrue
 class PillarsTest {
     private val today = LocalDate(2026, 12, 12)
 
-    private fun account(id: Long, name: String, cents: Long, deleted: Boolean = false) = AccountBalance(id, name, 0, "wallet", 0, deleted, "A$id", cents)
+    private fun account(id: Long, name: String, cents: Long, deleted: Boolean = false, pillar: Int? = null) =
+        AccountBalance(id, name, 0, "wallet", 0, deleted, "A$id", cents, pillar)
 
     /** 100 units of [symbol] bought from [account] for [cost], worth [value] at its quote. */
-    private fun held(id: Long, account: Long, symbol: String, name: String, cost: Long) = Holding(id, account, symbol, name, 100.0, cost)
+    private fun held(id: Long, account: Long, symbol: String, name: String, cost: Long, pillar: Int? = null) = Holding(id, account, symbol, name, 100.0, cost, pillar)
 
     private fun quote(symbol: String, value: Long) = Quote(symbol, value / 10_000.0, null, "EUR", 1.0, 1)
 
@@ -638,6 +640,72 @@ class PillarsTest {
         assertTrue(PillarTargets.allows(Pillar.PLANNED, Target.Amount(0)))
         assertFalse(PillarTargets.allows(Pillar.LIQUIDITY, Target.Amount(-1)))
         assertFalse(PillarTargets.allows(Pillar.LONG_TERM, Target.Amount(1)), "long-term has no target")
+    }
+
+    // Choices made by hand
+
+    private fun PillarSource.label() = when (this) {
+        is PillarSource.Cash -> name
+        is PillarSource.Held -> name
+    }
+
+    /** The worked example with [name]'s account or holding set to [pillar] as stored: 0 leaves it out, 1 to 4 a pillar. */
+    private fun set(name: String, pillar: Int, input: PillarsInput = worked(planned = 0)) = input.copy(
+        accounts = input.accounts.map { if (it.name == name) it.copy(pillar = pillar) else it },
+        holdings = input.holdings.map { if (it.name == name) it.copy(pillar = pillar) else it },
+    )
+
+    @Test fun anAccountPutInAPillarGoesThereWholeAndTheCascadeFillsTheRest() {
+        // Main in the emergency fund: Liquidity comes from Savings, and the emergency fund still takes the money market ETF first.
+        val r = pillars(set("Main", 2))
+        assertEquals(Pillar.EMERGENCY, r.of("Main").source.pinned)
+        assertEquals(mapOf(Pillar.EMERGENCY to 4_200_00L), r.of("Main").inPillar)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 5_850_00L, Pillar.EMERGENCY to 1_500_00L), r.of("Savings").inPillar)
+        assertEquals(mapOf(Pillar.EMERGENCY to 6_000_00L), r.of("Money market ETF").inPillar)
+        assertEquals(listOf(5_850_00L, 11_700_00L, 0L, 22_800_00L), r.amounts())
+    }
+
+    @Test fun moneyPutInAPillarBeyondItsTargetStaysThereAndReadsOver() {
+        val r = pillars(set("Savings", 1))
+        assertEquals(mapOf(Pillar.LIQUIDITY to 14_800_00L), r.of("Savings").inPillar, "not moved elsewhere behind the user's back")
+        assertEquals(PillarStatus.Over(8_950_00), r.status(Pillar.LIQUIDITY))
+        assertEquals(mapOf(Pillar.EMERGENCY to 4_200_00L), r.of("Main").inPillar, "Liquidity needs no more")
+    }
+
+    @Test fun whatIsLeftOutCountsNowhere() {
+        val r = pillars(set("Savings", 0))
+        assertTrue(r.sources.none { it.source.label() == "Savings" })
+        assertEquals(listOf("Savings"), r.leftOut.map { it.label() })
+        assertEquals(47_800_00 - 14_800_00, r.totalCents, "nor in the total")
+        val out = pillars(set("Money market ETF", 0))
+        assertEquals(listOf("Money market ETF"), out.leftOut.map { it.label() })
+        assertEquals(47_800_00 - 6_000_00, out.totalCents)
+        assertEquals(PillarStatus.InRange, out.status(Pillar.EMERGENCY), "Savings' 13.150 € fill it alone")
+    }
+
+    @Test fun aHoldingCanBePutInLongTermButAnAccountsCashNever() {
+        val mm = pillars(set("Money market ETF", 4))
+        assertEquals(mapOf(Pillar.LONG_TERM to 6_000_00L), mm.of("Money market ETF").inPillar)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 1_650_00L, Pillar.EMERGENCY to 11_700_00L), mm.of("Savings").inPillar, "the emergency fund from Savings instead")
+        // A 4 stored on an account, as an old or hand-made backup could carry, sorts itself.
+        val main = pillars(set("Main", 4))
+        assertNull(main.of("Main").source.pinned)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 4_200_00L), main.of("Main").inPillar)
+    }
+
+    @Test fun theUsersAnswerOnAFundWinsOverItsDataAndSettlesTheQuestion() {
+        val noData = Fund("MM", typed = TypedDetails(cashLike = true))
+        val yes = Pillars.holdingKind("EUR Overnight Rate Swap", noData, today)
+        assertEquals(HoldingKind.Kind.CASH_LIKE, yes.kind)
+        assertTrue(yes.chosen)
+        assertEquals(HoldingKind.Kind.LONG_TERM, yes.dataKind)
+        assertNull(yes.suggestion, "nothing left to ask")
+        val no = Pillars.holdingKind("Money market ETF", moneyMarket.copy(typed = TypedDetails(cashLike = false)), today)
+        assertEquals(HoldingKind.Kind.LONG_TERM, no.kind, "though extraETF says cash")
+        assertEquals(HoldingKind.Kind.CASH_LIKE, no.dataKind)
+        val r = pillars(mmCalled(worked(planned = 0, mm = noData), "EUR Overnight Rate Swap"))
+        assertTrue(r.pending.isEmpty())
+        assertEquals(mapOf(Pillar.EMERGENCY to 6_000_00L), r.of("EUR Overnight Rate Swap").inPillar)
     }
 
     // Shares

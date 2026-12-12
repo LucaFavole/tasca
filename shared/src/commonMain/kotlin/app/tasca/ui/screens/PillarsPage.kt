@@ -61,6 +61,9 @@ import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
 import app.tasca.ui.idleLine
+import app.tasca.ui.LEFT_OUT_REASON
+import app.tasca.ui.leftOutLine
+import app.tasca.ui.leftOutPlace
 import app.tasca.ui.legend
 import app.tasca.ui.money
 import app.tasca.ui.name
@@ -107,7 +110,7 @@ internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues, onSetting
         }
         item { Summary(r, hidden, onSettings) }
         pillarWarnings(r, hidden).forEach { item { Warning(it) } }
-        if (r.pending.isNotEmpty()) item { Pending(r) }
+        if (r.pending.isNotEmpty()) item { Pending(r, vm::setCashLike) }
         Pillar.entries.forEach { p -> item(p.name) { PillarCard(r, p, hidden) { opened = Opened(p) } } }
         if (r.idleCents > 0) item { IdleCard(r, hidden) { opened = Opened(null) } }
         item { WhereEachCounts(r) }
@@ -158,6 +161,7 @@ private fun Summary(r: PillarsResult, hidden: Boolean, onSettings: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         if (hidden) Text(sharesLine(r), style = MaterialTheme.typography.bodyMedium)
         Text(targetsBasis(r, hidden), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        leftOutLine(r, hidden)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         nextSavings(r, hidden)?.let {
             Spacer(Modifier.height(6.dp))
             AmountsText(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -205,13 +209,21 @@ private fun Warning(text: String) {
 }
 
 /** The holdings that may be money market funds: why, what would settle it, and the warning that waits for them. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Pending(r: PillarsResult) {
+private fun Pending(r: PillarsResult, onAnswer: (symbol: String, cash: Boolean) -> Unit) {
     SectionCard(title = "May be cash") {
         r.pending.forEachIndexed { i, h ->
-            Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp)) {
+                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // The answer is kept on the fund, for every account holding it.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { onAnswer(h.symbol, true) }) { Text("It's cash") }
+                    TextButton(onClick = { onAnswer(h.symbol, false) }) { Text("It isn't") }
+                }
             }
         }
         warningWaits(r)?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium) }
@@ -347,13 +359,16 @@ private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
 /** Every account and holding, where it counts and why, so that no choice made by itself is hidden. */
 @Composable
 private fun WhereEachCounts(r: PillarsResult) {
+    // What the user left out last, saying so.
+    val rows = r.sources.map { Triple(it.source.name, places(it), reason(it.source)) } +
+        r.leftOut.map { Triple(it.name, leftOutPlace(it), LEFT_OUT_REASON) }
     SectionCard(title = "Where each one counts") {
-        r.sources.forEachIndexed { i, s ->
+        rows.forEachIndexed { i, (name, place, why) ->
             Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(s.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(places(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
-                Text(reason(s.source), style = MaterialTheme.typography.bodyMedium)
+                Text(why, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

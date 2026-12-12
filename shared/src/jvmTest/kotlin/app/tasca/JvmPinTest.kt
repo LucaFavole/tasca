@@ -51,8 +51,8 @@ class JvmPinTest {
             SheetRow(TxnKind.EXPENSE, LocalDate(1999, 1, 1), "Main", null, "Altro", 1, "x"),
         )
         val config = Config(
-            accounts = listOf(AccountSheetRow("Main", 120_000, false, "A1"), AccountSheetRow("Monaco", -5, true)),
-            holdings = listOf(HoldingSheetRow("TR investimenti", "SPYY.DE", "SPDR ACWI", 12.345678, 333_333, "A3"), HoldingSheetRow("Main", "X", "Y", 1e-7, 0)),
+            accounts = listOf(AccountSheetRow("Main", 120_000, false, "A1", 2), AccountSheetRow("Monaco", -5, true, pillar = 0)),
+            holdings = listOf(HoldingSheetRow("TR investimenti", "SPYY.DE", "SPDR ACWI", 12.345678, 333_333, "A3", 4), HoldingSheetRow("Main", "X", "Y", 1e-7, 0)),
             recurring = listOf(
                 RecurringSheetRow("Affitto", TxnKind.EXPENSE, 80_000, "Main", "A1", null, null, "Casa", Frequency.MONTHLY, 1, LocalDate(2026, 1, 25), null, 9, true),
                 RecurringSheetRow("Data", TxnKind.TRANSFER, 20_000, "Main", "A1", "risparmi", "A2", null, Frequency.WEEKLY, 2, LocalDate(2026, 3, 1), LocalDate(2026, 12, 31), 15, false),
@@ -64,8 +64,8 @@ class JvmPinTest {
             budgets = listOf(BudgetSheetRow("Casa", 90_000)),
             settings = mapOf("currency" to "EUR", "theme" to "DARK", "taxRate" to "26.0", "reminder" to "true"),
             funds = listOf(
-                FundSheetRow("SPYY.DE", TypedDetails(0.4)),
-                FundSheetRow("VWCE.DE", TypedDetails(0.19)),
+                FundSheetRow("SPYY.DE", TypedDetails(0.4, cashLike = false)),
+                FundSheetRow("VWCE.DE", TypedDetails(0.19, cashLike = true)),
             ),
             points = listOf(PointSheetRow(LocalDate(2026, 12, 10), NetWorth(41_500, 333_333, -2_413))),
             goals = listOf(GoalSheetRow("Wedding", 1_200_000, YearMonth(2027, 9), 1, false), GoalSheetRow("Data", 80_050, YearMonth(2026, 3), 2, true)),
@@ -87,13 +87,13 @@ class JvmPinTest {
                 "xl/worksheets/sheet1.xml" to "1770deaac980016200a77e6a16c1e72c5d8a994f4ea077419120c29f115fd40b",
                 "xl/worksheets/sheet2.xml" to "89f4fa682d8bd73592c6e6f73fcdaccc468bbc4a44cc792dbed91a6adf1a977f",
                 "xl/worksheets/sheet3.xml" to "bf139e93aab620be1be00853f1e752f3c7544b53f9c29b0712c28eabe652b164",
-                "xl/worksheets/sheet4.xml" to "aca2d29540e3ef781d2992572c8722b268e5bd65fc92634fd3c009684da794a8",
-                "xl/worksheets/sheet5.xml" to "2a0f8d1ed3e336fc387aa75024dfc1620bf51cdfbf4a1e61f80b63f86ff607cf",
+                "xl/worksheets/sheet4.xml" to "e838c2f0243fb0085987c5a582baabe77b0e766d70f3e4fe711eafea4b8f07b5",
+                "xl/worksheets/sheet5.xml" to "e0fa9e9299179394fa48655289c6351061a89aa1dd3f8f311131ea761efeb1f4",
                 "xl/worksheets/sheet6.xml" to "044f6a6067fa57c10f5f5e00474f646a0450d9ffdba2584f08d99ae97f42d003",
                 "xl/worksheets/sheet7.xml" to "0aaf46de933d5ef3cd39ea9f56152557661369a9c6bd34cfa6aaf913ae3d0fd5",
                 "xl/worksheets/sheet8.xml" to "d84bd0947371f46dac6959b1094b204c0e29c5c9493665be8ad560445ca8cab6",
                 "xl/worksheets/sheet9.xml" to "27d1c98e8368ac5481d0bbb2d97d839f6a9d24efefeac47c575ac6224a2d58bf",
-                "xl/worksheets/sheet10.xml" to "4187b55fe8dd0eefa7f47a08fe65713af1700b4d4ebf54c8c72e74d7b743913c",
+                "xl/worksheets/sheet10.xml" to "be9fe7cb4b50a003f2ecb79f7a99788e9efdc1d55ef2783a7a0b8bf4af91ac0b",
                 "xl/worksheets/sheet11.xml" to "e529c4cb0da34336bc80d745720f05bd4639d7a44126f114929ebbfd7be87dde",
                 "xl/worksheets/sheet12.xml" to "7dd88fe3089abc62a59185f1d2eb5fe620757084bb0ef6c91a5831888bc7f0ab",
             ),

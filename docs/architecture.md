@@ -96,9 +96,10 @@ While Settings › Four pillars is on, Stats has a Pillars page. `LedgerDao.pill
 - each account's cash and each holding is a source. The everyday account is Settings' default account for expenses, else the first account in the list with money. The others follow the list's order, and an account that holds investments comes last; below zero, its own investments cover it. Each holding is sorted by its fund data, with how sure that is;
 - a cascade fills Liquidity, the emergency fund and planned expenses in that order, and one source can be in several;
 - the cash left is idle, never long-term, and every other holding is long-term;
-- a holding that may be a money market fund, by its name or Yahoo's data alone, is pending and counts as long-term. While the pending funds that fund data could still settle are enough to fill what Liquidity and the emergency fund are short of, the warning about investing while a pillar is short waits. One whose name says money market while extraETF says otherwise is pending too, but doesn't hold the warning back, as extraETF is sure.
+- a holding that may be a money market fund, by its name or Yahoo's data alone, is pending and counts as long-term. While the pending funds that fund data could still settle are enough to fill what Liquidity and the emergency fund are short of, the warning about investing while a pillar is short waits. One whose name says money market while extraETF says otherwise is pending too, but doesn't hold the warning back, as extraETF is sure;
+- what the user chose by hand wins. An account's or a holding's `pillar` is null to sort itself, `Pillars.LEAVE_OUT` (0) to count nowhere, not even in the total, or a pillar's number: 1 to 3 for an account, whose cash is never long-term, 1 to 4 for a holding. A source put in a pillar goes there whole after the debts are paid, counts towards its target, and can make it over; the cascade fills only what is left. Whether a fund is cash is kept once per fund, in `TypedDetails.cashLike`: yes counts it as cash, no as its fund data says but never as cash, and either settles a pending fund.
 
-`AppViewModel.pillars` works them out only while the Pillars page or its Targets and choices screen shows, and again when what they read changes. Everything they read from Settings comes as one `PillarPrefs`, built by `Prefs.pillarPrefs()`: the rent, the default account for expenses, the targets with their margins (`PillarTargets`) and a typed monthly spending. Each target is months of spending, a typed amount, or the goals. `PillarsResult.status` says whether a pillar is in range, under or over, measured from the target. The page's words are in `ui/PillarsText.kt`, apart from how it draws them. Nothing runs in the background, and `widget.json` doesn't change.
+`AppViewModel.pillars` works them out only while the Pillars page or its Targets and choices screen shows, and again when what they read changes. Targets and choices also lists where each account and holding counts, Auto or set by you, with Back to automatic and Reset to automatic, which clears every choice and the typed spending but keeps the targets and margins. A backup carries the choices in a Pillar column on Accounts and Investments and a Cash-like column on Fund details; a restore fills in only what the phone leaves on Auto, so a fresh phone gets them all. The typed spending, the targets, the margins and the alerts switch go in the Settings sheet, restored like the other settings only onto a phone with no data yet. Everything they read from Settings comes as one `PillarPrefs`, built by `Prefs.pillarPrefs()`: the rent, the default account for expenses, the targets with their margins (`PillarTargets`) and a typed monthly spending. Each target is months of spending, a typed amount, or the goals. `PillarsResult.status` says whether a pillar is in range, under or over, measured from the target. The page's words are in `ui/PillarsText.kt`, apart from how it draws them. Nothing runs in the background, and `widget.json` doesn't change.
 
 ## Widgets
 
@@ -183,7 +184,7 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 
 ## Database versions
 
-`AppDb` is at version 7. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
+`AppDb` is at version 8. Room exports each version's schema to `shared/schemas/app.tasca.data.AppDb/<version>.json`, and every step from one version to the next is an `AutoMigration`.
 
 | Version | Change | Migration |
 | --- | --- | --- |
@@ -194,8 +195,9 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | 5 | New table `fund`, for the investment breakdown, with separate columns for Yahoo's data, extraETF's data and what the user typed. App version 1.1. | `AutoMigration(4, 5)` |
 | 6 | New table `net_worth_point`, for the daily net worth point. | `AutoMigration(5, 6)` |
 | 7 | New table `goal`, for planned expenses. | `AutoMigration(6, 7)` |
+| 8 | `account` and `holding` get `pillar`, and `fund` gets `user_cashLike`: where the user put each one in the pillars, and whether a fund counts as cash. | `AutoMigration(7, 8)` |
 
-`UpgradeTest` (`shared/src/jvmTest`) builds version 3 to 6 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
+`UpgradeTest` (`shared/src/jvmTest`) builds version 3 to 7 databases from their exported schemas, with rows left in the WAL file as when an update kills the app, and checks that the current app opens them with their data intact.
 
 To change a table, raise `version`, add an `AutoMigration` (with an `AutoMigrationSpec` for a renamed or deleted column), build once so Room exports the new schema, commit that file, and extend `UpgradeTest`. Never edit an exported schema or a migration that has shipped.
 

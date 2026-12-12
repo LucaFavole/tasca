@@ -34,7 +34,9 @@ import app.tasca.domain.monthReview
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
+import app.tasca.domain.Pillar
 import app.tasca.domain.PillarPrefs
+import app.tasca.domain.Pillars
 import app.tasca.domain.PillarTargets
 import app.tasca.domain.Target
 import app.tasca.domain.PillarsResult
@@ -454,6 +456,21 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _pillarSpending.value = typed
     }
 
+    /** Puts an account's cash in a pillar, 1 to 3, leaves it out (0), or lets it sort itself (null). */
+    fun setAccountPillar(id: Long, pillar: Int?) = io { dao.setAccountPillar(id, pillar?.takeIf { it in Pillars.LEAVE_OUT..3 }) }
+
+    /** Puts a holding in a pillar, 1 to 4, leaves it out (0), or lets it sort itself (null). */
+    fun setHoldingPillar(id: Long, pillar: Int?) = io { dao.setHoldingPillar(id, pillar?.takeIf { it in Pillars.LEAVE_OUT..4 }) }
+
+    /** Whether the fund [symbol] counts as cash in the pillars, for every account holding it; null to go by its fund data. */
+    fun setCashLike(symbol: String, cashLike: Boolean?) = io { ledger.setCashLike(symbol, cashLike) }
+
+    /** Every account, holding and fund back to sorting itself, and the monthly spending back to the expenses'. */
+    fun resetPillarChoices() {
+        setPillarSpending(null)
+        io { ledger.resetPillarChoices() }
+    }
+
     private val _pillarAlerts = MutableStateFlow(stored.pillarAlerts)
     /** Whether the daily reminder also says when a pillar is out of its range. */
     val pillarAlerts = _pillarAlerts.asStateFlow()
@@ -564,8 +581,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     suspend fun searchSymbols(query: String): List<SymbolHit> = withContext(Dispatchers.IO) { ledger.yahoo.search(query) }
 
+    /** Saves [h] as edited; where the user put it in the pillars is set apart ([setHoldingPillar]), so it stays. */
     fun saveHolding(h: Holding) {
-        io { dao.upsertHolding(h) }.invokeOnCompletion { refreshQuotes() }
+        io { dao.upsertHolding(h.copy(pillar = dao.holding(h.id)?.pillar)) }.invokeOnCompletion { refreshQuotes() }
     }
     fun deleteHolding(id: Long) = io { dao.deleteHolding(id) }
 
@@ -773,6 +791,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             "currency" to _currency.value, "theme" to _theme.value.name, "colors" to _colors.value.name, "taxRate" to taxRatePct.toString(),
             "reminder" to _reminder.value.toString(), "reminderMinutes" to _reminderMinutes.value.toString(),
             "pillars" to _pillarsOn.value.toString(),
+            "pillarSpending" to _pillarSpending.value?.toString().orEmpty(),
+            "pillarTargetLiquidity" to _pillarTargets.value.liquidity.encode(),
+            "pillarTargetEmergency" to _pillarTargets.value.emergency.encode(),
+            "pillarTargetPlanned" to _pillarTargets.value.planned.encode(),
+            "pillarMargins" to PillarTargets.TARGETED.joinToString(",") { _pillarTargets.value.margin(it).toString() },
+            "pillarAlerts" to _pillarAlerts.value.toString(),
         )
         val book = ledger.exportBook(_currency.value, settings)
         if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets, goals and settings")
@@ -787,6 +811,21 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         settings["reminder"]?.toBooleanStrictOrNull()?.let(::setReminder)
         settings["reminderMinutes"]?.toIntOrNull()?.takeIf { it in 0 until 24 * 60 }?.let(::setReminderMinutes)
         settings["pillars"]?.toBooleanStrictOrNull()?.let(::setPillars)
+        settings["pillarSpending"]?.toLongOrNull()?.let(::setPillarSpending)
+        // Each target and margin on its own, as Settings reads them: one a pillar can't take keeps its default.
+        val margins = settings["pillarMargins"]?.split(',').orEmpty()
+        val current = _pillarTargets.value
+        fun target(p: Pillar, key: String) = settings[key]?.let(Target::decode)?.takeIf { PillarTargets.allows(p, it) } ?: current.of(p)!!
+        setPillarTargets(
+            PillarTargets(
+                target(Pillar.LIQUIDITY, "pillarTargetLiquidity"), target(Pillar.EMERGENCY, "pillarTargetEmergency"),
+                target(Pillar.PLANNED, "pillarTargetPlanned"),
+                PillarTargets.TARGETED.withIndex().associate { (i, p) ->
+                    p to (margins.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 0..PillarTargets.MAX_MARGIN } ?: current.margin(p))
+                },
+            ),
+        )
+        settings["pillarAlerts"]?.toBooleanStrictOrNull()?.let(::setPillarAlerts)
     }
 
     fun exportFileName(): String = "tasca_${today()}.xlsx"

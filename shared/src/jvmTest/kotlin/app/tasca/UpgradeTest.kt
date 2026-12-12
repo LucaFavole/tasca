@@ -139,6 +139,33 @@ class UpgradeTest {
         assertUpgraded(file)
     }
 
+    @Test fun aVersion7DatabaseKeepsItsGoalsAndGetsThePillarChoices() = runTest {
+        val file = oldDatabase(7) {
+            execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code) VALUES (1, 'Main', 0, 'wallet', 100000, 0, 'A1')")
+            execSQL("INSERT INTO holding (id, accountId, symbol, name, quantity, investedCents) VALUES (1, 1, 'SPYY.DE', 'SPDR ACWI', 2.0, 50000)")
+            execSQL("INSERT INTO goal (id, name, amountCents, due, position, done) VALUES (1, 'Wedding', 1200000, '2027-09', 0, 0)")
+        }
+        val ledger = Ledger.open(Room.databaseBuilder<AppDb>(name = file.path))
+        try {
+            assertEquals(listOf(Goal(1, "Wedding", 1_200_000, YearMonth(2027, 9))), ledger.dao.goals())
+            assertEquals(listOf(100_000L), ledger.dao.balances().first().map { it.balanceCents })
+            assertEquals(listOf<Int?>(null), ledger.dao.balances().first().map { it.pillar }, "every account sorts itself")
+            assertEquals(listOf<Int?>(null), ledger.dao.holdings().map { it.pillar })
+            ledger.dao.setAccountPillar(1, 2)
+            ledger.dao.setHoldingPillar(1, 0)
+            assertEquals(listOf<Int?>(2), ledger.dao.balances().first().map { it.pillar })
+            assertEquals(listOf<Int?>(0), ledger.dao.holdings().map { it.pillar })
+            ledger.saveFundDetails("SPYY.DE", TypedDetails(0.2))
+            assertEquals(null, ledger.dao.fund("SPYY.DE")!!.typed.cashLike)
+            ledger.setCashLike("SPYY.DE", false)
+            ledger.saveFundDetails("SPYY.DE", TypedDetails(0.3))
+            assertEquals(TypedDetails(0.3, cashLike = false), ledger.dao.fund("SPYY.DE")!!.typed, "the fund's details keep the pillars' answer")
+        } finally {
+            ledger.close()
+        }
+        assertUpgraded(file)
+    }
+
     /** [file] is now at the current version, with Room's identity hash for it, and Android's own table is still there. */
     private fun assertUpgraded(file: File) {
         val connection = BundledSQLiteDriver().open(file.path)
@@ -153,7 +180,7 @@ class UpgradeTest {
 
     private companion object {
         /** The version `AppDb` is at. */
-        const val CURRENT = 7
+        const val CURRENT = 8
     }
 
     @Test fun aVersion3DatabaseGetsAccountCodes() = runTest {
