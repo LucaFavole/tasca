@@ -67,6 +67,7 @@ import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
 import app.tasca.ui.idleLine
 import app.tasca.ui.leftOutLine
+import app.tasca.ui.fillers
 import app.tasca.ui.whereEachCounts
 import app.tasca.ui.legend
 import app.tasca.ui.money
@@ -376,7 +377,7 @@ private fun Status(r: PillarsResult, pillar: Pillar, amount: Long, target: Long?
     }
 }
 
-/** Cash left once the first pillars are full, or all the cash while there are no targets. A tap opens where it is. */
+/** Account cash left once the first pillars are full, or all of it while there are no targets. A tap opens where it is. */
 @Composable
 private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
     SectionCard(Modifier.clip(MaterialTheme.shapes.large).clickable(onClickLabel = "See where it is", onClick = onOpen)) {
@@ -417,7 +418,7 @@ private fun WhereEachCounts(r: PillarsResult) {
 @Composable
 private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDismiss: () -> Unit) {
     fun part(s: SourceShare) = if (pillar == null) s.idleCents else s.inPillar[pillar] ?: 0
-    val rows = r.sources.filter { part(it) > 0 }.sortedByDescending(::part)
+    val rows = fillers(r, pillar)
     val total = rows.sumOf(::part)
     val shares = Pillars.percents(rows.map(::part))
     val target = pillar?.let { r.targets[it] }?.takeIf { pillar != Pillar.PLANNED || it > 0 }

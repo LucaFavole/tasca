@@ -144,12 +144,12 @@ class PillarsPageTest {
             "Liquidity", "${eur(5_850_00)} in accounts", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
             "Emergency fund", "Money market ETF · ${eur(5_700_00)} in accounts", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
             "Planned expenses", "No goals yet",
-            "Long-term", "Emerging ETF · World ETF", eur(22_800_00), "what is left",
+            "Long-term", "World ETF · Emerging ETF", eur(22_800_00), "what is left",
             "Idle cash", eur(7_450_00), "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
             "Where each one counts", "Account · Liquidity, Emergency fund, Idle",
             "The first account in your list with money, so it is your everyday account: it fills Liquidity first. " +
                 "Pick a default account for expenses in Settings to choose another.",
-            "Its fund data says it holds cash (extraETF): it counts in the emergency fund, and only there.",
+            "Its fund data says it holds cash (extraETF): it counts in the emergency fund and, once that's full, in planned expenses, never in Liquidity.",
             "Full",
         )) assertTrue(text in seen, "\"$text\" is on the page")
     }
@@ -164,7 +164,8 @@ class PillarsPageTest {
             "Money market ETF · counted as cash", eur(6_000_00),
             "Savings · account", eur(5_700_00),
             "${eur(5_700_00)} of its ${eur(14_800_00)}: ${eur(1_650_00)} is in Liquidity and ${eur(7_450_00)} is idle.",
-            "The emergency fund takes money market funds first, all of them, even beyond its target, then your accounts' cash in the order of your list, your everyday account last.",
+            "The emergency fund takes every money market fund first, and keeps what planned expenses don't need, even beyond its target; " +
+                "if they fall short, your accounts' cash fills the rest, in the order of your list, your everyday account last.",
         )) assertEquals(1, count(text), text)
     }
 

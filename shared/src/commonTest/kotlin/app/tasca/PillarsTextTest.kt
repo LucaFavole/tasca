@@ -24,6 +24,7 @@ import app.tasca.ui.coverText
 import app.tasca.ui.coveredLine
 import app.tasca.domain.Target
 import app.tasca.ui.filledBy
+import app.tasca.ui.fillers
 import app.tasca.ui.name
 import app.tasca.ui.goalCount
 import app.tasca.ui.goalLine
@@ -126,7 +127,7 @@ class PillarsTextTest {
             PillarsInput(listOf(account(1, "Main", 4_200_00), account(2, "Old", 500_00, deleted = true)), emptyList(), emptyMap(), emptyMap(), null, today),
         )
         assertEquals(
-            "Targets in months need 3 full months of expenses, or a monthly spending typed in Targets and choices. Until then your cash shows as idle.",
+            "Targets in months need 3 full months of expenses, or a monthly spending typed in Targets and choices. Until then your account cash shows as idle.",
             targetsBasis(r, hidden = false),
         )
         assertNull(nextSavings(r, hidden = false))
@@ -255,7 +256,7 @@ class PillarsTextTest {
 
     @Test fun everyHoldingSaysWhatItsCallRestsOn() {
         val r = worked()
-        assertEquals("Its fund data says it holds cash (extraETF): it counts in the emergency fund, and only there.", r.why("Money market ETF"))
+        assertEquals("Its fund data says it holds cash (extraETF): it counts in the emergency fund and, once that's full, in planned expenses, never in Liquidity.", r.why("Money market ETF"))
         assertEquals("Its fund data says stocks or a mix (extraETF): long-term.", r.why("World ETF"))
 
         fun held(name: String, fund: Fund?, atCost: Boolean = false) = reason(PillarSource.Held(1, "X", name, 100_00, Pillars.holdingKind(name, fund, today), atCost))
@@ -378,31 +379,36 @@ class PillarsTextTest {
     }
 
     @Test fun aFundHeldInTwoAccountsIsNamedAndAskedAboutOnce() {
+        // Main's 10.000 € leave the emergency fund 6.380 € under its range; the two holdings' 8.000 € could cover it.
         val r = Pillars.of(
             PillarsInput(
-                listOf(account(1, "Main", 20_000_00), account(3, "Broker", 3_000_00), account(4, "Bank", 3_000_00)),
-                listOf(Holding(10, 3, "SWAP", "EUR Overnight Rate Swap", 10.0, 3_000_00), Holding(11, 4, "SWAP", "EUR Overnight Rate Swap", 10.0, 3_000_00)),
+                listOf(account(1, "Main", 10_000_00), account(3, "Broker", 4_000_00), account(4, "Bank", 4_000_00)),
+                listOf(Holding(10, 3, "SWAP", "EUR Overnight Rate Swap", 10.0, 4_000_00), Holding(11, 4, "SWAP", "EUR Overnight Rate Swap", 10.0, 4_000_00)),
                 emptyMap(), emptyMap(), Spending(1_950_00, 6), today,
             ),
         )
         assertEquals(2, r.pending.size, "both count towards what could fill the emergency fund")
         assertEquals(listOf("EUR Overnight Rate Swap"), r.pendingFunds.map { it.name })
         assertEquals("EUR Overnight Rate Swap", filledBy(r, Pillar.LONG_TERM, hidden = false))
+        assertEquals("If it is cash, it may fill your emergency fund, so the warning about investing while it is short waits.", warningWaits(r), "one fund")
     }
 
-    @Test fun pastTwoFundsTheLineCountsTheRestAndTheSheetListsThemAll() {
+    @Test fun pastThreeFundsTheLineNamesTheLargestTwoAndTheSheetListsThemAll() {
+        // 1.000, 2.000, 3.000 and 4.000 €, in that order.
         val names = listOf("World ETF", "Emerging ETF", "Europe ETF", "Japan ETF")
         val r = Pillars.of(
             PillarsInput(
-                listOf(account(1, "Main", 4_200_00), account(3, "Broker", 4 * 1_000_00)),
-                names.mapIndexed { i, n -> Holding(10L + i, 3, "S$i", n, 10.0, 1_000_00) },
+                listOf(account(1, "Main", 4_200_00), account(3, "Broker", 10_000_00)),
+                names.mapIndexed { i, n -> Holding(10L + i, 3, "S$i", n, 10.0, (i + 1) * 1_000_00L) },
                 emptyMap(), names.indices.associate { "S$it" to mix(AssetClass.STOCKS to 1.0) }, Spending(1_950_00, 6), today,
             ),
         )
-        assertEquals("World ETF, Emerging ETF and 2 more", filledBy(r, Pillar.LONG_TERM, hidden = false))
-        assertEquals(names, r.sources.filter { (it.inPillar[Pillar.LONG_TERM] ?: 0) > 0 }.map { it.source.name })
-        val two = r.copy(sources = r.sources.filter { it.source.name !in names.drop(2) })
-        assertEquals("World ETF · Emerging ETF", filledBy(two, Pillar.LONG_TERM, hidden = false))
+        assertEquals("Japan ETF, Europe ETF and 2 more", filledBy(r, Pillar.LONG_TERM, hidden = false))
+        assertEquals(names.reversed(), fillers(r, Pillar.LONG_TERM).map { it.source.name }, "the sheet lists every one, largest first")
+        val three = r.copy(sources = r.sources.filter { it.source.name != "World ETF" })
+        assertEquals("Japan ETF · Europe ETF · Emerging ETF", filledBy(three, Pillar.LONG_TERM, hidden = false), "and 1 more would save nothing")
+        val two = r.copy(sources = r.sources.filter { it.source.name in names.take(2) })
+        assertEquals("Emerging ETF · World ETF", filledBy(two, Pillar.LONG_TERM, hidden = false))
     }
 
     @Test fun aDebtIsPlacedAsADebt() {
