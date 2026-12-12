@@ -157,7 +157,8 @@ private fun SpendingPage(vm: AppViewModel, listPadding: PaddingValues, onCategor
     val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
     TopRow(
-        Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp),
+        // Without Settings at the end, the ranges end where the cards do.
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = if (settings == null) 16.dp else 4.dp),
         picker = { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } },
         ranges = {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
