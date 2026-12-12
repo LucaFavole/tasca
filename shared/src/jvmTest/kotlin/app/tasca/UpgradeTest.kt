@@ -6,6 +6,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import app.tasca.data.AppDb
 import app.tasca.data.Fund
+import app.tasca.data.Goal
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.TypedDetails
@@ -15,6 +16,7 @@ import app.tasca.io.Xlsx
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -119,6 +121,24 @@ class UpgradeTest {
         assertUpgraded(file)
     }
 
+    @Test fun aVersion6DatabaseKeepsItsDataAndGetsTheGoalTable() = runTest {
+        val file = oldDatabase(6) {
+            execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code) VALUES (1, 'Main', 0, 'wallet', 100000, 0, 'A1')")
+            execSQL("INSERT INTO net_worth_point (date, cashCents, investedCents, gainCents) VALUES (${LocalDate(2026, 12, 10).toEpochDays()}, 100000, 0, 0)")
+        }
+        val ledger = Ledger.open(Room.databaseBuilder<AppDb>(name = file.path))
+        try {
+            assertEquals(listOf(100_000L), ledger.dao.balances().first().map { it.balanceCents })
+            assertEquals(listOf(NetWorth(100_000, 0, 0)), ledger.dao.points().map { it.figures })
+            assertEquals(emptyList(), ledger.dao.goals())
+            assertTrue(ledger.saveGoal(Goal(name = "Wedding", amountCents = 1_200_000, due = YearMonth(2027, 9))))
+            assertEquals(listOf(Goal(1, "Wedding", 1_200_000, YearMonth(2027, 9))), ledger.dao.goals())
+        } finally {
+            ledger.close()
+        }
+        assertUpgraded(file)
+    }
+
     /** [file] is now at the current version, with Room's identity hash for it, and Android's own table is still there. */
     private fun assertUpgraded(file: File) {
         val connection = BundledSQLiteDriver().open(file.path)
@@ -133,7 +153,7 @@ class UpgradeTest {
 
     private companion object {
         /** The version `AppDb` is at. */
-        const val CURRENT = 6
+        const val CURRENT = 7
     }
 
     @Test fun aVersion3DatabaseGetsAccountCodes() = runTest {
