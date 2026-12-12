@@ -21,6 +21,7 @@ import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
 import app.tasca.io.Config
 import app.tasca.io.FundSheetRow
+import app.tasca.io.GoalSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
@@ -48,9 +49,9 @@ import kotlin.time.Clock
 @Database(
     entities = [
         Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class,
-        NetWorthPoint::class,
+        NetWorthPoint::class, Goal::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDb.TotalIsEverything::class),
@@ -58,6 +59,7 @@ import kotlin.time.Clock
         AutoMigration(from = 3, to = 4, spec = AppDb.AccountCodes::class),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 @TypeConverters(Converters::class)
@@ -84,11 +86,13 @@ expect object AppDbConstructor : RoomDatabaseConstructor<AppDb> {
  * [fresh]: the phone had no transactions before, so the file's settings may replace the current ones.
  * [newPoints], [replacedPoints] and [unchangedPoints]: the file's net worth days that the phone didn't have, those it had
  * with other figures, which the file's replaced, and those it had just the same.
+ * [newGoals] and [replacedGoals]: the file's goals the phone didn't have, and those it had by name with other figures.
  */
 data class ImportResult(
     val added: Int, val skipped: Int, val newAccounts: Int, val newCategories: Int, val keptAccounts: Int,
     val newRecurring: Int = 0, val newBudgets: Int = 0, val fresh: Boolean = false,
     val newPoints: Int = 0, val replacedPoints: Int = 0, val unchangedPoints: Int = 0,
+    val newGoals: Int = 0, val replacedGoals: Int = 0,
 )
 
 /** What deleting an account does with its balance, so a deleted account does not leave it in the Total. */
@@ -395,7 +399,33 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     suspend fun eraseAll() = transaction {
         dao.clearHoldings(); dao.clearTxns(); dao.clearRecurring(); dao.clearBudgets(); dao.clearAccounts(); dao.clearCategories()
-        dao.clearFunds(); dao.clearPoints()
+        dao.clearFunds(); dao.clearPoints(); dao.clearGoals()
+    }
+
+    /**
+     * Saves [goal] with its name trimmed. A new goal, with id 0, goes after every other; a stored one keeps its place;
+     * a deleted one that Undo puts back takes the place it had. Returns false, saving nothing, when another goal already
+     * has that name in any case.
+     */
+    suspend fun saveGoal(goal: Goal): Boolean = transaction {
+        val name = goal.name.trim()
+        val goals = dao.goals()
+        if (goals.any { it.id != goal.id && it.name.equals(name, ignoreCase = true) }) return@transaction false
+        val position = goals.firstOrNull { it.id == goal.id }?.position
+            ?: if (goal.id != 0L) goal.position else (goals.maxOfOrNull { it.position } ?: -1) + 1
+        dao.upsertGoal(goal.copy(name = name, position = position))
+        true
+    }
+
+    /**
+     * Puts the goals not done in the order of [ids]. Done goals keep their places among them, so one marked not done
+     * comes back where it was. A goal not in [ids] keeps its order after those that are.
+     */
+    suspend fun moveGoals(ids: List<Long>) = transaction {
+        val goals = dao.goals()
+        val rank = ids.withIndex().associate { (i, id) -> id to i }
+        val open = goals.filter { !it.done }.sortedBy { rank[it.id] ?: Int.MAX_VALUE }.iterator()
+        goals.map { if (it.done) it else open.next() }.forEachIndexed { i, g -> if (g.position != i) dao.setGoalPosition(g.id, i) }
     }
 
     /**
@@ -411,7 +441,8 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * ISIN each fill in only a symbol the phone has none set for yet. Net worth points come in by day: a day in the file
      * replaces the phone's point for it, so that a corrected history can be loaded, while a day not in the file stays
      * and nothing is ever deleted. A backup of the app's own carries the points the phone recorded, so importing it
-     * again changes nothing.
+     * again changes nothing. Goals come in by name, in any case: one the phone has takes the file's amount, month and
+     * done but keeps its place, so reordering since isn't undone; the others go after, in the file's order.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -513,11 +544,25 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val id = category(b.category, CategoryKind.EXPENSE)
             if (budgeted.add(id)) { dao.upsertBudget(Budget(id, b.monthlyCents)); newBudgets++ }
         }
+        val goals = dao.goals().associateBy { it.name.lowercase() }
+        var position = (goals.values.maxOfOrNull { it.position } ?: -1) + 1
+        var newGoals = 0
+        var replacedGoals = 0
+        // A name the file has twice takes its last row, in the place of its first.
+        for (g in config.goals.sortedBy { it.order }.associateBy { it.name.lowercase() }.values) {
+            val old = goals[g.name.lowercase()]
+            val goal = old?.copy(amountCents = g.amountCents, due = g.due, done = g.done)
+                ?: Goal(name = g.name, amountCents = g.amountCents, due = g.due, position = position++, done = g.done)
+            if (goal == old) continue
+            dao.upsertGoal(goal)
+            if (old == null) newGoals++ else replacedGoals++
+        }
         ImportResult(
             toInsert.size, skipped, newAccounts, newCategories, kept.size, newRecurring, newBudgets, fresh,
             newPoints = filePoints.keys.count { it !in stored },
             replacedPoints = filePoints.count { (day, figures) -> day in stored && stored[day] != figures },
             unchangedPoints = filePoints.count { (day, figures) -> stored[day] == figures },
+            newGoals = newGoals, replacedGoals = replacedGoals,
         )
     }
 
@@ -549,6 +594,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 settings = settings,
                 funds = dao.funds().filter { !it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
                 points = dao.points().map { PointSheetRow(it.date, it.figures) },
+                goals = dao.goals().mapIndexed { i, g -> GoalSheetRow(g.name, g.amountCents, g.due, i + 1, g.done) },
             ),
         )
     }

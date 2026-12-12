@@ -9,6 +9,7 @@ import app.tasca.domain.Isin
 import app.tasca.domain.Money
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 
 /** One transaction as it appears in a spreadsheet: accounts and categories by name. */
@@ -60,6 +61,9 @@ data class BudgetSheetRow(val category: String, val monthlyCents: Long)
 /** One day's net worth point. */
 data class PointSheetRow(val day: LocalDate, val figures: NetWorth)
 
+/** A planned expense; [order] counts from 1, the most important first. */
+data class GoalSheetRow(val name: String, val amountCents: Long, val due: YearMonth, val order: Int, val done: Boolean)
+
 /** Everything a backup holds besides the transactions; empty in files from the previous app. */
 data class Config(
     val accounts: List<AccountSheetRow> = emptyList(),
@@ -71,6 +75,7 @@ data class Config(
     val settings: Map<String, String> = emptyMap(),
     val funds: List<FundSheetRow> = emptyList(),
     val points: List<PointSheetRow> = emptyList(),
+    val goals: List<GoalSheetRow> = emptyList(),
 )
 
 data class ParsedWorkbook(val rows: List<SheetRow>, val problems: List<String>, val config: Config = Config())
@@ -130,9 +135,12 @@ object LedgerSheets {
      */
     private val POINTS_HEADER = listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth")
 
+    /** Read by position. "By" is the month, written as 2027-09. */
+    private val GOALS_HEADER = listOf("Name", "Amount", "By", "Order", "Done")
+
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
     private val CONFIG_SHEETS = setOf(
-        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details", "net worth by day",
+        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details", "net worth by day", "goals",
     )
 
     private fun table(name: String, header: List<String>, rows: List<List<Cell>>) =
@@ -193,6 +201,9 @@ object LedgerSheets {
             table("Net worth by day", POINTS_HEADER, config.points.map {
                 val f = it.figures
                 listOf(Cell.Date(it.day), money(f.cashCents), money(f.investedCents), money(f.gainCents), money(f.netWorthCents))
+            }),
+            table("Goals", GOALS_HEADER, config.goals.map {
+                listOf(text(it.name), money(it.amountCents), text(it.due.toString()), Cell.Num(it.order.toDouble()), yes(it.done))
             }),
         )
     }
@@ -256,8 +267,9 @@ object LedgerSheets {
                 rows += row
             }
         }
-        // A file of net worth days alone has nothing missing.
-        if (rows.isEmpty() && problems.isEmpty() && body(sheets, "Net worth by day", "Day").isEmpty()) problems += "No sheet with a Date column was found"
+        // A file of net worth days or goals alone has nothing missing.
+        val configOnly = body(sheets, "Net worth by day", "Day").isNotEmpty() || body(sheets, "Goals", "Name").isNotEmpty()
+        if (rows.isEmpty() && problems.isEmpty() && !configOnly) problems += "No sheet with a Date column was found"
         val accounts = body(sheets, "Accounts", "Account").mapNotNull { r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val opening = r.getOrNull(1)?.num()
@@ -337,7 +349,20 @@ object LedgerSheets {
             }
             PointSheetRow(day, NetWorth(Money.fromDouble(cash), Money.fromDouble(invested), Money.fromDouble(gain)))
         }
-        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points))
+        // A row without an order goes where it is in the sheet.
+        val goals = body(sheets, "Goals", "Name").mapIndexedNotNull { i, r ->
+            val name = r.getOrNull(0)?.text().orEmpty()
+            // Read as the Goals screen reads a typed amount: "1.200,50" and "€ 6000" too.
+            val amount = r.getOrNull(1)?.let(::amountOf)
+            val due = monthOf(r.getOrNull(2) ?: Cell.Empty)
+            if (name.isEmpty() || amount == null || amount <= 0 || due == null) {
+                problems += "Goals row ${i + 3}: unreadable"
+                return@mapIndexedNotNull null
+            }
+            val done = r.getOrNull(4)?.text().orEmpty().let { it.equals("yes", ignoreCase = true) || it.equals("true", ignoreCase = true) }
+            GoalSheetRow(name, amount, due, r.getOrNull(3)?.num()?.toInt() ?: (i + 1), done)
+        }
+        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points, goals))
     }
 
     private fun Field.matches(s: String) = names.contains(s.trim().lowercase())
@@ -357,6 +382,20 @@ object LedgerSheets {
         is Cell.Text -> parseDate(c.value.trim().split(' ', 'T').first())
         Cell.Empty -> null
     }
+
+    /**
+     * "2027-09" as written, or any date in the month: a spreadsheet turns a retyped "2027-09" into a date. A number is
+     * a date serial only from 2000 on ([FIRST_SERIAL]), so that a year typed alone, such as 2027, is unreadable rather
+     * than a month of 1905.
+     */
+    private fun monthOf(c: Cell): YearMonth? = when (c) {
+        is Cell.Text -> runCatching { YearMonth.parse(c.value.trim()) }.getOrNull() ?: dateOf(c)?.yearMonth
+        is Cell.Num -> c.takeIf { it.value >= FIRST_SERIAL }?.let(::dateOf)?.yearMonth
+        else -> dateOf(c)?.yearMonth
+    }
+
+    /** 1 January 2000 as a spreadsheet's date serial. */
+    private const val FIRST_SERIAL = 36_526.0
 
     private fun amountOf(c: Cell): Long? = when (c) {
         is Cell.Num -> Money.fromDouble(c.value)
