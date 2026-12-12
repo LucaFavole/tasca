@@ -237,15 +237,15 @@ internal fun filledBy(r: PillarsResult, pillar: Pillar, hidden: Boolean): String
 
 /**
  * What the page says about a [pending] holding, which may be a money market fund: why it might be, that it counts as
- * long-term meanwhile, and what would settle it. It asks nothing, as the page can't take an answer yet.
+ * long-term meanwhile, and what would settle it, the answer under it among them.
  */
 internal fun pendingLine(h: PillarSource.Held): String {
-    val settle = if (Features.investmentBreakdown) "Update fund data on Investments may settle it. Until then it counts as long-term."
-    else "For now it counts as long-term; you'll be able to choose in a later update."
+    val settle = if (Features.investmentBreakdown) "Update fund data on Investments may settle it, or answer below. Until then it counts as long-term."
+    else "Answer below; until then it counts as long-term."
     return when {
-        // extraETF is sure, so only a choice by hand could settle it.
+        // extraETF is sure, so only the user's answer could settle it.
         h.kind.clue == HoldingKind.Clue.EXTRA_ETF ->
-            "Its name says money market, but extraETF says it isn't, so it counts as long-term. You'll be able to choose in a later update."
+            "Its name says money market, but extraETF says it isn't, so it counts as long-term unless you answer that it's cash."
         (h.kind.suggestion as? HoldingKind.Suggestion.CashLike)?.clue == HoldingKind.Clue.YAHOO ->
             "Yahoo lists it as mostly cash, but for some funds that cash only backs other assets. $settle"
         else -> "Its name says money market, so it may be cash. $settle"
@@ -258,6 +258,38 @@ internal fun warningWaits(r: PillarsResult): String? {
     val they = if (r.pending.count { it.kind.clue != HoldingKind.Clue.EXTRA_ETF } == 1) "it is cash, it" else "they are cash, they"
     return "If $they may fill your first pillars, so the warning about investing while one is short waits."
 }
+
+/**
+ * How much the user left out of the pillars, under the summary; null when what is left out holds nothing. Left-out
+ * debts larger than the rest read as debt, never as a negative amount.
+ */
+internal fun leftOutLine(r: PillarsResult, hidden: Boolean): String? {
+    if (r.leftOut.none { it.cents != 0L }) return null
+    val cents = r.leftOut.sumOf { it.cents }
+    return when {
+        hidden || cents == 0L -> "Some of your money is left out, as you chose."
+        cents > 0 -> "${Money.format(cents, true)} is left out, as you chose."
+        else -> "${Money.format(-cents, true)} of debt is left out, as you chose."
+    }
+}
+
+/** An account or holding in Where each one counts: [place] says where it counts, [why] why. */
+internal data class Placed(val source: PillarSource, val place: String, val why: String)
+
+/**
+ * Every account and holding with where it counts and why: the sorted ones, then, [withWaiting], the accounts whose
+ * pillar waits for money, then those left out.
+ */
+internal fun whereEachCounts(r: PillarsResult, withWaiting: Boolean): List<Placed> =
+    r.sources.map { Placed(it.source, places(it), reason(it.source)) } +
+        (if (withWaiting) r.waiting.map { Placed(it, it.what + " · No cash now", reason(it)) } else emptyList()) +
+        r.leftOut.map { Placed(it, it.what + " · Left out", leftOutReason(it)) }
+
+/** Why a left-out source counts nowhere: the user left it out, or the account holding it. */
+internal fun leftOutReason(source: PillarSource): String =
+    if (source is PillarSource.Held && source.choice != Pillars.LEAVE_OUT) "Its account is left out, so it is too."
+    else if (source is PillarSource.Cash && source.role.kind == AccountRole.Kind.INVESTMENT) "You left it out, with its investments: none of it counts."
+    else "You left it out, so it counts in no pillar and not in the total."
 
 /**
  * Where [share] counts, after what it is: "Account · Liquidity, Emergency fund". A source below zero is a debt; one
@@ -299,9 +331,28 @@ internal fun howItFills(pillar: Pillar?): String? = when (pillar) {
 }
 
 /** Why [source] is where it is, in a sentence or two without amounts. */
-internal fun reason(source: PillarSource): String = when (source) {
-    is PillarSource.Cash -> cashReason(source)
-    is PillarSource.Held -> heldReason(source)
+internal fun reason(source: PillarSource): String {
+    source.pinned?.let { return "You put it in ${it.title}." }
+    // An account at or below zero keeps the pillar it was put in for when it has money.
+    if (source is PillarSource.Cash) Pillars.pillar(source.choice, Pillar.PLANNED)?.let { return "You put it in ${it.title}, where it counts once it holds money." }
+    return when (source) {
+        is PillarSource.Cash -> cashReason(source)
+        is PillarSource.Held -> if (source.kind.chosen) cashLikeReason(source.kind) else heldReason(source)
+    }
+}
+
+/**
+ * Why a holding is or isn't cash, as the user answered, and whether its fund data says otherwise. Only extraETF's
+ * data is said to disagree, since Yahoo's and a name's are only hints.
+ */
+private fun cashLikeReason(k: HoldingKind): String {
+    val dataSaysCash = k.dataKind == HoldingKind.Kind.CASH_LIKE
+    return if (k.kind == HoldingKind.Kind.CASH_LIKE) when {
+        dataSaysCash -> "You count it as cash, as its fund data does."
+        k.clue == HoldingKind.Clue.EXTRA_ETF -> "You count it as cash, though its fund data doesn't."
+        else -> "You count it as cash."
+    } else if (dataSaysCash) "You don't count it as cash, though its fund data does, so it is long-term."
+    else "You don't count it as cash, so it is long-term."
 }
 
 private fun cashReason(c: PillarSource.Cash): String {

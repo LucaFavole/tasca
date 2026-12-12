@@ -51,7 +51,7 @@ import kotlin.time.Clock
         Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class,
         NetWorthPoint::class, Goal::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDb.TotalIsEverything::class),
@@ -60,6 +60,7 @@ import kotlin.time.Clock
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8),
     ],
 )
 @TypeConverters(Converters::class)
@@ -347,7 +348,22 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      */
     suspend fun saveFundDetails(symbol: String, typed: TypedDetails) = transaction {
         require(typed.isValid) { "The TER must be between 0 and 20% and the ISIN must be valid" }
-        dao.upsertFund((dao.fund(symbol) ?: Fund(symbol)).withTyped(typed))
+        val old = dao.fund(symbol) ?: Fund(symbol)
+        // The fund details screen doesn't show the pillars' answer, so it keeps the one the fund has.
+        dao.upsertFund(old.withTyped(typed.copy(cashLike = old.typed.cashLike)))
+    }
+
+    /** Whether [symbol] counts as cash for the pillars, once for every account holding it: null to go by its fund data. */
+    suspend fun setCashLike(symbol: String, cashLike: Boolean?) = transaction {
+        val old = dao.fund(symbol) ?: Fund(symbol)
+        dao.upsertFund(old.copy(typed = old.typed.copy(cashLike = cashLike)))
+    }
+
+    /** Puts every account, holding and fund back to sorting itself in the pillars. */
+    suspend fun resetPillarChoices() = transaction {
+        dao.clearAccountPillars()
+        dao.clearHoldingPillars()
+        dao.clearCashLike()
     }
 
     /**
@@ -442,7 +458,9 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * replaces the phone's point for it, so that a corrected history can be loaded, while a day not in the file stays
      * and nothing is ever deleted. A backup of the app's own carries the points the phone recorded, so importing it
      * again changes nothing. Goals come in by name, in any case: one the phone has takes the file's amount, month and
-     * done but keeps its place, so reordering since isn't undone; the others go after, in the file's order.
+     * done but keeps its place, so reordering since isn't undone; the others go after, in the file's order. Where the
+     * user put an account or a holding in the pillars, and whether a fund counts as cash, fill in only one the phone
+     * has none for, so a fresh phone gets them all and a choice made here is never replaced.
      */
     suspend fun import(book: ParsedWorkbook): ImportResult = transaction {
         val rows = book.rows
@@ -504,13 +522,24 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         for (a in config.accounts) {
             val id = account(a.name, a.code)
             val current = accounts.first { it.id == id }
-            if (current.id in empty) dao.upsertAccount(current.copy(name = a.name, initialCents = a.openingCents, deleted = a.deleted))
-            else if (current.initialCents != a.openingCents || current.deleted != a.deleted) kept += current.id
+            // Where the user put the account in the pillars fills one that has none, and never replaces one set here.
+            val pillar = current.pillar ?: a.pillar
+            if (current.id in empty) dao.upsertAccount(current.copy(name = a.name, initialCents = a.openingCents, deleted = a.deleted, pillar = pillar))
+            else {
+                if (current.initialCents != a.openingCents || current.deleted != a.deleted) kept += current.id
+                if (pillar != current.pillar) dao.setAccountPillar(current.id, pillar)
+            }
         }
+        val phoneHoldings = dao.holdings()
         for (h in config.holdings) {
             val accountId = account(h.account, h.accountCode)
-            if (accountId in empty) dao.upsertHolding(Holding(0, accountId, h.symbol, h.name, h.quantity, h.investedCents))
-            else kept += accountId
+            if (accountId in empty) dao.upsertHolding(Holding(0, accountId, h.symbol, h.name, h.quantity, h.investedCents, h.pillar))
+            else {
+                kept += accountId
+                // The holding the phone has of the same fund in that account takes the file's pillar only if it has none.
+                val here = phoneHoldings.firstOrNull { it.accountId == accountId && it.symbol == h.symbol }
+                if (here != null && here.pillar == null && h.pillar != null) dao.setHoldingPillar(here.id, h.pillar)
+            }
         }
         // The file's day wins, the last row of it when the file has more than one.
         val filePoints = config.points.associate { it.day to it.figures }
@@ -575,10 +604,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         return LedgerSheets.write(
             exportRows(), currency,
             Config(
-                accounts = accounts.map { AccountSheetRow(it.name, it.initialCents, it.deleted, it.code) },
+                accounts = accounts.map { AccountSheetRow(it.name, it.initialCents, it.deleted, it.code, it.pillar) },
                 holdings = dao.holdings().map {
                     val a = byId.getValue(it.accountId)
-                    HoldingSheetRow(a.name, it.symbol, it.name, it.quantity, it.investedCents, a.code)
+                    HoldingSheetRow(a.name, it.symbol, it.name, it.quantity, it.investedCents, a.code, it.pillar)
                 },
                 recurring = dao.allRecurring().map {
                     val a = byId.getValue(it.accountId)

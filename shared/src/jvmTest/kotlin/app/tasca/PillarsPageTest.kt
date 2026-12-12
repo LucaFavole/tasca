@@ -202,10 +202,30 @@ class PillarsPageTest {
         waitFor("May be cash")
         for (text in listOf(
             "EUR Overnight Rate Swap",
-            "Its name says money market, so it may be cash. Update fund data on Investments may settle it. Until then it counts as long-term.",
+            "Its name says money market, so it may be cash. Update fund data on Investments may settle it, or answer below. Until then it counts as long-term.",
             "If it is cash, it may fill your first pillars, so the warning about investing while one is short waits.",
         )) assertEquals(1, count(text), text)
         assertEquals(0, count("short while", substring = true), "the warning waits")
+    }
+
+    @Test fun answeringThatAFundIsCashSettlesItForEveryAccountHoldingIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledgerWithASwap()
+        stats(pillarsOn(ledger))
+        waitFor("May be cash")
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("It's cash"))
+        onNodeWithText("It's cash").performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
+        assertEquals(true, runBlocking { ledger.dao.fund("SWAP")!!.typed.cashLike })
+    }
+
+    @Test fun answeringThatAFundIsntCashKeepsItLongTermAndAsksNoMore() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledgerWithASwap()
+        stats(pillarsOn(ledger))
+        waitFor("May be cash")
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("It isn't"))
+        onNodeWithText("It isn't").performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
+        assertEquals(false, runBlocking { ledger.dao.fund("SWAP")!!.typed.cashLike })
     }
 
     @Test fun theMayBeCashCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {

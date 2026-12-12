@@ -51,12 +51,26 @@ import app.tasca.ui.ShowAmounts
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.components.SegmentLabel
 import app.tasca.ui.title
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import app.tasca.domain.HoldingKind
+import app.tasca.domain.PillarSource
+import app.tasca.domain.Pillars
+import app.tasca.ui.Placed
+import app.tasca.ui.name
+import app.tasca.ui.whereEachCounts
 import kotlin.math.roundToInt
 
 /**
  * What the pillars aim at: the monthly spending the targets use, from the expenses or typed, and each of the first
- * three pillars' target and margin. It opens from "Targets and choices" on the Pillars page and in Settings. Like
- * every screen opened to change something, it shows amounts while they are hidden elsewhere.
+ * three pillars' target and margin. Then where each account and holding counts, sorted by itself or chosen by hand,
+ * and Reset to automatic. It opens from "Targets and choices" on the Pillars page and in Settings. Like every screen
+ * opened to change something, it shows amounts while they are hidden elsewhere.
  */
 @Composable
 internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
@@ -66,6 +80,8 @@ internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val known by vm.pillarsKnown.state.collectAsStateWithLifecycle()
     var spending by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pillar?>(null) }
+    var choosing by remember { mutableStateOf<PillarSource?>(null) }
+    var resetting by remember { mutableStateOf(false) }
     ShowAmounts {
         SubScreen("Targets and choices", onBack) {
             LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -82,11 +98,157 @@ internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Quiet("A pillar counts as in range while it's within its margin of the target, above or below.")
                     }
                 }
+                result?.let { r ->
+                    item {
+                        SectionCard(title = "Where each one counts") {
+                            // The accounts with no cash that keep a pillar are listed too, so their choice can be undone.
+                            whereEachCounts(r, withWaiting = true).forEach { row -> Choice(row, vm) { choosing = it } }
+                        }
+                    }
+                }
+                item {
+                    SectionCard {
+                        NavRow("Reset to automatic", "Every account, holding and fund sorts itself again, and the spending comes from your expenses") {
+                            resetting = true
+                        }
+                    }
+                }
             }
         }
+        choosing?.let { c ->
+            val account = (c as? PillarSource.Cash)?.accountId
+            val held = result?.let { r -> r.sources.map { it.source } + r.leftOut }.orEmpty()
+            val investments = account != null && held.any { it is PillarSource.Held && it.accountId == account }
+            ChoiceDialog(c, holdsInvestments = investments, vm, onDismiss = { choosing = null })
+        }
+        if (resetting) AlertDialog(
+            onDismissRequest = { resetting = false },
+            title = { Text("Reset to automatic?") },
+            text = { Text("Every account, holding and fund goes back to sorting itself, and the monthly spending to your expenses'. Targets and margins stay.") },
+            confirmButton = { TextButton(onClick = { vm.resetPillarChoices(); resetting = false }) { Text("Reset") } },
+            dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } },
+        )
         if (spending) SpendingDialog(typed, onDismiss = { spending = false }) { vm.setPillarSpending(it); spending = false }
         editing?.let { p -> TargetDialog(p, targets, result?.spending?.cents, onDismiss = { editing = null }) { vm.setPillarTargets(it); editing = null } }
     }
+}
+
+/**
+ * Whether the user chose where [source] counts, or whether it is cash: shown as "Set by you" rather than "Auto". Read
+ * from what is stored, so an account at or below zero still shows the pillar it keeps.
+ */
+private fun setByYou(source: PillarSource) = source.choice != null || (source as? PillarSource.Held)?.kind?.chosen == true
+
+/** One account or holding: where it counts and why, Auto or Set by you, and Back to automatic when set. A tap changes it. */
+@Composable
+private fun Choice(row: Placed, vm: AppViewModel, onChoose: (PillarSource) -> Unit) {
+    val source = row.source
+    val set = setByYou(source)
+    Column(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+            .clickable(onClickLabel = "Choose where it counts") { onChoose(source) }
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(source.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (set) "Set by you" else "Auto",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (set) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(row.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(row.why, style = MaterialTheme.typography.bodyMedium)
+        if (set) {
+            TextButton(onClick = { backToAutomatic(source, vm) }, Modifier.semantics { contentDescription = "${source.name}: back to automatic" }) {
+                Text("Back to automatic")
+            }
+        }
+    }
+}
+
+/** Lets [source] sort itself again: its pillar, and for a holding whether its fund is cash. */
+private fun backToAutomatic(source: PillarSource, vm: AppViewModel) {
+    when (source) {
+        is PillarSource.Cash -> vm.setAccountPillar(source.accountId, null)
+        is PillarSource.Held -> {
+            vm.setHoldingPillar(source.holdingId, null)
+            vm.setCashLike(source.symbol, null)
+        }
+    }
+}
+
+/**
+ * Where [source] counts: Auto, a pillar or Leave out; and for a holding whether its fund is cash, for every account
+ * that holds it. An account's cash goes in the first three pillars only, and only while it is above zero: at or
+ * below zero, it can only sort itself or be left out. Leaving out an account that [holdsInvestments] leaves them out
+ * too.
+ */
+@Composable
+private fun ChoiceDialog(source: PillarSource, holdsInvestments: Boolean, vm: AppViewModel, onDismiss: () -> Unit) {
+    val held = source as? PillarSource.Held
+    // As stored: null sorts itself, 0 leaves it out, else the pillar's number.
+    val now = source.choice
+    var pillar by remember { mutableStateOf(now) }
+    val nowCash = held?.kind?.takeIf { it.chosen }?.let { it.kind == HoldingKind.Kind.CASH_LIKE }
+    var cash by remember { mutableStateOf(nowCash) }
+    val placeable = held != null || source.cents > 0
+    val options = listOf<Pair<Int?, String>>(null to "Auto") +
+        Pillar.entries.filter { placeable && (held != null || it != Pillar.LONG_TERM) }.map { Pillars.number(it) to it.title } +
+        (Pillars.LEAVE_OUT to "Leave out")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(source.name) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                options.forEach { (value, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(pillar == value, role = Role.RadioButton) { pillar = value }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(pillar == value, onClick = null)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            if (value == Pillars.LEAVE_OUT && holdsInvestments) {
+                                Text("Leaves out its investments too", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (!placeable) {
+                    Text(
+                        "Only money above zero can go in a pillar.", Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (held != null) {
+                    Text(
+                        "Counted as cash, for every account holding it", Modifier.padding(top = 12.dp, bottom = 6.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    val answers = listOf<Pair<Boolean?, String>>(null to "Auto", true to "Yes", false to "No")
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        answers.forEachIndexed { i, (value, label) ->
+                            SegmentedButton(cash == value, { cash = value }, SegmentedButtonDefaults.itemShape(i, answers.size)) { SegmentLabel(label, cash == value) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when (source) {
+                    is PillarSource.Cash -> if (pillar != now) vm.setAccountPillar(source.accountId, pillar)
+                    is PillarSource.Held -> {
+                        if (pillar != now) vm.setHoldingPillar(source.holdingId, pillar)
+                        if (cash != nowCash) vm.setCashLike(source.symbol, cash)
+                    }
+                }
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

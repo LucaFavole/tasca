@@ -53,9 +53,17 @@ data class AccountRole(val kind: Kind, val fromSettings: Boolean = false) {
 /**
  * What a holding is for the pillars, and what the call rests on ([clue]). A [suggestion] is never applied by itself:
  * until the user answers it, the holding counts as [kind] says. A suggestion from the name while [clue] is fund data
- * goes against that data, and says so.
+ * goes against that data, and says so. When the user answered whether the fund is cash ([chosen]), [kind] is the
+ * answer and [dataKind] what the fund data alone says.
  */
-data class HoldingKind(val kind: Kind, val confidence: Confidence, val clue: Clue, val suggestion: Suggestion? = null) {
+data class HoldingKind(
+    val kind: Kind,
+    val confidence: Confidence,
+    val clue: Clue,
+    val suggestion: Suggestion? = null,
+    val chosen: Boolean = false,
+    val dataKind: Kind = kind,
+) {
     enum class Kind {
         /** A money market fund: counted as cash, and the emergency fund takes it first. */
         CASH_LIKE,
@@ -83,15 +91,35 @@ sealed interface PillarSource {
     val cents: Long
 
     /**
+     * Where the user put the source, as stored: null to sort itself, [Pillars.LEAVE_OUT], or a pillar's number. An
+     * account keeps a pillar while it has no money above zero, for when it has some again; a holding whose account is
+     * left out is left out with it, whatever this says.
+     */
+    val choice: Int?
+
+    /** The pillar the whole source is in by the user's [choice], which the cascade then leaves alone; null while it sorts itself. */
+    val pinned: Pillar?
+
+    /**
      * The cash of an account: its balance less what the holdings bought from it cost. A [deleted] account that still
      * holds money counts, as it does in the net worth, after the open ones.
      */
-    data class Cash(val accountId: Long, val name: String, override val cents: Long, val role: AccountRole, val deleted: Boolean = false) : PillarSource
+    data class Cash(
+        val accountId: Long, val name: String, override val cents: Long, val role: AccountRole, val deleted: Boolean = false,
+        override val choice: Int? = null,
+    ) : PillarSource {
+        /** Only cash above zero goes in a pillar, and only in the first three: account cash is never long-term. */
+        override val pinned: Pillar? get() = Pillars.pillar(choice, Pillar.PLANNED).takeIf { cents > 0 }
+    }
 
     /** A holding at its last quote, or, [atCost], at what it cost while it has no price yet. */
     data class Held(
         val holdingId: Long, val symbol: String, val name: String, override val cents: Long, val kind: HoldingKind, val atCost: Boolean = false,
-    ) : PillarSource
+        override val choice: Int? = null,
+        val accountId: Long = 0,
+    ) : PillarSource {
+        override val pinned: Pillar? get() = Pillars.pillar(choice, Pillar.LONG_TERM)
+    }
 }
 
 /**
@@ -140,12 +168,19 @@ data class PillarsResult(
     val margins: Map<Pillar, Int> = PillarTargets.TARGETED.associateWith { PillarTargets.DEFAULT_MARGIN },
     /** The targets as chosen in Settings, which say what kind each one is: months, an amount, or the goals. */
     val chosen: PillarTargets = PillarTargets(),
+    /**
+     * The accounts the user left out, whatever their cash, and the holdings left out by themselves or with their
+     * account: they count nowhere, not in the pillars, nor in [totalCents].
+     */
+    val leftOut: List<PillarSource> = emptyList(),
+    /** The accounts with no cash now that the user put in a pillar: the choice waits for money above zero. */
+    val waiting: List<PillarSource.Cash> = emptyList(),
     /** The goals Planned expenses cover, in order, each with what it holds for it: the first in full before the next. */
     val goals: List<CoveredGoal> = emptyList(),
     /** The goals Planned expenses don't cover: done, or due more than [Pillars.PLANNED_YEARS] years ahead. */
     val otherGoals: List<Goal> = emptyList(),
 ) {
-    /** Everything counted, debts included: the net worth. */
+    /** Everything counted, debts included: the net worth, less what the user [left out][leftOut]. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
 
     fun amount(pillar: Pillar): Long = sources.sumOf { it.inPillar[pillar] ?: 0 }
@@ -163,7 +198,8 @@ data class PillarsResult(
      * measured from the target itself: a value just under the range reads Under(target − value).
      */
     fun status(pillar: Pillar): PillarStatus? {
-        val target = targets[pillar] ?: return null
+        // A target of nothing, as planned expenses have while there are no goals, has nothing to be in range of.
+        val target = targets[pillar]?.takeIf { it > 0 } ?: return null
         val amount = amount(pillar)
         val slack = slack(pillar)
         return when {
@@ -182,10 +218,12 @@ data class PillarsResult(
 
     /**
      * The holdings that may be money market funds, which nothing confirms yet: until then they count as long-term,
-     * and as cash they would fill the first pillars.
+     * and as cash they would fill the first pillars. One the user put in a pillar isn't: whether it is cash changes
+     * nothing there.
      */
     val pending: List<PillarSource.Held>
-        get() = sources.map { it.source }.filterIsInstance<PillarSource.Held>().filter { it.kind.suggestion is HoldingKind.Suggestion.CashLike }
+        get() = sources.map { it.source }.filterIsInstance<PillarSource.Held>()
+            .filter { it.pinned == null && it.kind.suggestion is HoldingKind.Suggestion.CashLike }
 
     private val shortWhileInvested: Boolean
         get() = amount(Pillar.LONG_TERM) > 0 && (status(Pillar.LIQUIDITY) is PillarStatus.Under || status(Pillar.EMERGENCY) is PillarStatus.Under)
@@ -308,8 +346,22 @@ object Pillars {
      * A money market word in the name suggests counting it as cash unless it already is, even against the fund data,
      * which is then shown as disagreeing; a bond fund whose name says it matures within [PLANNED_YEARS] is suggested
      * for Planned expenses.
+     * The user's answer, kept on the fund ([TypedDetails.cashLike][app.tasca.data.TypedDetails.cashLike]), wins over all
+     * of this, and settles the money market suggestion.
      */
     fun holdingKind(name: String, fund: Fund?, today: LocalDate): HoldingKind {
+        val data = detected(name, fund, today)
+        return when (fund?.typed?.cashLike) {
+            null -> data
+            true -> HoldingKind(HoldingKind.Kind.CASH_LIKE, Confidence.SURE, data.clue, chosen = true, dataKind = data.kind)
+            false -> HoldingKind(
+                if (data.kind == HoldingKind.Kind.CASH_LIKE) HoldingKind.Kind.LONG_TERM else data.kind, Confidence.SURE, data.clue,
+                data.suggestion as? HoldingKind.Suggestion.Planned, chosen = true, dataKind = data.kind,
+            )
+        }
+    }
+
+    private fun detected(name: String, fund: Fund?, today: LocalDate): HoldingKind {
         val extra = fund?.extraEtf?.takeIf { it.fetchedAt > 0 }?.assets.orEmpty()
         val yahoo = fund?.yahoo?.takeIf { it.fetchedAt > 0 }?.assets.orEmpty()
         val text = name.lowercase()
@@ -369,17 +421,31 @@ object Pillars {
         val invested = input.holdings.groupBy { it.accountId }.mapValues { (_, hs) -> hs.sumOf { it.investedCents } }
         val cash = input.accounts.associate { it.id to it.balanceCents - (invested[it.id] ?: 0) }
         val investing = input.holdings.mapTo(HashSet()) { it.accountId }
-        // The list's order, deleted accounts after the open ones and investment accounts after the others.
-        val ordered = input.accounts.sortedWith(compareBy<AccountBalance> { it.id in investing }.thenBy { it.deleted })
+        // What the user left out counts nowhere: an account with everything it holds, since what a shared account
+        // holds isn't the user's either. The rest in the list's order, deleted accounts after the open ones and
+        // investment accounts after the others.
+        val (outAccounts, counted) = input.accounts.partition { it.pillar == LEAVE_OUT }
+        val outIds = outAccounts.mapTo(HashSet()) { it.id }
+        val ordered = counted.sortedWith(compareBy<AccountBalance> { it.id in investing }.thenBy { it.deleted })
         val roles = roles(ordered, cash, investing, input.defaultAccount)
 
+        fun cashOf(a: AccountBalance) = PillarSource.Cash(
+            a.id, a.name, cash.getValue(a.id),
+            roles[a.id] ?: AccountRole(if (a.id in investing) AccountRole.Kind.INVESTMENT else AccountRole.Kind.OTHER), a.deleted, a.pillar,
+        )
+        fun heldOf(h: Holding): PillarSource.Held? {
+            val quote = input.quotes[h.symbol]
+            val cents = h.valueCents(quote).takeIf { it != 0L } ?: return null
+            return PillarSource.Held(
+                h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today), atCost = quote == null,
+                choice = h.pillar, accountId = h.accountId,
+            )
+        }
         val accounts = ordered.filter { cash.getValue(it.id) != 0L }
-        val sources: List<PillarSource> = accounts.map { PillarSource.Cash(it.id, it.name, cash.getValue(it.id), roles.getValue(it.id), it.deleted) } +
-            input.holdings.mapNotNull { h ->
-                val quote = input.quotes[h.symbol]
-                val cents = h.valueCents(quote).takeIf { it != 0L } ?: return@mapNotNull null
-                PillarSource.Held(h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today), atCost = quote == null)
-            }
+        val (outHoldings, countedHoldings) = input.holdings.partition { it.pillar == LEAVE_OUT || it.accountId in outIds }
+        val sources: List<PillarSource> = accounts.map(::cashOf) + countedHoldings.mapNotNull(::heldOf)
+        val leftOut: List<PillarSource> = outAccounts.map(::cashOf) + outHoldings.mapNotNull(::heldOf)
+        val waiting = ordered.filter { cash.getValue(it.id) == 0L && pillar(it.pillar, Pillar.PLANNED) != null }.map(::cashOf)
         val spending = input.spending
         val planned = planned(input.goals, input.today)
         // Months need the monthly spending; an amount typed, or the goals, don't.
@@ -421,7 +487,15 @@ object Pillars {
             take(-cash.getValue(a.id), heldBy(a.id, longTerm) + heldBy(a.id, cashLike)) { i, part -> debt[i] += part }
         }
         take(owed, everydayFirst + cashLike + longTerm) { i, part -> debt[i] += part }
-        fun fill(pillar: Pillar, from: List<Int>) = take(targets.getValue(pillar), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
+        // What the user put in a pillar goes there whole, counts towards its target and is left alone by the cascade,
+        // even while the cascade waits to fill that pillar.
+        for (i in sources.indices) {
+            val pillar = sources[i].pinned ?: continue
+            if (left[i] > 0) inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + left[i]
+            left[i] = 0
+        }
+        fun fill(pillar: Pillar, from: List<Int>) =
+            take((targets.getValue(pillar) - inPillar.sumOf { it[pillar] ?: 0 }).coerceAtLeast(0), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
         // In Coletti's order, a pillar fills only once every pillar before it has a target ([PillarsResult.filling]):
         // planned expenses never take the cash Liquidity and the emergency fund may need, before their months can be
         // counted or amounts are typed.
@@ -432,7 +506,7 @@ object Pillars {
         )
         for (pillar in PillarTargets.TARGETED.takeWhile { it in targets }) fill(pillar, from.getValue(pillar))
         for (i in longTerm) {
-            if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = left[i]
+            if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = (inPillar[i][Pillar.LONG_TERM] ?: 0) + left[i]
             left[i] = 0
         }
         return PillarsResult(
@@ -443,10 +517,21 @@ object Pillars {
             PillarTargets.TARGETED.mapNotNull { p -> (input.targets.of(p) as? Target.Months)?.let { p to it.months } }.toMap(),
             PillarTargets.TARGETED.associateWith { input.targets.margin(it) },
             input.targets,
-            covered(planned, inPillar.sumOf { it[Pillar.PLANNED] ?: 0 }),
-            input.goals.filter { it !in planned },
+            leftOut = leftOut,
+            waiting = waiting,
+            goals = covered(planned, inPillar.sumOf { it[Pillar.PLANNED] ?: 0 }),
+            otherGoals = input.goals.filter { it !in planned },
         )
     }
+
+    /** What an account's or a holding's stored pillar means: 0 to leave it out, else the pillar of that number. */
+    const val LEAVE_OUT = 0
+
+    /** The pillar numbered [n] (1 to 4), up to [highest]; null for anything else, which sorts itself or is left out. */
+    fun pillar(n: Int?, highest: Pillar): Pillar? = n?.takeIf { it in 1..highest.ordinal + 1 }?.let { Pillar.entries[it - 1] }
+
+    /** A pillar as Settings and the backup number it: 1 to 4. */
+    fun number(pillar: Pillar): Int = pillar.ordinal + 1
 
     /** [goals] in order, sharing out the [held] amount: each goal is covered in full before the next gets any. */
     private fun covered(goals: List<Goal>, held: Long): List<CoveredGoal> {

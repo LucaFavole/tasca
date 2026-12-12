@@ -69,11 +69,15 @@ import app.tasca.ui.screens.InvestmentDashboard
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -905,6 +909,25 @@ class InvestmentScreensTest {
             onNodeWithText("Save").performClick()
             waitUntil(timeoutMillis = 10_000) { edit.holding()?.quantity == 4.0 }
             assertEquals(stored, edit.fund("WORLD.MI"))
+        }
+    }
+
+    @Test fun savingAFundCountedAsCashWithItsDetailsUnchangedSavesNoDetails() = runDesktopComposeUiTest(840, 2400) {
+        val stored = found.copy(typed = TypedDetails(terPct = 0.15, cashLike = true))
+        val edit = Edit(world, stored)
+        val said = CopyOnWriteArrayList<String>()
+        val listening = CoroutineScope(Dispatchers.Default).launch { edit.vm.messages.collect { said += it.text } }
+        try {
+            openEdit(edit)
+            onAllNodes(hasSetTextAction())[0].performTextReplacement("4")
+            onNodeWithText("Save").performClick()
+            waitUntil(timeoutMillis = 10_000) { edit.holding()?.quantity == 4.0 }
+            // Offline, the prices fetched after the save fail last; by then a save of the details would have spoken.
+            waitUntil(timeoutMillis = 10_000) { said.any { it.startsWith("Couldn't reach") || it.startsWith("No price") } }
+            assertEquals(stored, edit.fund("WORLD.MI"))
+            assertTrue("Fund details saved" !in said, said.toString())
+        } finally {
+            listening.cancel()
         }
     }
 

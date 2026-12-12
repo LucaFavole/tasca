@@ -241,6 +241,67 @@ class LedgerTest {
         }
     }
 
+    /** Savings in the emergency fund, an overnight fund left out and counted as cash, a world fund in planned expenses. */
+    private suspend fun choosePillars() {
+        ledger.ensureSeeded()
+        ledger.saveAccount(Account(name = "Savings", color = 0, initialCents = 500_000))
+        ledger.saveAccount(Account(name = "Broker", color = 0, initialCents = 300_000))
+        val ids = dao.accounts().associate { it.name to it.id }
+        dao.setAccountPillar(ids.getValue("Savings"), 2)
+        dao.upsertHolding(Holding(0, ids.getValue("Broker"), "XEON.DE", "Overnight", 10.0, 100_000, pillar = 0))
+        dao.upsertHolding(Holding(0, ids.getValue("Broker"), "SWDA.MI", "World", 2.0, 200_000, pillar = 3))
+        ledger.setCashLike("XEON.DE", true)
+    }
+
+    @Test fun aFreshPhoneRestoringABackupGetsEveryPillarChoice() = runTest {
+        choosePillars()
+        val backup = Xlsx.write(ledger.exportBook("EUR"))
+
+        val phone = inMemoryLedger()
+        try {
+            phone.ensureSeeded()
+            phone.import(LedgerSheets.read(Xlsx.read(backup)))
+            assertEquals(mapOf("Main" to null, "Savings" to 2, "Broker" to null), phone.dao.accounts().associate { it.name to it.pillar })
+            assertEquals(mapOf("XEON.DE" to 0, "SWDA.MI" to 3), phone.dao.holdings().associate { it.symbol to it.pillar })
+            assertEquals(TypedDetails(cashLike = true), phone.dao.fund("XEON.DE")!!.typed)
+        } finally {
+            phone.close()
+        }
+    }
+
+    @Test fun aRestoreFillsOnlyThePillarChoicesThePhoneLeftAutomatic() = runTest {
+        choosePillars()
+        val backup = Xlsx.write(ledger.exportBook("EUR"))
+        val ids = dao.accounts().associate { it.name to it.id }
+        val holdings = dao.holdings().associate { it.symbol to it.id }
+        dao.setAccountPillar(ids.getValue("Savings"), 1)
+        dao.setHoldingPillar(holdings.getValue("SWDA.MI"), null)
+        ledger.setCashLike("XEON.DE", false)
+
+        ledger.import(LedgerSheets.read(Xlsx.read(backup)))
+        assertEquals(1, dao.accounts().single { it.name == "Savings" }.pillar, "the phone's own choice stays")
+        assertEquals(mapOf("XEON.DE" to 0, "SWDA.MI" to 3), dao.holdings().associate { it.symbol to it.pillar }, "the one on Auto takes the file's")
+        assertEquals(false, dao.fund("XEON.DE")!!.typed.cashLike)
+        assertEquals(2, dao.holdings().size, "nothing added twice")
+    }
+
+    @Test fun anAccountEditedFromItsBalanceRowKeepsItsPillar() = runTest {
+        choosePillars()
+        // The Accounts screen edits what the balances query gives it, as here.
+        val savings = dao.balanceList().single { it.name == "Savings" }
+        ledger.saveAccount(savings.toAccount().copy(name = "Rainy day", initialCents = 600_000))
+        assertEquals(2, dao.accounts().single { it.name == "Rainy day" }.pillar)
+    }
+
+    @Test fun resetToAutomaticClearsEveryChoiceButTheFundDetails() = runTest {
+        choosePillars()
+        ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2))
+        ledger.resetPillarChoices()
+        assertTrue(dao.accounts().all { it.pillar == null })
+        assertTrue(dao.holdings().all { it.pillar == null })
+        assertEquals(listOf("SWDA.MI" to TypedDetails(0.2), "XEON.DE" to TypedDetails()), dao.funds().map { it.symbol to it.typed }.sortedBy { it.first })
+    }
+
     @Test fun theUsersFundDetailsAreSavedForTheSymbolAndChecked() = runTest {
         val yahoo = FundProfile(type = "ETF", yahooTerPct = 0.2, fetchedAt = 1)
         dao.upsertFund(Fund("SWDA.MI", yahoo))

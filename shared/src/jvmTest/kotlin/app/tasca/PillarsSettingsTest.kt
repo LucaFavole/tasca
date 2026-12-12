@@ -8,6 +8,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
 import app.tasca.domain.Pillar
@@ -26,9 +29,13 @@ import app.tasca.domain.PillarTargets
 import app.tasca.domain.Target
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.name
 import app.tasca.ui.StatsPage
 import app.tasca.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,7 +49,8 @@ import kotlin.test.assertEquals
 class PillarsSettingsTest {
     private val today = today()
 
-    private fun ledger(savings: Long = 14_800_00): Ledger = inMemoryLedger().also { runBlocking { it.seedPillars(today, savings) } }
+    /** The worked example, offline: saving a holding fetches prices, which only fail here. */
+    private fun ledger(savings: Long = 14_800_00): Ledger = inMemoryLedger { _, _ -> error("offline") }.also { runBlocking { it.seedPillars(today, savings) } }
 
     private fun eur(cents: Long) = Money.format(cents, true)
 
@@ -70,6 +78,20 @@ class PillarsSettingsTest {
         tap("Targets and choices")
         waitFor("Monthly spending")
     }
+
+    private fun ComposeUiTest.scrollTo(text: String) = onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+
+    /** Opens the choice for the account or holding [name] in Where each one counts. */
+    private fun ComposeUiTest.choose(name: String) {
+        scrollTo(name)
+        onNode(hasText(name) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Leave out")
+    }
+
+    private fun ComposeUiTest.option(label: String) =
+        onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun AppViewModel.source(name: String) = pillars.value?.sources?.map { it.source }?.firstOrNull { it.name == name }
 
     @Test fun thePageOpensTheTargetsAsTheyAreNow() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         openFromThePage(pillarsOn())
@@ -239,6 +261,109 @@ class PillarsSettingsTest {
         assertEquals(2, count("3 months · ${eur(5_850_00)} · ±10%"), "Liquidity's and now the emergency fund's")
     }
 
+    @Test fun anAccountCanBePutInAPillarByHandAndGoBackToAutomatic() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        openFromThePage(vm)
+        choose("Savings")
+        assertEquals(0, count("Long-term"), "account cash is never long-term")
+        option("Emergency fund")
+        tap("Save")
+        waitFor("You put it in Emergency fund.")
+        assertEquals(1, count("Set by you"))
+        waitUntil(timeoutMillis = 10_000) { vm.source("Savings")?.pinned == Pillar.EMERGENCY }
+        scrollTo("Back to automatic")
+        tap("Back to automatic")
+        waitUntil(timeoutMillis = 10_000) { count("Set by you") == 0 }
+        assertEquals(null, vm.source("Savings")?.pinned)
+    }
+
+    @Test fun anAccountWithNoCashShowsItsPillarAndCanOnlySortItselfOrBeLeftOut() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledger()
+        runBlocking { ledger.dao.setAccountPillar(ledger.dao.accounts().single { it.name == "Broker" }.id, 1) }
+        openFromThePage(pillarsOn(ledger))
+        scrollTo("Broker")
+        waitFor("Account · No cash now")
+        waitFor("You put it in Liquidity, where it counts once it holds money.")
+        assertEquals(1, count("Set by you"))
+        choose("Broker")
+        for (pillar in listOf("Liquidity", "Emergency fund", "Planned expenses")) {
+            val radios = onAllNodes(hasText(pillar) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).fetchSemanticsNodes()
+            assertEquals(0, radios.size, pillar)
+        }
+        waitFor("Only money above zero can go in a pillar.")
+        waitFor("Leaves out its investments too")
+        tap("Cancel")
+        tap("Back to automatic")
+        waitUntil(timeoutMillis = 10_000) { count("Account · No cash now") == 0 }
+    }
+
+    @Test fun editingAHoldingKeepsWhereItWasPut() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledger()
+        val vm = AppViewModel(ledger, tempSettings())
+        val world = runBlocking { ledger.dao.holdings().single { it.symbol == "WORLD" } }
+        runBlocking { ledger.dao.setHoldingPillar(world.id, 4) }
+        // As the holding screen builds it, from its fields alone.
+        vm.saveHolding(Holding(world.id, world.accountId, world.symbol, world.name, 120.0, world.investedCents))
+        waitUntil(timeoutMillis = 10_000) { runBlocking { ledger.dao.holding(world.id)!!.quantity } == 120.0 }
+        assertEquals(4, runBlocking { ledger.dao.holding(world.id)!!.pillar })
+    }
+
+    @Test fun aHoldingCanBeLeftOutOrNotCountedAsCash() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledger()
+        val vm = pillarsOn(ledger)
+        openFromThePage(vm)
+        choose("World ETF")
+        option("Leave out")
+        tap("Save")
+        waitFor("Holding · Left out")
+        waitFor("You left it out, so it counts in no pillar and not in the total.")
+        waitUntil(timeoutMillis = 10_000) { vm.pillars.value?.leftOut?.map { it.name } == listOf("World ETF") }
+        choose("Money market ETF")
+        tap("No")
+        tap("Save")
+        waitFor("You don't count it as cash, though its fund data does, so it is long-term.")
+        assertEquals(false, runBlocking { ledger.dao.fund("MM")!!.typed.cashLike })
+    }
+
+    @Test fun resetToAutomaticClearsEveryChoiceAndTheTypedSpendingButKeepsTheTargets() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledger()
+        val vm = pillarsOn(ledger)
+        val targets = PillarTargets(liquidity = Target.Months(4))
+        vm.setPillarTargets(targets)
+        vm.setPillarSpending(2_000_00)
+        runBlocking {
+            ledger.dao.setAccountPillar(ledger.dao.accounts().single { it.name == "Savings" }.id, 1)
+            ledger.setCashLike("MM", false)
+        }
+        openFromThePage(vm)
+        waitUntil(timeoutMillis = 10_000) { count("Set by you") == 2 }
+        scrollTo("Reset to automatic")
+        tap("Reset to automatic")
+        waitFor("Reset to automatic?")
+        tap("Reset")
+        waitUntil(timeoutMillis = 10_000) { count("Set by you") == 0 && vm.pillarSpending.value == null }
+        assertEquals(targets, vm.pillarTargets.value)
+        assertEquals(null, runBlocking { ledger.dao.fund("MM")!!.typed.cashLike })
+    }
+
+    @Test fun theSpendingTargetsMarginsAndAlertsGoInTheBackup() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val from = pillarsOn()
+        val targets = PillarTargets(Target.Amount(4_000_00), Target.Months(9), Target.Goals, mapOf(Pillar.LIQUIDITY to 5, Pillar.EMERGENCY to 20, Pillar.PLANNED to 15))
+        from.setPillarTargets(targets)
+        from.setPillarSpending(2_100_00)
+        from.setPillarAlerts(true)
+        val backup = AtomicReference<ByteArray?>()
+        from.exportExcel { backup.set(it); true }
+        waitUntil(timeoutMillis = 10_000) { backup.get() != null }
+        val settings = tempSettings()
+        val vm = AppViewModel(inMemoryLedger(), settings)
+        vm.importExcel { backup.get()!! }
+        waitUntil(timeoutMillis = 10_000) { vm.pillarTargets.value == targets }
+        assertEquals(2_100_00L, vm.pillarSpending.value)
+        assertEquals(true, vm.pillarAlerts.value)
+        runBlocking { withTimeout(5_000) { settings.prefs.first { it.pillarTargets == targets && it.pillarSpending == 2_100_00L && it.pillarAlerts } } }
+    }
+
     @Test fun aPillarSaysWhetherItIsFullInRangeOrUnder() {
         // Savings at 7.000 €: the emergency fund holds 11.350 € of 11.700 €, 350 € short, within its 10%.
         runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -272,6 +397,17 @@ class PillarsSettingsTest {
         onNode(hasSetTextAction()).performTextReplacement("4.000")
         waitForIdle()
         assertEquals(emptyList(), brokenWords(), "the amount")
+        tap("Cancel")
+        scrollTo("Where each one counts")
+        assertEquals(emptyList(), brokenWords(), "where each one counts")
+        choose("Money market ETF")
+        assertEquals(emptyList(), brokenWords(), "a holding's choice")
+        tap("Cancel")
+        scrollTo("Reset to automatic")
+        assertEquals(emptyList(), brokenWords(), "reset")
+        tap("Reset to automatic")
+        waitFor("Reset to automatic?")
+        assertEquals(emptyList(), brokenWords(), "reset's dialog")
     }
 
     @Test fun screenshots() {
@@ -288,6 +424,13 @@ class PillarsSettingsTest {
             waitFor("3 months of spending")
             waitForIdle()
             png("pillars-target-dialog-$theme")
+            tap("Cancel")
+            scrollTo("Where each one counts")
+            waitForIdle()
+            png("pillars-choices-$theme")
+            choose("Money market ETF")
+            waitForIdle()
+            png("pillars-choice-dialog-$theme")
         }
     }
 }

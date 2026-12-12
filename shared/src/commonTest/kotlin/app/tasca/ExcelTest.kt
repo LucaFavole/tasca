@@ -45,6 +45,44 @@ class ExcelTest {
         assertEquals(rows.size, parsed.rows.size)
     }
 
+    @Test fun backupKeepsWhereEachAccountAndHoldingCountsInThePillars() {
+        val accounts = listOf(
+            AccountSheetRow("Main", 0, false, "A1"), AccountSheetRow("Savings", 0, false, "A2", 2), AccountSheetRow("Card", 0, false, "A3", 0),
+        )
+        val holdings = listOf(
+            HoldingSheetRow("Broker", "XEON.DE", "Xeon", 1.0, 15_000, "A4", 1),
+            HoldingSheetRow("Broker", "SWDA.MI", "World", 1.0, 15_000, "A4", 4),
+            HoldingSheetRow("Broker", "VWCE.DE", "All-World", 1.0, 15_000, "A4"),
+        )
+        val sheets = LedgerSheets.write(rows, "EUR", Config(accounts, holdings))
+        val accountSheet = sheets.single { it.name == "Accounts" }
+        assertEquals(listOf("Account", "Opening balance", "Deleted", "Code", "Pillar"), accountSheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf("", "Emergency fund", "Leave out"), accountSheet.rows.drop(2).map { (it[4] as Cell.Text).value })
+        assertEquals(listOf("Liquidity", "Long-term", ""), sheets.single { it.name == "Investments" }.rows.drop(2).map { (it[6] as Cell.Text).value })
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(sheets)))
+        assertEquals(accounts, parsed.config.accounts)
+        assertEquals(holdings, parsed.config.holdings)
+    }
+
+    @Test fun aPillarAnAccountCantTakeOrAWordNotKnownIsReportedAndReadsAsAutomatic() {
+        val sheet = Sheet(
+            "Accounts",
+            listOf(
+                listOf(Cell.Text("accounts")),
+                listOf("Account", "Opening balance", "Deleted", "Code", "Pillar").map { Cell.Text(it) },
+                listOf(Cell.Text("Main"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A1"), Cell.Text("Long-term")),
+                listOf(Cell.Text("Savings"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A2"), Cell.Text(" planned EXPENSES ")),
+                listOf(Cell.Text("Card"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A3"), Cell.Text("Pillar 2")),
+                // A row as files from before the pillars have it, four cells long.
+                listOf(Cell.Text("Old"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A4")),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Accounts" } + sheet)))
+        assertEquals(listOf("Accounts row 3: pillar unreadable", "Accounts row 5: pillar unreadable"), parsed.problems)
+        assertEquals(listOf(null, 3, null, null), parsed.config.accounts.map { it.pillar }, "account cash is never long-term")
+        assertEquals(listOf("Main", "Savings", "Card", "Old"), parsed.config.accounts.map { it.name }, "the rows are kept")
+    }
+
     @Test fun accountCodesKeepSameNamedAccountsApart() {
         val coded = listOf(
             SheetRow(TxnKind.EXPENSE, LocalDate(2026, 10, 9), "Main", null, "Spesa", 1000, "", "A1"),
@@ -82,13 +120,16 @@ class ExcelTest {
         FundSheetRow("VWCE.DE", TypedDetails(0.19)),
         FundSheetRow("XDWD.DE", TypedDetails(isin = "IE00BJ0KDQ92")),
         FundSheetRow("MWRD.MI", TypedDetails(rejectedIsin = "IE000H7PE775")),
+        FundSheetRow("XEON.DE", TypedDetails(cashLike = true)),
+        FundSheetRow("IBGS.DE", TypedDetails(0.07, cashLike = false)),
     )
 
     @Test fun theFundDetailsSheetHasALiteralHeader() {
         val sheet = LedgerSheets.write(rows, "EUR", Config(funds = funds)).single { it.name == "Fund details" }
-        assertEquals(listOf("Symbol", "ISIN", "TER %", "Rejected ISIN"), sheet.rows[1].map { (it as Cell.Text).value })
-        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2), Cell.Text("")), sheet.rows[2])
-        assertEquals(listOf(Cell.Text("MWRD.MI"), Cell.Text(""), Cell.Empty, Cell.Text("IE000H7PE775")), sheet.rows[5])
+        assertEquals(listOf("Symbol", "ISIN", "TER %", "Rejected ISIN", "Cash-like"), sheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2), Cell.Text(""), Cell.Text("")), sheet.rows[2])
+        assertEquals(listOf(Cell.Text("MWRD.MI"), Cell.Text(""), Cell.Empty, Cell.Text("IE000H7PE775"), Cell.Text("")), sheet.rows[5])
+        assertEquals(listOf("yes", "no"), sheet.rows.drop(6).map { (it[4] as Cell.Text).value })
     }
 
     @Test fun backupKeepsFundDetails() {
@@ -119,6 +160,29 @@ class ExcelTest {
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + old)))
         assertEquals(emptyList(), parsed.problems)
         assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983"))), parsed.config.funds)
+    }
+
+    @Test fun theCashLikeColumnTakesTrueAndFalseAndReportsAWordItDoesntKnow() {
+        val sheet = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "ISIN", "TER %", "Rejected ISIN", "Cash like").map { Cell.Text(it) },
+                listOf(Cell.Text("XEON.DE"), Cell.Text(""), Cell.Empty, Cell.Text(""), Cell.Text("TRUE")),
+                listOf(Cell.Text("IBGS.DE"), Cell.Text(""), Cell.Num(0.07), Cell.Text(""), Cell.Text("false")),
+                listOf(Cell.Text("SWDA.MI"), Cell.Text(""), Cell.Num(0.2), Cell.Text(""), Cell.Text("maybe")),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + sheet)))
+        assertEquals(listOf("Fund details row 5: cash-like unreadable"), parsed.problems)
+        assertEquals(
+            listOf(
+                FundSheetRow("XEON.DE", TypedDetails(cashLike = true)), FundSheetRow("IBGS.DE", TypedDetails(0.07, cashLike = false)),
+                FundSheetRow("SWDA.MI", TypedDetails(0.2)),
+            ),
+            parsed.config.funds,
+            "the fund's other details are kept",
+        )
     }
 
     @Test fun aFileWithTheOldRegionColumnsReadsItsTer() {

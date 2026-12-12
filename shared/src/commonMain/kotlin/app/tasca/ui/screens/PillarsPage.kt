@@ -66,6 +66,8 @@ import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
 import app.tasca.ui.idleLine
+import app.tasca.ui.leftOutLine
+import app.tasca.ui.whereEachCounts
 import app.tasca.ui.legend
 import app.tasca.ui.money
 import app.tasca.ui.name
@@ -73,7 +75,6 @@ import app.tasca.ui.nextSavings
 import app.tasca.ui.pendingLine
 import app.tasca.ui.percentOf
 import app.tasca.ui.pillarWarnings
-import app.tasca.ui.places
 import app.tasca.ui.reason
 import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
@@ -112,7 +113,7 @@ internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues, onSetting
         }
         item { Summary(r, hidden, onSettings) }
         pillarWarnings(r, hidden).forEach { item { Warning(it) } }
-        if (r.pending.isNotEmpty()) item { Pending(r) }
+        if (r.pending.isNotEmpty()) item { Pending(r, vm::setCashLike) }
         Pillar.entries.forEach { p -> item(p.name) { PillarCard(r, p, hidden, onGoals) { opened = Opened(p) } } }
         if (r.idleCents > 0) item { IdleCard(r, hidden) { opened = Opened(null) } }
         item { WhereEachCounts(r) }
@@ -163,6 +164,7 @@ private fun Summary(r: PillarsResult, hidden: Boolean, onSettings: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         if (hidden) Text(sharesLine(r), style = MaterialTheme.typography.bodyMedium)
         Text(targetsBasis(r, hidden), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        leftOutLine(r, hidden)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         nextSavings(r, hidden)?.let {
             Spacer(Modifier.height(6.dp))
             AmountsText(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -210,13 +212,25 @@ private fun Warning(text: String) {
 }
 
 /** The holdings that may be money market funds: why, what would settle it, and the warning that waits for them. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Pending(r: PillarsResult) {
+private fun Pending(r: PillarsResult, onAnswer: (symbol: String, cash: Boolean) -> Unit) {
     SectionCard(title = "May be cash") {
         r.pending.forEachIndexed { i, h ->
-            Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp)) {
+                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // The answer is kept on the fund, for every account holding it. A screen reader hears which fund each is for.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { onAnswer(h.symbol, true) }, Modifier.semantics { contentDescription = "${h.name}: it's cash" }) {
+                        Text("It's cash")
+                    }
+                    TextButton(onClick = { onAnswer(h.symbol, false) }, Modifier.semantics { contentDescription = "${h.name}: it isn't cash" }) {
+                        Text("It isn't")
+                    }
+                }
             }
         }
         warningWaits(r)?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium) }
@@ -387,12 +401,12 @@ private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
 @Composable
 private fun WhereEachCounts(r: PillarsResult) {
     SectionCard(title = "Where each one counts") {
-        r.sources.forEachIndexed { i, s ->
+        whereEachCounts(r, withWaiting = false).forEachIndexed { i, row ->
             Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(s.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(places(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(row.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(row.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
-                Text(reason(s.source), style = MaterialTheme.typography.bodyMedium)
+                Text(row.why, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
