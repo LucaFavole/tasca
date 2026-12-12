@@ -79,19 +79,15 @@ object MonthRecap {
 
         val count = count(month)
         if (count == 0) return null
-        // Oldest first.
-        val prior = (LOOKBACK_MONTHS downTo 1).map { month.minus(it, DateTimeUnit.MONTH) }
-        val logged = prior.map(::count).filter { it > 0 }
-        if (logged.isEmpty()) return null
+        val logged = usualMonths(month, ::count) ?: return null
 
         val rentName = rent?.name
         val lossesName = losses?.name
         val byTotal = counted(month).sortedWith(compareByDescending<CategoryMonth> { it.totalCents }.thenBy { it.name }).map { it.name }
-        val bar = median(logged.map { it.toDouble() })
         fun noVerdict(why: Recap.Why) = Judged(Recap.NoVerdict(month, byTotal.take(2), rentName, lossesName, why), emptyList())
-        if (count < bar / 2) return noVerdict(Recap.Why.THIN_MONTH)
+        if (count < logged.middleCount / 2) return noVerdict(Recap.Why.THIN_MONTH)
 
-        val usualMonths = prior.filter { count(it).let { n -> n > 0 && n >= bar / 2 } }.takeLast(USUAL_MONTHS)
+        val usualMonths = logged.months
         if (usualMonths.size < MIN_USUAL_MONTHS) return noVerdict(Recap.Why.SHORT_HISTORY)
         val usual = medianCents(usualMonths.map(::spent))
         if (usual <= 0) return noVerdict(Recap.Why.SHORT_HISTORY)
@@ -120,6 +116,22 @@ object MonthRecap {
         return names.map { (id, name) ->
             Fall(name, medianCents(before.map { it[id]?.totalCents ?: 0 }) - (now[id]?.totalCents ?: 0))
         }.filter { it.cents > 0 }.sortedWith(compareByDescending<Fall> { it.cents }.thenBy { it.name }).firstOrNull()
+    }
+
+    /** The months a usual month is the middle of, oldest first, and the [middleCount] of expenses they are measured against. */
+    internal data class UsualMonths(val middleCount: Double, val months: List<YearMonth>)
+
+    /**
+     * The months before [month] that a usual month is the middle of: of the [LOOKBACK_MONTHS] before it, those with at
+     * least half the middle [count] of expenses of the ones with any, so that a month logged only in part, such as the
+     * first, doesn't count; the last [USUAL_MONTHS] of them. Null when none of the months before has an expense.
+     */
+    internal fun usualMonths(month: YearMonth, count: (YearMonth) -> Int): UsualMonths? {
+        val prior = (LOOKBACK_MONTHS downTo 1).map { month.minus(it, DateTimeUnit.MONTH) }
+        val logged = prior.map(count).filter { it > 0 }
+        if (logged.isEmpty()) return null
+        val middle = median(logged.map { it.toDouble() })
+        return UsualMonths(middle, prior.filter { count(it).let { n -> n > 0 && n >= middle / 2 } }.takeLast(USUAL_MONTHS))
     }
 
     private fun median(values: List<Double>): Double {
@@ -155,7 +167,7 @@ fun rentCategory(choice: RentChoice, categories: List<Category>): Category? {
 
 /** The category of losses on sales, the one a sale at a loss records into, which the recap leaves out: not spending. */
 fun lossCategory(categories: List<Category>): Category? =
-    categories.filter { it.kind == CategoryKind.EXPENSE && it.name.equals(Defaults.LOSSES, ignoreCase = true) }.minByOrNull { it.id }
+    categories.filter { it.kind == CategoryKind.EXPENSE && it.name.trim().equals(Defaults.LOSSES, ignoreCase = true) }.minByOrNull { it.id }
 
 /**
  * Among [expenses], by id, the first with a word starting like rent or a mortgage, else like home, else with the home

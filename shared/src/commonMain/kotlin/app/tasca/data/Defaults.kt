@@ -108,6 +108,15 @@ object Defaults {
     /** The expense category a sale at a loss records the loss into, made by the first such sale. */
     const val LOSSES = "Minusvalenze"
 
+    /** The expense category a trade's fee is recorded into, made by the first trade with a fee. */
+    const val FEES = "Commissioni"
+
+    /** The expense category the tax on a sale's gain is recorded into, made by the first such sale. */
+    const val TAX = "Tasse"
+
+    /** The income category a sale at a gain records the gain into, made by the first such sale. */
+    const val GAINS = "Plusvalenze"
+
     private val expenseNames = listOf(
         "Casa", "Alimentari", "Caffè", "Svago", "Trasporti", "Salute", "Istruzione", "Regali",
         "Famiglia", "Attività fisica", "Roba da vestire", "Bollette", "Abbonamenti", "Viaggi", "Altro",

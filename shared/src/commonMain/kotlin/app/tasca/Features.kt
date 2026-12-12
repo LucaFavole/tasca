@@ -14,4 +14,11 @@ object Features {
      * in the backup. A `var` only so tests can turn it off; the app never assigns it.
      */
     var netWorthChart = true
+
+    /**
+     * Coletti's four pillars: the switch in Settings and, while it is on, the Pillars page in Stats. Off, both are gone
+     * and nothing is worked out, while the switch keeps its stored choice. A `var` only so tests can turn it off; the
+     * app never assigns it.
+     */
+    var pillars = true
 }

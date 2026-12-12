@@ -20,6 +20,7 @@ import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
 import app.tasca.data.TypedDetails
+import app.tasca.data.pillars
 import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.LearnedGuesser
 import app.tasca.domain.InsightsCalc
@@ -32,6 +33,7 @@ import app.tasca.domain.monthReview
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
+import app.tasca.domain.PillarsResult
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
 import app.tasca.domain.Spoken
@@ -81,7 +83,16 @@ import kotlin.time.Instant
 enum class HomeView { CATEGORIES, TRANSACTIONS }
 
 /** The pages of Stats, picked on the segmented control at its top. */
-enum class StatsPage(val label: String) { SPENDING("Spending"), NET_WORTH("Net worth") }
+enum class StatsPage(val label: String) {
+    SPENDING("Spending"), NET_WORTH("Net worth"), PILLARS("Pillars");
+
+    /** Whether the page shows: Net worth while the chart is on, Pillars while the four pillars are on ([pillarsOn]). */
+    fun shows(pillarsOn: Boolean): Boolean = when (this) {
+        SPENDING -> true
+        NET_WORTH -> Features.netWorthChart
+        PILLARS -> Features.pillars && pillarsOn
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(private val ledger: Ledger, private val settings: Settings) : ViewModel() {
@@ -402,6 +413,24 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         save { it.copy(statsPage = page) }
     }
 
+    private val _pillarsOn = MutableStateFlow(stored.pillars)
+    /** Whether the four pillars are on, as Settings › Four pillars sets them: Stats then has a Pillars page. */
+    val pillarsOn = _pillarsOn.asStateFlow()
+
+    fun setPillars(on: Boolean) {
+        save { it.copy(pillars = on) }
+        _pillarsOn.value = on
+    }
+
+    val pillarsKnown = Known()
+    /**
+     * The four pillars, worked out only while the Pillars page shows them, and again when what they read changes.
+     * Null, until [pillarsKnown], only means they aren't known yet.
+     */
+    val pillars: StateFlow<PillarsResult?> = pillarsKnown.track(
+        recapDay.flatMapLatest { dao.pillars(it) }.flowOn(Dispatchers.Default),
+    ).state(null)
+
     /** How many complete months the Stats averages look back over. */
     val statsRange = MutableStateFlow(StatsRange.last(6))
     val statsTotals = combine(selectedAccount, statsRange, ::Pair)
@@ -689,6 +718,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         val settings = mapOf(
             "currency" to _currency.value, "theme" to _theme.value.name, "colors" to _colors.value.name, "taxRate" to taxRatePct.toString(),
             "reminder" to _reminder.value.toString(), "reminderMinutes" to _reminderMinutes.value.toString(),
+            "pillars" to _pillarsOn.value.toString(),
         )
         val book = ledger.exportBook(_currency.value, settings)
         if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets and settings")
@@ -702,6 +732,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         settings["taxRate"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }?.let { taxRatePct = it }
         settings["reminder"]?.toBooleanStrictOrNull()?.let(::setReminder)
         settings["reminderMinutes"]?.toIntOrNull()?.takeIf { it in 0 until 24 * 60 }?.let(::setReminderMinutes)
+        settings["pillars"]?.toBooleanStrictOrNull()?.let(::setPillars)
     }
 
     fun exportFileName(): String = "tasca_${today()}.xlsx"
@@ -777,10 +808,6 @@ internal fun fundRefreshMessage(r: FundRefresh, funds: List<Fund>, now: Long, da
         if (r.unknownIsin.isNotEmpty()) add("extraETF has no data for the ISIN of ${r.unknownIsin.joinToString()}.")
     }.joinToString(" ")
 }
-
-/** "a", "a and b", "a, b and c". */
-private fun andList(items: List<String>): String =
-    if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
 /** A snackbar line, shown longer when [long]; [action] runs when its [actionLabel] is tapped. */
 class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null) {

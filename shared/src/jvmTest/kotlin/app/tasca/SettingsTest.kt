@@ -21,7 +21,9 @@ import okio.Path.Companion.toPath
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SettingsTest {
     private fun fresh() = Settings.at(Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString())
@@ -119,9 +121,20 @@ class SettingsTest {
         assertEquals(StatsPage.SPENDING, settings.current().statsPage)
         settings.update { it.copy(statsPage = StatsPage.NET_WORTH) }
         assertEquals(StatsPage.NET_WORTH, settings.current().statsPage)
+        settings.update { it.copy(statsPage = StatsPage.PILLARS) }
+        assertEquals(StatsPage.PILLARS, settings.current().statsPage)
         // A page this version doesn't have, as a later one might leave.
-        store.edit { it[stringPreferencesKey("statsPage")] = "PILLARS" }
+        store.edit { it[stringPreferencesKey("statsPage")] = "GOALS" }
         assertEquals(StatsPage.SPENDING, settings.current().statsPage)
+    }
+
+    @Test fun thePillarsStartOffAndKeepTheChoice() = runTest {
+        val settings = fresh()
+        assertFalse(settings.current().pillars)
+        settings.update { it.copy(pillars = true) }
+        assertTrue(settings.current().pillars)
+        settings.update { it.copy(pillars = false) }
+        assertFalse(settings.current().pillars)
     }
 
     @Test fun colorThemeStartsAsVioletAndKeepsTheChoice() = runTest {

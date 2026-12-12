@@ -196,7 +196,7 @@ class StatsPagesTest {
     @Test fun screenshots() {
         assumeTrue("only with -Pscreenshots", shots != null)
         for ((width, height) in listOf(411 to 914, 360 to 640)) for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
-            for (page in StatsPage.entries) runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (height * PX_PER_DP).toInt()) {
+            for (page in listOf(StatsPage.SPENDING, StatsPage.NET_WORTH)) runDesktopComposeUiTest((width * PX_PER_DP).toInt(), (height * PX_PER_DP).toInt()) {
                 val vm = AppViewModel(ledger(), tempSettings())
                 vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
                 vm.setStatsPage(page)
