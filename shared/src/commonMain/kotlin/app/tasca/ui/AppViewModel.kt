@@ -35,6 +35,7 @@ import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
 import app.tasca.domain.PillarPrefs
 import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
 import app.tasca.domain.PillarsResult
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
@@ -439,9 +440,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** The monthly spending typed for the pillars; null while it comes from the expenses. */
     val pillarSpending = _pillarSpending.asStateFlow()
 
-    /** Keeps the typed monthly spending; null, or nothing above zero, goes back to the one from the expenses. */
+    /**
+     * Keeps the typed monthly spending; null, nothing above zero, or more than [Target.MAX_AMOUNT], whose months would
+     * overflow, goes back to the one from the expenses.
+     */
     fun setPillarSpending(cents: Long?) {
-        val typed = cents?.takeIf { it > 0 }
+        val typed = cents?.takeIf { it in 1..Target.MAX_AMOUNT }
         save { it.copy(pillarSpending = typed) }
         _pillarSpending.value = typed
     }

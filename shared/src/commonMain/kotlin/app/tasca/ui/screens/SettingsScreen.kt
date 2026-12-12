@@ -105,7 +105,7 @@ fun SubScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit, onPillars: () -> Unit = {}) {
+fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit, onPillars: () -> Unit) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()

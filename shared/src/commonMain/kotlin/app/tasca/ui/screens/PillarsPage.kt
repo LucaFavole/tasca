@@ -73,6 +73,7 @@ import app.tasca.ui.reason
 import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
 import app.tasca.ui.splitLine
+import app.tasca.ui.statusLine
 import app.tasca.ui.targetsBasis
 import app.tasca.ui.warningWaits
 import app.tasca.ui.title
@@ -306,20 +307,17 @@ private fun Status(r: PillarsResult, pillar: Pillar, amount: Long, target: Long?
             style = MaterialTheme.typography.bodyMedium, color = quiet,
         )
         target == null -> Text("Needs ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses", style = MaterialTheme.typography.bodyMedium, color = quiet)
-        else -> when (val status = r.status(pillar)) {
-            is PillarStatus.Under -> AmountsText(
-                if (hidden) "Under" else "${money(status.cents, true)} under",
-                style = MaterialTheme.typography.labelLarge, color = LocalMoneyColors.current.expense,
-            )
-            is PillarStatus.Over -> AmountsText(
-                if (hidden) "Over" else "${money(status.cents, true)} over",
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-            )
-            PillarStatus.InRange, null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                val good = LocalMoneyColors.current.income
-                Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = good)
-                Spacer(Modifier.width(4.dp))
-                Text(if (r.short(pillar) == 0L) "Full" else "In range", style = MaterialTheme.typography.labelLarge, color = good)
+        else -> {
+            val line = statusLine(r, pillar, hidden).orEmpty()
+            when (r.status(pillar)) {
+                is PillarStatus.Under -> Text(line, style = MaterialTheme.typography.labelLarge, color = LocalMoneyColors.current.expense)
+                is PillarStatus.Over -> Text(line, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                PillarStatus.InRange, null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    val good = LocalMoneyColors.current.income
+                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = good)
+                    Spacer(Modifier.width(4.dp))
+                    Text(line, style = MaterialTheme.typography.labelLarge, color = good)
+                }
             }
         }
     }

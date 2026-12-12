@@ -98,7 +98,7 @@ import kotlin.math.abs
  * figures only while it shows.
  */
 @Composable
-fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit, onPillarsSettings: () -> Unit = {}) {
+fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit, onPillarsSettings: () -> Unit) {
     val pillarsOn by vm.pillarsOn.collectAsStateWithLifecycle()
     val pages = StatsPage.entries.filter { it.shows(pillarsOn) }
     val stored by vm.statsPage.collectAsStateWithLifecycle()

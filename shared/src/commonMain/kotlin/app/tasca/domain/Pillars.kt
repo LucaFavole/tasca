@@ -118,8 +118,9 @@ data class PillarsInput(
 )
 
 /**
- * Where the money is, pillar by pillar, and what each source puts in each. Without [spending] there are no targets:
- * account cash and cash-like holdings are idle, every other holding is long-term. [months] says how many months of
+ * Where the money is, pillar by pillar, and what each source puts in each. Without [spending] a target in months has
+ * nothing to count, so only targets typed as an amount, and the goals, are filled; the rest of the account cash and
+ * cash-like holdings is idle, and every other holding is long-term. [months] says how many months of
  * spending a target is, for those set in months, and [margins] how far from its target, in percent either way, each
  * pillar is still in range.
  */
@@ -355,13 +356,14 @@ object Pillars {
                 PillarSource.Held(h.id, h.symbol, h.name, cents, holdingKind(h.name, input.funds[h.symbol], input.today), atCost = quote == null)
             }
         val spending = input.spending
-        val targets = if (spending == null) emptyMap() else PillarTargets.TARGETED.associateWith { p ->
+        // Months need the monthly spending; an amount typed, or the goals, don't.
+        val targets = PillarTargets.TARGETED.mapNotNull { p ->
             when (val t = input.targets.of(p)) {
-                is Target.Months -> spending.cents * t.months
+                is Target.Months -> spending?.let { it.cents * t.months }
                 is Target.Amount -> t.cents
                 Target.Goals, null -> input.plannedCents
-            }
-        }
+            }?.let { p to it }
+        }.toMap()
 
         // What is left of each source, by its place in [sources], as the cascade takes from it.
         val left = sources.map { it.cents.coerceAtLeast(0) }.toLongArray()
@@ -394,11 +396,9 @@ object Pillars {
         }
         take(owed, everydayFirst + cashLike + longTerm) { i, part -> debt[i] += part }
         fun fill(pillar: Pillar, from: List<Int>) = take(targets.getValue(pillar), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
-        if (spending != null) {
-            fill(Pillar.LIQUIDITY, everydayFirst + cashLike)
-            fill(Pillar.EMERGENCY, cashLike + everydayLast)
-            fill(Pillar.PLANNED, everydayLast + cashLike)
-        }
+        if (Pillar.LIQUIDITY in targets) fill(Pillar.LIQUIDITY, everydayFirst + cashLike)
+        if (Pillar.EMERGENCY in targets) fill(Pillar.EMERGENCY, cashLike + everydayLast)
+        if (Pillar.PLANNED in targets) fill(Pillar.PLANNED, everydayLast + cashLike)
         for (i in longTerm) {
             if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = left[i]
             left[i] = 0

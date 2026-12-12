@@ -1,8 +1,11 @@
 package app.tasca
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
 import app.tasca.domain.Pillar
+import app.tasca.domain.PillarTargets
 import app.tasca.domain.Target
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
@@ -69,7 +73,9 @@ class PillarsSettingsTest {
 
     @Test fun thePageOpensTheTargetsAsTheyAreNow() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         openFromThePage(pillarsOn())
-        for (text in listOf("${eur(1_950_00)}, from your expenses", "3 months · ±10%", "6 months · ±10%", "Your goals · ±10%")) waitFor(text)
+        for (text in listOf(
+            "${eur(1_950_00)}, from your expenses", "3 months · ${eur(5_850_00)} · ±10%", "6 months · ${eur(11_700_00)} · ±10%", "Your goals · ±10%",
+        )) waitFor(text)
     }
 
     @Test fun settingsOpensThemUnderFourPillarsWhileThePillarsAreOn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -85,7 +91,7 @@ class PillarsSettingsTest {
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Targets and choices"))
         tap("Targets and choices")
         waitFor("Monthly spending")
-        waitFor("3 months · ±10%")
+        waitFor("3 months · ${eur(5_850_00)} · ±10%")
     }
 
     @Test fun aTypedMonthlySpendingSetsTheTargetsUntilItIsEmptiedAgain() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -116,15 +122,95 @@ class PillarsSettingsTest {
         waitFor("${eur(1_950_00)}, from your expenses")
     }
 
-    @Test fun aTargetCanBeAnAmountWithAMarginOfItsOwn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    /** What is typed is read as the keypad reads it: dots group thousands. Nothing typed can crash the screen. */
+    @Test fun aTypedSpendingIsReadAsTheKeypadReadsIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        openFromThePage(vm)
+        for ((typed, cents) in listOf("2.500" to 2_500_00L, "1.234,56" to 1_234_56L, "1.000.000" to 1_000_000_00L)) {
+            tap("What the targets use")
+            waitFor("A month, in €")
+            onNode(hasSetTextAction()).performTextReplacement(typed)
+            tap("Save")
+            waitUntil(timeoutMillis = 5_000) { vm.pillarSpending.value == cents }
+        }
+        tap("What the targets use")
+        waitFor("A month, in €")
+        onNode(hasSetTextAction()).performTextReplacement("123456789012345678")
+        waitFor("Type an amount above zero, or leave it empty.")
+        onNodeWithText("Save").assertIsNotEnabled()
+        tap("Cancel")
+        assertEquals(1_000_000_00L, vm.pillarSpending.value)
+    }
+
+    @Test fun cancelKeepsTheTargetAsItWas() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = pillarsOn()
         openFromThePage(vm)
         tap("Liquidity")
         waitFor("3 months of spending")
         tap("An amount")
         onNode(hasSetTextAction()).performTextReplacement("4000")
+        tap("Cancel")
+        waitForIdle()
+        assertEquals(Target.Months(3), vm.pillarTargets.value.liquidity)
+        waitFor("3 months · ${eur(5_850_00)} · ±10%")
+    }
+
+    @Test fun backFromAnAmountToMonthsSavesTheMonths() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        openFromThePage(vm)
+        tap("Liquidity")
+        waitFor("3 months of spending")
+        tapIcon("More months")
+        tap("An amount")
+        waitFor("Target, in €")
+        assertEquals(0, count("Type an amount above zero"), "no error before anything is typed")
+        onNodeWithText("Save").assertIsNotEnabled()
+        onNode(hasSetTextAction()).performTextReplacement("abc")
+        waitFor("Type an amount above zero")
+        tap("Months")
+        waitFor("4 months of spending")
+        tap("Save")
+        waitUntil(timeoutMillis = 5_000) { vm.pillarTargets.value.liquidity == Target.Months(4) }
+    }
+
+    @Test fun aTypedTargetForPlannedExpensesShowsOnItsCard() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        vm.setPillarTargets(PillarTargets(planned = Target.Amount(5_000_00)))
+        pillarsPage(vm)
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Planned expenses"))
+        waitFor("of ${eur(5_000_00)}")
+        assertEquals(0, count("No goals yet"))
+    }
+
+    @Test fun withoutThreeMonthsOfExpensesATypedTargetStillCounts() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        // Main with 6.000 € and no expenses yet.
+        val ledger = inMemoryLedger().also { l ->
+            runBlocking {
+                l.ensureSeeded()
+                val main = l.dao.accounts().first()
+                l.saveAccount(main.copy(initialCents = 6_000_00))
+            }
+        }
+        val vm = pillarsOn(ledger)
+        vm.setPillarTargets(PillarTargets(liquidity = Target.Amount(4_000_00)))
+        pillarsPage(vm)
+        waitFor("Targets in months need 3 full months of expenses, or a monthly spending typed in Targets and choices.")
+        waitFor("of ${eur(4_000_00)}")
+        assertEquals(1, count("Full"), "Liquidity")
+        waitFor("Needs 3 full months of expenses")
+    }
+
+    @Test fun aTargetCanBeAnAmountWithAMarginOfItsOwn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        openFromThePage(vm)
+        tap("Liquidity")
+        waitFor("3 months of spending")
+        waitFor("= ${eur(5_850_00)}")
+        tap("An amount")
+        onNode(hasSetTextAction()).performTextReplacement("4000")
         onNode(hasContentDescription("Margin")).performSemanticsAction(SemanticsActions.SetProgress) { it(20f) }
         waitFor("In range within ±20%")
+        onNode(hasContentDescription("Margin")).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "20 percent"))
         tap("Save")
         waitUntil(timeoutMillis = 5_000) { vm.pillarTargets.value.liquidity == Target.Amount(4_000_00) }
         assertEquals(20, vm.pillarTargets.value.margin(Pillar.LIQUIDITY))
@@ -141,11 +227,16 @@ class PillarsSettingsTest {
         waitFor("6 months of spending")
         repeat(3) { tapIcon("Fewer months") }
         waitFor("3 months of spending")
+        waitFor("= ${eur(5_850_00)}")
         onNodeWithContentDescription("Fewer months").assertIsNotEnabled()
+        repeat(9) { tapIcon("More months") }
+        waitFor("12 months of spending")
+        onNodeWithContentDescription("More months").assertIsNotEnabled()
+        repeat(9) { tapIcon("Fewer months") }
         tap("Save")
         waitUntil(timeoutMillis = 5_000) { vm.pillarTargets.value.emergency == Target.Months(3) }
-        waitFor("3 months · ±10%")
-        assertEquals(2, count("3 months · ±10%"), "Liquidity's and now the emergency fund's")
+        waitFor("3 months · ${eur(5_850_00)} · ±10%")
+        assertEquals(2, count("3 months · ${eur(5_850_00)} · ±10%"), "Liquidity's and now the emergency fund's")
     }
 
     @Test fun aPillarSaysWhetherItIsFullInRangeOrUnder() {
@@ -175,6 +266,12 @@ class PillarsSettingsTest {
         tap("Liquidity")
         waitFor("3 months of spending")
         assertEquals(emptyList(), brokenWords(), "a target's dialog")
+        // The amount, typed in its field. On the desktop no keyboard comes up, so the field only takes the focus.
+        tap("An amount")
+        onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.RequestFocus)
+        onNode(hasSetTextAction()).performTextReplacement("4.000")
+        waitForIdle()
+        assertEquals(emptyList(), brokenWords(), "the amount")
     }
 
     @Test fun screenshots() {
@@ -183,7 +280,7 @@ class PillarsSettingsTest {
             val vm = pillarsOn()
             vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
             openFromThePage(vm)
-            waitFor("3 months · ±10%")
+            waitFor("3 months · ${eur(5_850_00)} · ±10%")
             waitForIdle()
             val theme = if (dark) "dark" else "light"
             png("pillars-targets-$theme")
