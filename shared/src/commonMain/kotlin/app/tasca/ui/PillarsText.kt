@@ -30,12 +30,10 @@ import app.tasca.ui.screens.format
  *     the goals, only over: being under while saving towards goals is how it is meant to be, and would come up every
  *     night.
  *   The amount is how far from the target, as [PillarStatus] measures it. While the page holds back its warning
- *   because funds that may be cash could fill what Liquidity and the emergency fund lack
- *   ([PillarsResult.investedWhileShortWaits]), their being under isn't said either, so that the evening and the page
- *   agree.
+ *   because funds that may be cash could fill what the emergency fund lacks ([PillarsResult.investedWhileShortWaits]),
+ *   its being under isn't said either, so that the evening and the page agree.
  * - While idle cash is worth pointing out ([PillarsResult.idleNotable], as on the page), a line such as "7.450 € of
- *   cash is idle". The cascade never fills a pillar beyond its target, so idle cash is where money over the targets
- *   shows until pillars can be set by hand.
+ *   cash is idle": account cash beyond what the pillars take.
  * While [hidden], no amount: the line names the pillar and whether it is under or over, and says "Some of your cash is
  * idle". Both phones show it as it is.
  */
