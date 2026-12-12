@@ -12,6 +12,7 @@ import app.tasca.data.Closing
 import app.tasca.data.Fund
 import app.tasca.data.FundRefresh
 import app.tasca.data.FundSource
+import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.ImportResult
 import app.tasca.data.Ledger
@@ -205,6 +206,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val recurring = recurringKnown.track(dao.recurringFlow()).state(emptyList())
     val budgetsKnown = Known()
     val budgets = budgetsKnown.track(dao.budgetsFlow()).state(emptyList())
+    val goalsKnown = Known()
+    /** Every goal, done ones too, the most important first. */
+    val goals = goalsKnown.track(dao.goalsFlow()).state(emptyList())
 
     private val _categoryGuesser = MutableStateFlow(LearnedGuesser(CategoryGuesser(), 0))
 
@@ -669,6 +673,17 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         if (cents == null || cents <= 0) dao.deleteBudget(categoryId) else dao.upsertBudget(Budget(categoryId, cents))
     }
 
+    fun saveGoal(g: Goal) = io { if (!ledger.saveGoal(g)) say("A goal called ${g.name.trim()} already exists") }
+
+    /** Puts the goals not done in the order of [ids]; done goals keep their places among them. */
+    fun moveGoals(ids: List<Long>) = io { ledger.moveGoals(ids) }
+
+    /** Deletes [g], offering Undo, which puts it back in its place. */
+    fun deleteGoal(g: Goal) = io {
+        dao.deleteGoal(g.id)
+        messages.tryEmit(Message("Deleted", "Undo") { io { dao.upsertGoal(g) } })
+    }
+
     fun eraseAll() = io {
         ledger.eraseAll()
         ledger.ensureSeeded()
@@ -691,7 +706,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             "reminder" to _reminder.value.toString(), "reminderMinutes" to _reminderMinutes.value.toString(),
         )
         val book = ledger.exportBook(_currency.value, settings)
-        if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets and settings")
+        if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets, goals and settings")
     }
 
     /** Settings restored from a backup onto a phone that had no data yet; unknown or broken values are skipped. */
@@ -732,7 +747,11 @@ internal fun importMessage(r: ImportResult, unreadable: Int): String {
         .mapIndexed { i, (n, what) -> if (i == 0) "$n ${if (n == 1) "day" else "days"} $what" else "$n $what" }
         .joinToString(", ")
         .let { if (it.isEmpty()) "" else ". Net worth: $it" }
-    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points"
+    val goals = listOf(r.newGoals to "added", r.replacedGoals to "replaced")
+        .filter { (n, _) -> n > 0 }
+        .joinToString(", ") { (n, what) -> "$n $what" }
+        .let { if (it.isEmpty()) "" else ". Goals: $it" }
+    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points$goals"
 }
 
 /**

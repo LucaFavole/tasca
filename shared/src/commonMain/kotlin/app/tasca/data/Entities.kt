@@ -13,6 +13,7 @@ import app.tasca.domain.Frequency
 import app.tasca.domain.Isin
 import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -121,6 +122,21 @@ data class Recurring(
 data class Budget(
     @PrimaryKey val categoryId: Long,
     val monthlyCents: Long,
+)
+
+/**
+ * A planned expense: [amountCents] to have by [due]. Goals come in [position] order, the most important first. A [done]
+ * goal keeps its position, so marking it not done puts it back where it was. Backups find a goal by its name, so no two
+ * goals share one in any case.
+ */
+@Entity(tableName = "goal")
+data class Goal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amountCents: Long,
+    val due: YearMonth,
+    val position: Int = 0,
+    val done: Boolean = false,
 )
 
 /** Shares of one instrument held in an account. [investedCents] is what was paid in total, in the app currency. */
@@ -340,6 +356,9 @@ data class TxnRow(
 class Converters {
     @TypeConverter fun dateToLong(d: LocalDate?): Long? = d?.toEpochDays()
     @TypeConverter fun longToDate(v: Long?): LocalDate? = v?.let { LocalDate.fromEpochDays(it) }
+    /** "2027-09", which sorts as the months do. */
+    @TypeConverter fun monthToString(m: YearMonth): String = m.toString()
+    @TypeConverter fun stringToMonth(s: String): YearMonth = YearMonth.parse(s)
     @TypeConverter fun freqToString(f: Frequency): String = f.name
     @TypeConverter fun stringToFreq(s: String): Frequency = Frequency.valueOf(s)
     @TypeConverter fun assetsToString(m: Map<AssetClass, Double>): String = encode(m)

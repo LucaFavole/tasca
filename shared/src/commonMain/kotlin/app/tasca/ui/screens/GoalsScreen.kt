@@ -1,0 +1,342 @@
+package app.tasca.ui.screens
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.data.Goal
+import app.tasca.domain.Money
+import app.tasca.domain.today
+import app.tasca.io.LedgerSheets
+import app.tasca.ui.AppViewModel
+import app.tasca.ui.Illustration
+import app.tasca.ui.components.EmptyHint
+import app.tasca.ui.components.ScrollingSheet
+import app.tasca.ui.components.SideBySideOrStacked
+import app.tasca.ui.components.rememberHaptics
+import app.tasca.ui.motion
+import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Month
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.plus
+import kotlinx.datetime.yearMonth
+
+/**
+ * A goal being dragged by its handle: [ids] are the goals not done in the order reached so far, [from] the order when
+ * the drag began, [top] where the goal sat in the list then, and [moved] how far the finger has gone since.
+ */
+private data class Drag(val id: Long, val from: List<Long>, val ids: List<Long>, val top: Int, val moved: Float)
+
+/**
+ * The goals for planned expenses, the most important first. A goal moves by dragging its handle, or with Move up and
+ * Move down from TalkBack or VoiceOver, and the new order is saved when it is let go. A tap edits a goal in a sheet.
+ * Done goals wait below, keeping their places among the others, until marked not done.
+ */
+@Composable
+fun GoalsScreen(vm: AppViewModel, onBack: () -> Unit) {
+    val goals by vm.goals.collectAsStateWithLifecycle()
+    val known by vm.goalsKnown.state.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf<Goal?>(null) }
+    val haptics = rememberHaptics()
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var drag by remember { mutableStateOf<Drag?>(null) }
+    // The order shown after a move, until the database has it, so the list doesn't step back meanwhile.
+    var pending by remember { mutableStateOf<List<Long>?>(null) }
+    // The goal just let go, sliding from where it was dropped into its place.
+    var settling by remember { mutableStateOf<Long?>(null) }
+    val settle = remember { Animatable(0f) }
+    val settleSpec = motion<Float>(200)
+
+    val stored = goals.filter { !it.done }
+    LaunchedEffect(stored) { if (pending == stored.map { it.id }) pending = null }
+    val order = drag?.ids ?: pending
+    val open = if (order == null) stored else stored.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    val done = goals.filter { it.done }
+    val openIds by rememberUpdatedState(open.map { it.id })
+
+    fun move(ids: List<Long>) {
+        pending = ids
+        vm.moveGoals(ids)
+    }
+
+    fun offsetOf(id: Long): Int? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.offset
+
+    fun startDrag(id: Long) {
+        val top = offsetOf(id) ?: return
+        drag = Drag(id, openIds, openIds, top, 0f)
+    }
+
+    fun dragBy(dy: Float) {
+        val d = drag ?: return
+        val info = list.layoutInfo
+        val self = info.visibleItemsInfo.firstOrNull { it.key == d.id } ?: return
+        val top = d.top + d.moved + dy
+        val middle = top + self.size / 2f
+        val rows = info.visibleItemsInfo.filter { it.key in d.ids }
+        // Until the list is laid out in the order reached, its rows' places are the old ones.
+        val laidOut = rows.map { it.key } == d.ids.filter { id -> rows.any { it.key == id } }
+        val target = rows.firstOrNull { laidOut && it.key != d.id && middle > it.offset && middle < it.offset + it.size }
+        var ids = d.ids
+        if (target != null) {
+            // The list keeps its first row in view by key; moving that row would scroll the list instead.
+            if (list.firstVisibleItemIndex == self.index || list.firstVisibleItemIndex == target.index) {
+                list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+            }
+            ids = d.ids.toMutableList().apply { remove(d.id); add(d.ids.indexOf(target.key as Long), d.id) }
+            haptics.tick()
+        }
+        drag = d.copy(ids = ids, moved = d.moved + dy)
+        // Pushed on past either end of the list, the goal scrolls the list as far as the finger goes.
+        val past = (dy < 0 && top < info.viewportStartOffset) || (dy > 0 && top + self.size > info.viewportEndOffset)
+        if (past) scope.launch { list.scrollBy(dy) }
+    }
+
+    fun drop() {
+        val d = drag ?: return
+        if (d.ids != d.from) move(d.ids)
+        scope.launch {
+            settle.snapTo(d.top + d.moved - (offsetOf(d.id) ?: d.top))
+            settling = d.id
+            drag = null
+            settle.animateTo(0f, settleSpec)
+            settling = null
+        }
+    }
+
+    SubScreen("Planned expenses", onBack) {
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    "What you plan to pay within 10 years, most important first. Pillar 3 covers them in this order.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            if (known && goals.isEmpty()) item { EmptyHint("No goals yet. Add what you're saving for, such as a car or a wedding.", Illustration.SPROUT) }
+            items(open, key = { it.id }) { g ->
+                val i = open.indexOf(g)
+                val dragged = drag?.id == g.id
+                val placed = if (dragged || settling == g.id) {
+                    Modifier.zIndex(1f).graphicsLayer {
+                        translationY = drag?.takeIf { it.id == g.id }?.let { d -> d.top + d.moved - (offsetOf(g.id) ?: d.top) } ?: settle.value
+                    }
+                } else placed()
+                GoalRow(
+                    g, raised = dragged,
+                    modifier = placed.semantics {
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction("Move up") { move(openIds.swapped(i, i - 1)); true }.takeIf { i > 0 },
+                            CustomAccessibilityAction("Move down") { move(openIds.swapped(i, i + 1)); true }.takeIf { i < open.lastIndex },
+                        )
+                    },
+                    handle = Modifier.pointerInput(g.id) {
+                        detectVerticalDragGestures(
+                            onDragStart = { startDrag(g.id) }, onDragEnd = ::drop, onDragCancel = ::drop,
+                        ) { change, dy -> change.consume(); dragBy(dy) }
+                    },
+                ) { editing = g }
+            }
+            item(key = "add") {
+                OutlinedButton(onClick = { editing = Goal(name = "", amountCents = 0, due = today().yearMonth.plus(1, DateTimeUnit.YEAR)) }, Modifier.fillMaxWidth().then(placed())) {
+                    Icon(Icons.Outlined.Add, null)
+                    Text("Add a goal", Modifier.padding(start = 8.dp))
+                }
+            }
+            if (done.isNotEmpty()) item(key = "done") {
+                Text(
+                    "Done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp).then(placed()),
+                )
+            }
+            items(done, key = { it.id }) { g -> GoalRow(g, raised = false, placed(), handle = null) { editing = g } }
+        }
+    }
+
+    editing?.let { g ->
+        GoalSheet(
+            g, goals, onDismiss = { editing = null },
+            onSave = { vm.saveGoal(it); haptics.confirm(); editing = null },
+            onDelete = { vm.deleteGoal(g); editing = null },
+        )
+    }
+}
+
+/** A row sliding to its new place when the order changes, at once while the phone reduces motion. */
+@Composable
+private fun LazyItemScope.placed() = Modifier.animateItem(fadeInSpec = null, placementSpec = motion(250), fadeOutSpec = null)
+
+/** [ids] with the goals at [a] and [b] swapped. */
+private fun List<Long>.swapped(a: Int, b: Int) = toMutableList().also { it[a] = this[b]; it[b] = this[a] }
+
+/**
+ * One goal: its name, amount and month, and [handle] to drag it by, or a check when it is done. [raised] lifts it while
+ * it is dragged.
+ */
+@Composable
+private fun GoalRow(g: Goal, raised: Boolean, modifier: Modifier, handle: Modifier?, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 1.dp,
+        shadowElevation = if (raised) 6.dp else 0.dp,
+    ) {
+        Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).then(handle ?: Modifier), contentAlignment = Alignment.Center) {
+                if (handle != null) Icon(Icons.Outlined.DragHandle, null, tint = muted)
+                else Icon(Icons.Outlined.CheckCircle, "Done", tint = muted)
+            }
+            Column(Modifier.weight(1f)) {
+                SideBySideOrStacked(
+                    lead = {
+                        Text(
+                            g.name, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            color = if (g.done) muted else MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    first = {
+                        Text(
+                            Money.format(g.amountCents, compact = true), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            color = if (g.done) muted else MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    separator = {},
+                    second = {},
+                    stackedAlignment = Alignment.End,
+                )
+                // Once Planned expenses covers goals, how much of this one is covered goes here, with its bar.
+                Text(g.due.format(LONG_MONTH), style = MaterialTheme.typography.bodyMedium, color = muted)
+            }
+        }
+    }
+}
+
+/**
+ * Adds [goal], when its id is 0, or edits it. Save and Mark done are offered once it has a name no other of [goals] has
+ * and an amount above zero; Mark done saves the edits too.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSave: (Goal) -> Unit, onDelete: () -> Unit) {
+    val saved = goal.id != 0L
+    var name by remember { mutableStateOf(goal.name) }
+    var amount by remember { mutableStateOf(if (saved) Money.plain(goal.amountCents) else "") }
+    var due by remember { mutableStateOf(goal.due) }
+    val cents = LedgerSheets.parseAmount(amount)?.takeIf { it > 0 }
+    val taken = goals.any { it.id != goal.id && it.name.equals(name.trim(), ignoreCase = true) }
+    val ready = name.isNotBlank() && !taken && cents != null
+    fun edited(done: Boolean) = goal.copy(name = name.trim(), amountCents = cents!!, due = due, done = done)
+
+    ScrollingSheet(onDismiss) {
+        Text(if (saved) "Edit goal" else "New goal", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
+        OutlinedTextField(
+            name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, isError = taken,
+            supportingText = if (taken) { { Text("Another goal has this name") } } else null,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        OutlinedTextField(
+            amount, { amount = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Amount") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        Text("By", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+        MonthAndYear(due, goal.due) { due = it }
+        FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            if (saved) {
+                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { onSave(edited(!goal.done)) }, enabled = ready) { Text(if (goal.done) "Not done yet" else "Mark done") }
+            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = { onSave(edited(goal.done)) }, enabled = ready) { Text("Save") }
+        }
+    }
+}
+
+/**
+ * A month from this one to 30 years ahead, picked as a month and a year. [initial], a goal's month already in the past,
+ * stays on offer too.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthAndYear(value: YearMonth, initial: YearMonth, onChange: (YearMonth) -> Unit) {
+    val now = today().yearMonth
+    val first = minOf(now, initial)
+    fun allowed(m: YearMonth) = m >= now || m == initial
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choice(value.format("MMMM"), Month.entries.map { YearMonth(value.year, it) }.filter(::allowed), { it.format("MMMM") }, onChange)
+        Choice(
+            value.year.toString(), (first.year..now.year + 30).toList(), { it.toString() },
+        ) { year -> onChange(YearMonth(year, value.month).takeIf(::allowed) ?: maxOf(now, YearMonth(year, Month.JANUARY))) }
+    }
+}
+
+@Composable
+private fun <T> Choice(shown: String, choices: List<T>, label: (T) -> String, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) {
+            Text(shown)
+            Icon(Icons.Outlined.ArrowDropDown, null)
+        }
+        DropdownMenu(open, { open = false }) {
+            choices.forEach { c -> DropdownMenuItem({ Text(label(c)) }, { onPick(c); open = false }) }
+        }
+    }
+}

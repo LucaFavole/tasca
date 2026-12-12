@@ -12,6 +12,7 @@ import app.tasca.io.BudgetSheetRow
 import app.tasca.io.CategorySheetRow
 import app.tasca.io.Config
 import app.tasca.io.FundSheetRow
+import app.tasca.io.GoalSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.PointSheetRow
@@ -19,6 +20,7 @@ import app.tasca.io.RecurringSheetRow
 import app.tasca.io.SheetRow
 import app.tasca.io.Xlsx
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipInputStream
@@ -66,6 +68,7 @@ class JvmPinTest {
                 FundSheetRow("VWCE.DE", TypedDetails(0.19)),
             ),
             points = listOf(PointSheetRow(LocalDate(2026, 12, 10), NetWorth(41_500, 333_333, -2_413))),
+            goals = listOf(GoalSheetRow("Wedding", 1_200_000, YearMonth(2027, 9), 1, false), GoalSheetRow("Data", 80_050, YearMonth(2026, 3), 2, true)),
         )
         val hashes = mutableMapOf<String, String>()
         ZipInputStream(Xlsx.write(LedgerSheets.write(rows, "EUR", config)).inputStream()).use { z ->
@@ -76,10 +79,10 @@ class JvmPinTest {
         }
         assertEquals(
             mapOf(
-                "[Content_Types].xml" to "8a70231e2a4c6e214426e4c5d96c0ab3564164ec699465bc6923432dde7646ad",
+                "[Content_Types].xml" to "d2ac6ed3c5f2b9e482ed3f819783c79560b1dba3c3b84a822bb1b5a30ade78b0",
                 "_rels/.rels" to "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
-                "xl/workbook.xml" to "7dc9a356f5a030594b5af94b49f48cd6bd999ffc14912ca5a937b8637081426e",
-                "xl/_rels/workbook.xml.rels" to "075fa4eb5b06404332ec2b891903df5d36b5b9467431ab3dffa4acb6155575b9",
+                "xl/workbook.xml" to "25b83032f6337ff156eb852f1cc2dafbf9faa47b20c9d5c01e6cb845bbee6b7a",
+                "xl/_rels/workbook.xml.rels" to "2562d785c52aacd491858464f134155f135a1a3467404b15f3fdcc4a0e31c659",
                 "xl/styles.xml" to "fa5a42d47b48ac5976c6bab5df25fedba21e6e043bbc65345760e178983c0323",
                 "xl/worksheets/sheet1.xml" to "1770deaac980016200a77e6a16c1e72c5d8a994f4ea077419120c29f115fd40b",
                 "xl/worksheets/sheet2.xml" to "89f4fa682d8bd73592c6e6f73fcdaccc468bbc4a44cc792dbed91a6adf1a977f",
@@ -92,6 +95,7 @@ class JvmPinTest {
                 "xl/worksheets/sheet9.xml" to "27d1c98e8368ac5481d0bbb2d97d839f6a9d24efefeac47c575ac6224a2d58bf",
                 "xl/worksheets/sheet10.xml" to "4187b55fe8dd0eefa7f47a08fe65713af1700b4d4ebf54c8c72e74d7b743913c",
                 "xl/worksheets/sheet11.xml" to "e529c4cb0da34336bc80d745720f05bd4639d7a44126f114929ebbfd7be87dde",
+                "xl/worksheets/sheet12.xml" to "7dd88fe3089abc62a59185f1d2eb5fe620757084bb0ef6c91a5831888bc7f0ab",
             ),
             hashes,
         )
