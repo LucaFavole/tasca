@@ -51,6 +51,8 @@ import app.tasca.ui.screens.LONG_MONTH
 import app.tasca.ui.screens.format
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.YearMonth
@@ -268,7 +270,7 @@ class GoalsScreenTest {
                     waitForIdle()
                     png("goals-new-$name")
                 }
-                ledger.close()
+                shutdown()
             }
         }
     }
@@ -321,5 +323,14 @@ class GoalsScreenTest {
         assertEquals(0, onAllNodesWithText("New goal").fetchSemanticsNodes().size, "the goal was added: no new one opens")
     }
 
-    @kotlin.test.AfterTest fun close() = ledger.close()
+    /**
+     * Stops the view model's flows, then closes the database they read. Its lists keep listening a few seconds after the
+     * screen goes, and one still querying a closed database would fail in whichever test runs next.
+     */
+    private fun shutdown() {
+        vm.viewModelScope.cancel()
+        ledger.close()
+    }
+
+    @kotlin.test.AfterTest fun close() = shutdown()
 }
