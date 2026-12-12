@@ -139,8 +139,12 @@ internal fun ComposeUiTest.pixels(): List<Int> {
     return image.getRGB(0, 0, image.width, image.height, null, 0, image.width).toList()
 }
 
+/** A tab of the bar at the foot of the app, or one of Stats' pages, which read as tabs too. */
 internal val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
-/** Taps the tab: performClick taps from the test's thread, where Navigation can't start the tab's screen. */
+/** The bar's four tabs alone. */
+internal val isBarTab = isTab and (hasText("Home") or hasText("Accounts") or hasText("Stats") or hasText("Investments"))
+
+/** Taps the tab, or Stats' page: performClick taps from the test's thread, where Navigation can't start the tab's screen. */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.openTab(label: String) = onNode(hasText(label) and isTab).performSemanticsAction(SemanticsActions.OnClick)

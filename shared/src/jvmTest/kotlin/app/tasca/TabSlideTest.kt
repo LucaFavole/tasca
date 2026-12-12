@@ -51,7 +51,7 @@ class TabSlideTest {
 
     /** The bar's own area: from the first tab to the last. The screens behind the bar don't show through it. */
     private fun ComposeUiTest.bar(): List<Int> {
-        val tabs = onAllNodes(isTab).fetchSemanticsNodes().map { it.boundsInRoot }
+        val tabs = onAllNodes(isBarTab).fetchSemanticsNodes().map { it.boundsInRoot }
         val area = tabs.reduce { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
         val image = onAllNodes(isRoot()).onLast().captureToImage().toAwtImage()
         val width = area.width.roundToInt()

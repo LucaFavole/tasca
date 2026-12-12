@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -35,10 +33,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,9 +75,11 @@ import app.tasca.domain.usualMonths
 import app.tasca.domain.oneDecimal
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.StatsPage
 import app.tasca.ui.formatDate
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.IconBubble
+import app.tasca.ui.components.SegmentLabel
 import app.tasca.ui.components.ShareBar
 import app.tasca.ui.components.eased
 import app.tasca.ui.components.rememberHaptics
@@ -88,9 +92,64 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 
+/**
+ * Stats, in pages picked on a segmented control at its top: Spending, and Net worth while the chart is on. It opens on
+ * the page last shown. The page changes on a tap only, as a swipe would fight the net worth chart's finger and, on
+ * iPhone, the swipe from the left edge that goes back. Each page reads its figures only while it shows.
+ */
 @Composable
 fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Long) -> Unit, onSettings: () -> Unit) {
+    val pages = StatsPage.entries.filter { it.shows }
+    val stored by vm.statsPage.collectAsStateWithLifecycle()
+    val page = stored.takeIf { it in pages } ?: pages.first()
+    val settings = @Composable { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } }
     val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
+    // Each page keeps where it was scrolled to while the other one shows.
+    val pageStates = rememberSaveableStateHolder()
+    Column {
+        if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            PageSwitch(pages, page, Modifier.weight(1f), vm::setStatsPage)
+            settings()
+        }
+        pageStates.SaveableStateProvider(page.name) {
+            when (page) {
+                // With one page, Settings stays beside the ranges, as Stats had it before it had pages.
+                StatsPage.SPENDING -> SpendingPage(vm, listPadding, onCategory, settings.takeIf { pages.size == 1 })
+                StatsPage.NET_WORTH -> NetWorthPage(vm, listPadding)
+            }
+        }
+    }
+}
+
+/** Whether a page shows: Net worth only while the chart is on. */
+private val StatsPage.shows: Boolean
+    get() = when (this) {
+        StatsPage.SPENDING -> true
+        StatsPage.NET_WORTH -> Features.netWorthChart
+    }
+
+/** The pages as segments, which a screen reader reads as tabs with their selected state. */
+@Composable
+private fun PageSwitch(pages: List<StatsPage>, page: StatsPage, modifier: Modifier, onPage: (StatsPage) -> Unit) {
+    val haptics = rememberHaptics()
+    SingleChoiceSegmentedButtonRow(modifier) {
+        pages.forEachIndexed { i, p ->
+            SegmentedButton(
+                selected = p == page,
+                onClick = {
+                    if (p != page) haptics.tick()
+                    onPage(p)
+                },
+                shape = SegmentedButtonDefaults.itemShape(i, pages.size),
+                modifier = Modifier.semantics { role = Role.Tab },
+            ) { SegmentLabel(p.label, p == page) }
+        }
+    }
+}
+
+/** The months picked at the top, for all accounts or the one picked: this month, the months' bars, the categories and the averages. */
+@Composable
+private fun SpendingPage(vm: AppViewModel, listPadding: PaddingValues, onCategory: (Long) -> Unit, settings: (@Composable () -> Unit)?) {
     val range by vm.statsRange.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     var picking by remember { mutableStateOf(false) }
@@ -102,73 +161,55 @@ fun StatsScreen(vm: AppViewModel, contentPadding: PaddingValues, onCategory: (Lo
     val picked by vm.statsMonth.collectAsStateWithLifecycle()
     val month = picked.takeIf { it in range.months } ?: range.to
     val ins = insights
-    val points by vm.netWorthPoints.collectAsStateWithLifecycle()
-    val pointsKnown by vm.netWorthKnown.state.collectAsStateWithLifecycle()
-    val lines by vm.netWorthLines.collectAsStateWithLifecycle()
-    val worthRange by vm.netWorthRange.collectAsStateWithLifecycle()
-    val worthAsked by vm.netWorthAsked.collectAsStateWithLifecycle()
-    val list = rememberLazyListState()
-    val shown = if (ins == null) emptyList() else buildList {
-        addAll(listOf(StatsItem.THIS_MONTH, StatsItem.MONTHS, StatsItem.CATEGORIES, StatsItem.OVERVIEW))
-        if (ins.tips.isNotEmpty()) add(StatsItem.TIPS)
-        // Last, below everything the months picked above apply to: the chart has its own ranges. It shows as soon as
-        // there are points, also while Stats comes back and the database hasn't answered again, and empty only once known.
-        if (Features.netWorthChart && (pointsKnown || points.isNotEmpty())) add(StatsItem.NET_WORTH)
-    }
-    // The net worth widget opened the app: show the card as soon as it is in the list.
-    LaunchedEffect(worthAsked, shown) {
-        val card = shown.indexOf(StatsItem.NET_WORTH)
-        if (worthAsked && card >= 0) {
-            list.scrollToItem(card)
-            vm.netWorthAsked.value = false
-        }
-    }
-
-    Column {
-        TopRow(
-            Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp),
-            picker = { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } },
-            ranges = {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
-                        FilterChip(range.preset == n, {
-                            if (range.preset != n) haptics.tick()
-                            vm.statsRange.value = StatsRange.last(n)
-                        }, label = { Text(label) })
-                    }
-                    FilterChip(
-                        range.preset == null, { picking = true },
-                        label = { Text(if (range.preset == null) shortRange(range) else "Custom") },
-                        leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
-                    )
+    TopRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        picker = { Box(Modifier.padding(start = 4.dp)) { AccountPicker(balances, selected, showBalance = false) { vm.selectedAccount.value = it } } },
+        ranges = {
+            // 16 dp at both ends, inside the scroll: at rest the chips line up with the cards, and scrolled they reach
+            // the screen's edges.
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(3 to "3M", 6 to "6M", 12 to "1Y").forEach { (n, label) ->
+                    FilterChip(range.preset == n, {
+                        if (range.preset != n) haptics.tick()
+                        vm.statsRange.value = StatsRange.last(n)
+                    }, label = { Text(label) })
                 }
-            },
-            settings = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
-        )
-        LazyColumn(state = list, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (ins == null) return@LazyColumn
-            items(shown) { item ->
-                when (item) {
-                    StatsItem.THIS_MONTH -> ThisMonth(ins)
-                    StatsItem.MONTHS -> Months(range, totals, month) { vm.statsMonth.value = it }
-                    StatsItem.CATEGORIES -> Categories(month, categories) { vm.statsMonth.value = month; onCategory(it) }
-                    StatsItem.OVERVIEW -> Overview(ins, range)
-                    StatsItem.TIPS -> Tips(ins.tips)
-                    StatsItem.NET_WORTH ->
-                        NetWorthCard(points, accountPicked = selected != null, lines, worthRange, vm::toggleNetWorthLine, vm::setNetWorthRange)
-                }
+                FilterChip(
+                    range.preset == null, { picking = true },
+                    label = { Text(if (range.preset == null) shortRange(range) else "Custom") },
+                    leadingIcon = { Icon(Icons.Outlined.DateRange, null, Modifier.size(16.dp)) },
+                )
             }
-        }
+        },
+        settings = { if (settings != null) Box(Modifier.padding(end = 4.dp)) { settings() } },
+    )
+    LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (ins == null) return@LazyColumn
+        item { ThisMonth(ins) }
+        item { Months(range, totals, month) { vm.statsMonth.value = it } }
+        item { Categories(month, categories) { vm.statsMonth.value = month; onCategory(it) } }
+        item { Overview(ins, range) }
+        if (ins.tips.isNotEmpty()) item { Tips(ins.tips) }
     }
     if (picking) RangePicker(range, onDismiss = { picking = false }) { vm.statsRange.value = it; picking = false }
 }
 
-/** Stats' cards, top to bottom; the list holds those that show, so a link can find the Net worth card in it. */
-private enum class StatsItem { THIS_MONTH, MONTHS, CATEGORIES, OVERVIEW, TIPS, NET_WORTH }
+/** The net worth chart, of all accounts, with its own ranges. */
+@Composable
+private fun NetWorthPage(vm: AppViewModel, listPadding: PaddingValues) {
+    val points by vm.netWorthPoints.collectAsStateWithLifecycle()
+    val known by vm.netWorthKnown.state.collectAsStateWithLifecycle()
+    val lines by vm.netWorthLines.collectAsStateWithLifecycle()
+    val range by vm.netWorthRange.collectAsStateWithLifecycle()
+    LazyColumn(contentPadding = listPadding) {
+        // As soon as there are points, also while Stats comes back and the database hasn't answered again; empty only once known.
+        if (known || points.isNotEmpty()) item { NetWorthCard(points, lines, range, vm::toggleNetWorthLine, vm::setNetWorthRange) }
+    }
+}
 
 /**
- * The account picker, the ranges and Settings on one line. When the three don't fit, as at large text, the ranges go
- * on a line of their own under the other two, and scroll sideways if even that is too narrow.
+ * The account picker, the ranges and, when Stats has one page, Settings on one line. When they don't fit, as at large
+ * text, the ranges go on a line of their own under the others, and scroll sideways if even that is too narrow.
  */
 @Composable
 private fun TopRow(modifier: Modifier, picker: @Composable () -> Unit, ranges: @Composable () -> Unit, settings: @Composable () -> Unit) {

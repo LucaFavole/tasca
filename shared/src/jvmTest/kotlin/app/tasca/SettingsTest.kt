@@ -12,6 +12,7 @@ import app.tasca.domain.RentChoice
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.Prefs
 import app.tasca.ui.Settings
+import app.tasca.ui.StatsPage
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.test.runTest
@@ -108,6 +109,19 @@ class SettingsTest {
         assertEquals(setOf(NetWorthLine.CASH) to NetWorthRange.ALL, settings.current().let { it.netWorthLines to it.netWorthRange })
         store.edit { it[stringPreferencesKey("netWorthLines")] = ",," }
         assertEquals(setOf(NetWorthLine.NET_WORTH), settings.current().netWorthLines, "never no line")
+    }
+
+    @Test fun theStatsPageRoundTripsAndAnUnknownOneReadsAsSpending() = runTest {
+        val store = PreferenceDataStoreFactory.createWithPath(
+            produceFile = { Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString().toPath() },
+        )
+        val settings = Settings(store)
+        assertEquals(StatsPage.SPENDING, settings.current().statsPage)
+        settings.update { it.copy(statsPage = StatsPage.NET_WORTH) }
+        assertEquals(StatsPage.NET_WORTH, settings.current().statsPage)
+        // A page this version doesn't have, as a later one might leave.
+        store.edit { it[stringPreferencesKey("statsPage")] = "PILLARS" }
+        assertEquals(StatsPage.SPENDING, settings.current().statsPage)
     }
 
     @Test fun colorThemeStartsAsVioletAndKeepsTheChoice() = runTest {
