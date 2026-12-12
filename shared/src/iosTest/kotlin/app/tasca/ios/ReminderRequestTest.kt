@@ -1,10 +1,13 @@
 package app.tasca.ios
 
+import app.tasca.ui.DEFAULT_REMINDER_MINUTES
 import app.tasca.ui.REMINDER_LINE
 import app.tasca.ui.REMINDER_TITLE
+import app.tasca.ui.ReminderBooking
 import platform.UserNotifications.UNCalendarNotificationTrigger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -26,5 +29,13 @@ class ReminderRequestTest {
         }
         assertEquals(REMINDER_LINE, usual.content.body)
         assertEquals("Liquidity is under its target\n$REMINDER_LINE", alert.content.body)
+    }
+
+    @Test fun bookingAgainKeepsTheLastLineAndTimeAndTheYesTurnsItOn() {
+        val last = ReminderBooking(on = false, minutes = 21 * 60, alert = "Liquidity is under its target")
+        assertNull(Reminder.again(null, allowed = false), "nothing before the first booking")
+        assertEquals(last, Reminder.again(last, allowed = false), "as the app comes back")
+        assertEquals(last.copy(on = true), Reminder.again(last, allowed = true), "once notifications are allowed")
+        assertEquals(ReminderBooking(true, DEFAULT_REMINDER_MINUTES, null), Reminder.again(null, allowed = true))
     }
 }

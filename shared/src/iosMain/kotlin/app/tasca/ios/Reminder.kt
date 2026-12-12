@@ -66,8 +66,16 @@ internal object Reminder {
         center.addNotificationRequest(request(booking.minutes, booking.alert), withCompletionHandler = null)
     }
 
-    /** Books the last reminder again, as the app comes back; nothing before the first booking. */
-    fun rebook() = booked?.let(::schedule)
+    /** Books the last reminder again, as the app comes back. */
+    fun rebook() = again(booked, allowed = false)?.let(::schedule)
+
+    /**
+     * What booking again books after [last]: as the app comes back, [last] as it was, and nothing before the first
+     * booking; once notifications are [allowed], [last] turned on, its time and line kept, or the default time before
+     * any.
+     */
+    fun again(last: ReminderBooking?, allowed: Boolean): ReminderBooking? =
+        if (allowed) (last ?: ReminderBooking(true, DEFAULT_REMINDER_MINUTES, null)).copy(on = true) else last
 
     /** The repeating request at [minutes] after midnight, its text led by the pillars' [alert] while there is one. */
     fun request(minutes: Int, alert: String?): UNNotificationRequest {
@@ -96,7 +104,7 @@ internal object Reminder {
     fun ask(onAnswer: (Boolean) -> Unit) {
         center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge) { granted, _ ->
             dispatch_async(dispatch_get_main_queue()) {
-                if (granted) schedule((booked ?: ReminderBooking(true, DEFAULT_REMINDER_MINUTES, null)).copy(on = true))
+                if (granted) again(booked, allowed = true)?.let(::schedule)
                 onAnswer(granted)
             }
         }

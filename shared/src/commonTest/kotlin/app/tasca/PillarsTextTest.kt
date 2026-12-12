@@ -291,13 +291,16 @@ class PillarsTextTest {
     }
 
     /**
-     * Pillars on 1.000 € a month that hold [amounts], against targets of 3.000 €, 6.000 € and [planned] € with the
-     * usual 10% margins, Planned expenses' target being the goals or, with [typed], an amount typed in the settings.
+     * Pillars on 1.000 € a month that hold [amounts] and leave [idle] cash, against targets of 3.000 €, 6.000 € and
+     * [planned] € with the usual 10% margins, Planned expenses' target being the goals or, with [typed], an amount typed
+     * in the settings.
      */
-    private fun standing(vararg amounts: Pair<Pillar, Long>, planned: Long = 2_000_00, typed: Boolean = false) = PillarsResult(
+    private fun standing(vararg amounts: Pair<Pillar, Long>, planned: Long = 2_000_00, typed: Boolean = false, idle: Long = 0) = PillarsResult(
         spending = Spending(1_000_00, 6),
         targets = mapOf(Pillar.LIQUIDITY to 3_000_00L, Pillar.EMERGENCY to 6_000_00L, Pillar.PLANNED to planned),
-        sources = listOf(SourceShare(PillarSource.Cash(1, "Main", amounts.sumOf { it.second }, AccountRole(AccountRole.Kind.EVERYDAY)), mapOf(*amounts))),
+        sources = listOf(
+            SourceShare(PillarSource.Cash(1, "Main", amounts.sumOf { it.second } + idle, AccountRole(AccountRole.Kind.EVERYDAY)), mapOf(*amounts), idleCents = idle),
+        ),
         chosen = PillarTargets(planned = if (typed) Target.Amount(planned) else Target.Goals),
     )
 
@@ -335,6 +338,18 @@ class PillarsTextTest {
         assertEquals("Liquidity and your emergency fund are out of range", pillarAlert(two, hidden = true))
         val three = standing(Pillar.LIQUIDITY to 1_000_00L, Pillar.PLANNED to 3_000_00L)
         assertEquals("Liquidity, your emergency fund and planned expenses are out of range", pillarAlert(three, hidden = false))
+    }
+
+    @Test fun idleCashOfAMonthOrMoreIsALineOfItsOwn() {
+        val r = worked()
+        assertEquals("${eur("7.450")} of cash is idle", pillarAlert(r, hidden = false))
+        assertEquals("Some of your cash is idle", pillarAlert(r, hidden = true))
+        val full = arrayOf(Pillar.LIQUIDITY to 3_000_00L, Pillar.EMERGENCY to 6_000_00L, Pillar.PLANNED to 2_000_00L)
+        assertNull(pillarAlert(standing(*full, idle = 500_00), hidden = false), "less than a month's spending, as on the page")
+
+        val over = standing(Pillar.LIQUIDITY to 3_600_00L, *full.drop(1).toTypedArray(), idle = 2_000_00)
+        assertEquals("Liquidity is ${Money.format(600_00, true)} over its target\n${Money.format(2_000_00, true)} of cash is idle", pillarAlert(over, hidden = false))
+        assertEquals("Liquidity is over its target\nSome of your cash is idle", pillarAlert(over, hidden = true))
     }
 
     @Test fun withoutTargetsTheReminderSaysNothingOfThePillars() {

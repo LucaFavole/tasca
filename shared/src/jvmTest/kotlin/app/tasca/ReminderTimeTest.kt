@@ -110,7 +110,6 @@ class ReminderTimeTest {
         settings.awaitStored { it.reminder }
     }
 
-    /** What the file holds once [done] is true of it: the screens save in the background. */
     @Test fun thePillarsLineHasASwitchOfItsOwnWhileThePillarsAreOn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
@@ -131,6 +130,7 @@ class ReminderTimeTest {
         settings.awaitStored { it.pillarAlerts }
     }
 
+    /** What the file holds once [done] is true of it: the screens save in the background. */
     private fun Settings.awaitStored(done: (Prefs) -> Boolean): Prefs {
         val deadline = System.currentTimeMillis() + 10_000
         while (true) {

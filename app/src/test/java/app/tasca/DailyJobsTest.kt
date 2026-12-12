@@ -13,6 +13,8 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.tasca.data.Account
@@ -152,6 +154,16 @@ class DailyJobsTest {
             settings.update { it.copy(pillarAlerts = false) }
             fire()
             assertEquals("off, the reminder is as it always was", REMINDER_LINE to null, reminderText())
+
+            // Pillars that can't be worked out still leave the reminder, as it always was.
+            settings.update { it.copy(pillarAlerts = true) }
+            context.getSystemService(NotificationManager::class.java).cancelAll()
+            val broken = object : WorkerFactory() {
+                override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
+                    ReminderWorker(appContext, workerParameters) { error("no pillars") }
+            }
+            assertEquals(ListenableWorker.Result.success(), TestListenableWorkerBuilder<ReminderWorker>(context).setWorkerFactory(broken).build().doWork())
+            assertEquals("the pillars failed", REMINDER_LINE to null, reminderText())
         } finally {
             settings.update { it.copy(hideAmounts = false, pillars = false, pillarAlerts = false, pillarSpending = null, pillarTargets = PillarTargets()) }
             ledger.eraseAll()

@@ -11,10 +11,12 @@ import app.tasca.ui.ReminderBooking
 import app.tasca.ui.reminderAlert
 import app.tasca.ui.reminderBody
 import app.tasca.ui.reminderBookings
+import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -37,6 +39,7 @@ class ReminderAlertTest {
     @AfterTest fun close() {
         ledger.close()
         Features.pillars = true
+        Money.currency = "EUR"
     }
 
     /**
@@ -80,23 +83,32 @@ class ReminderAlertTest {
 
             assertEquals(listOf(ReminderBooking(true, 23 * 60, line)), after(1))
             // A setting the reminder doesn't read, and new data that leaves the line as it was, book nothing.
-            prefs.update { it.copy(currency = "USD") }
+            prefs.update { it.copy(theme = ThemeMode.DARK) }
             settle()
             ledger.dao.upsertHolding(Holding(accountId = ledger.dao.accounts().single().id, symbol = "VWCE.DE", name = "All-World", quantity = 1.0, investedCents = 0))
             settle()
             assertEquals(1, seen.value.size, seen.value.toString())
 
+            // A new currency is in the line's amount, as the app sets it before saving it.
+            Money.currency = "USD"
+            prefs.update { it.copy(currency = "USD") }
+            assertEquals(ReminderBooking(true, 23 * 60, "Liquidity is ${Money.format(2_000_00, true)} under its target"), after(2)[1])
             prefs.update { it.copy(hideAmounts = true) }
-            assertEquals(ReminderBooking(true, 23 * 60, "Liquidity is under its target"), after(2)[1])
+            assertEquals(ReminderBooking(true, 23 * 60, "Liquidity is under its target"), after(3)[2])
             // Money in Main fills Liquidity: the line goes, and the usual reminder is booked.
             ledger.saveAccount(ledger.dao.accounts().single().copy(initialCents = 3_000_00))
-            assertEquals(ReminderBooking(true, 23 * 60, null), after(3)[2])
+            assertEquals(ReminderBooking(true, 23 * 60, null), after(4)[3])
             // Off with nothing to say leaves the booking as it was; a new time books again.
             prefs.update { it.copy(pillarAlerts = false) }
             settle()
             prefs.update { it.copy(reminderMinutes = 21 * 60) }
-            assertEquals(listOf(ReminderBooking(true, 21 * 60, null)), after(4).drop(3))
+            assertEquals(listOf(ReminderBooking(true, 21 * 60, null)), after(5).drop(4))
             job.cancel()
         }
+    }
+
+    @Test fun pillarsThatCantBeWorkedOutLeaveTheUsualReminderBooked() = runTest {
+        val broken = reminderBookings(MutableStateFlow(on), MutableStateFlow(today)) { _, _ -> flow { throw IllegalStateException("no pillars") } }
+        assertEquals(ReminderBooking(true, 23 * 60, null), broken.first())
     }
 }

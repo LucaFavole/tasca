@@ -63,9 +63,14 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
 /**
  * Once a day at the time picked in Settings: reminds to log the day's expenses, with a line about the pillars while one
- * is out of range and that line is on, worked out as it fires. Each run books the next one, while the reminder is on.
+ * is out of range and that line is on, worked out as it fires by [alert]. Each run books the next one, while the
+ * reminder is on.
  */
-class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class ReminderWorker @JvmOverloads constructor(
+    context: Context,
+    params: WorkerParameters,
+    private val alert: suspend (Context) -> String? = { c -> Ledger.get(c).dao.reminderAlert(Settings.get(c).current(), today()) },
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         // Turning the reminder off cancels this job, so this is only for a run that had already started.
         if (!Reminder.isOn(applicationContext)) return Result.success()
@@ -85,7 +90,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     /** The pillars' line, or null; pillars that can't be worked out never keep the reminder from showing. */
     private suspend fun pillarsLine(): String? = try {
-        Ledger.get(applicationContext).dao.reminderAlert(Settings.get(applicationContext).current(), today())
+        alert(applicationContext)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         Log.w("ReminderWorker", "Pillars line failed", e)

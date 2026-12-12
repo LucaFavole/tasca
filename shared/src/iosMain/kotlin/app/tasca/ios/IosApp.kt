@@ -183,7 +183,6 @@ object IosApp {
         scope.launch(Dispatchers.IO) {
             ledger.dao.ledgerChanges().debounce(500).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
         }
-        // Booked again whenever its time or its pillars line changes, and only then.
         scope.launch { ledger.dao.reminderBookings(settings.prefs, days).flowOn(Dispatchers.Default).collect { Reminder.schedule(it) } }
         scope.launch(Dispatchers.IO) {
             settings.prefs.map { listOf(it.widgetsHideAmounts, it.defaultAccounts, it.colors, it.netWorthRange) }.distinctUntilChanged().drop(1).collect { runCatching { WidgetSnapshot.write(ledger, settings) } }
