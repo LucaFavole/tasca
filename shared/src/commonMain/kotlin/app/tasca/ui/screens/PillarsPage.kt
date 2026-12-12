@@ -216,7 +216,7 @@ private fun Warning(text: String) {
 @Composable
 private fun Pending(r: PillarsResult, onAnswer: (symbol: String, cash: Boolean) -> Unit) {
     SectionCard(title = "May be cash") {
-        r.pending.forEachIndexed { i, h ->
+        r.pendingFunds.forEachIndexed { i, h ->
             Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp)) {
                 Column(Modifier.semantics(mergeDescendants = true) {}) {
                     Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

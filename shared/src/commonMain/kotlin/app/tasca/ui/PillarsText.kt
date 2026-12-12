@@ -111,11 +111,14 @@ internal fun targetsBasis(r: PillarsResult, hidden: Boolean): String {
         s.typed -> "Targets use ${Money.format(s.cents, true)} a month, as you typed it."
         hidden && s.rentCents > 0 -> "Targets use the middle of your last ${s.months} months of spending without rent, plus your rent on average."
         hidden -> "Targets use the middle of your last ${s.months} months of spending."
-        s.rentCents > 0 -> "Targets use ${Money.format(s.cents, true)} a month: the middle of your last ${s.months} months without rent, " +
-            "plus ${Money.format(s.rentCents, true)} of rent on average."
-        else -> "Targets use ${Money.format(s.cents, true)} a month: the middle of your last ${s.months} months."
+        s.rentCents > 0 -> "Targets use ${wholeEuros(s.cents)} a month: the middle of your last ${s.months} months without rent, " +
+            "plus ${wholeEuros(s.rentCents)} of rent on average."
+        else -> "Targets use ${wholeEuros(s.cents)} a month: the middle of your last ${s.months} months."
     }
 }
+
+/** A spending worked out from the expenses, rounded to whole euros: "647 €", never "647,08 €" beside "1.373 €". */
+private fun wholeEuros(cents: Long): String = Money.format((cents + 50).floorDiv(100L) * 100, true)
 
 /** Where the next savings go: the first pillar still short, else long-term; null without targets. */
 internal fun nextSavings(r: PillarsResult, hidden: Boolean): String? {
@@ -219,20 +222,23 @@ internal fun coveredLine(c: CoveredGoal, hidden: Boolean): String =
     if (hidden) "${percentOf(c.coveredCents, c.goal.amountCents)}%" else "${Money.format(c.coveredCents, true)} of ${Money.format(c.goal.amountCents, true)}"
 
 /**
- * What fills [pillar], in a line under its name: the holdings by name, then how much of it is account cash, as a
- * share of the pillar while amounts are [hidden]. Beside a holding, the share stays between 1% and 99%, so that it
- * never reads as none or all of the pillar.
+ * What fills [pillar], in a line under its name: the funds by name, each once and at most two before "and N more",
+ * then how much of it is account cash, as a share of the pillar while amounts are [hidden]. Beside a holding, the
+ * share stays between 1% and 99%, so that it never reads as none or all of the pillar.
  */
 internal fun filledBy(r: PillarsResult, pillar: Pillar, hidden: Boolean): String? {
     val parts = r.sources.filter { (it.inPillar[pillar] ?: 0) > 0 }
-    val held = parts.mapNotNull { (it.source as? PillarSource.Held)?.name }
+    // A fund held in several accounts is named once.
+    val held = parts.mapNotNull { it.source as? PillarSource.Held }.distinctBy { it.symbol }.map { it.name }
     val cash = parts.filter { it.source is PillarSource.Cash }.sumOf { it.inPillar[pillar] ?: 0 }
     val inAccounts = when {
         cash <= 0 -> null
         hidden -> Pillars.percents(listOf(cash, r.amount(pillar) - cash)).first().let { if (held.isEmpty()) it else it.coerceIn(1, 99) }.let { "$it% in accounts" }
         else -> "${Money.format(cash, true)} in accounts"
     }
-    return (held + listOfNotNull(inAccounts)).joinToString(" · ").ifEmpty { null }
+    // Past two funds, the rest are counted, so the line stays short on a phone; the sheet lists them all.
+    val named = if (held.size > 2) listOf("${held[0]}, ${held[1]} and ${held.size - 2} more") else held
+    return (named + listOfNotNull(inAccounts)).joinToString(" · ").ifEmpty { null }
 }
 
 /**
@@ -255,8 +261,8 @@ internal fun pendingLine(h: PillarSource.Held): String {
 /** Under the [PillarsResult.pending] holdings, when the warning about investing while a pillar is short waits for them. */
 internal fun warningWaits(r: PillarsResult): String? {
     if (!r.investedWhileShortWaits) return null
-    val they = if (r.pending.count { it.kind.clue != HoldingKind.Clue.EXTRA_ETF } == 1) "it is cash, it" else "they are cash, they"
-    return "If $they may fill your first pillars, so the warning about investing while one is short waits."
+    val they = if (r.pendingFunds.count { it.kind.clue != HoldingKind.Clue.EXTRA_ETF } == 1) "it is cash, it" else "they are cash, they"
+    return "If $they may fill your emergency fund, so the warning about investing while it is short waits."
 }
 
 /**
@@ -323,9 +329,9 @@ internal fun splitLine(share: SourceShare, pillar: Pillar?, hidden: Boolean): St
 
 /** How a pillar fills, under what fills it; null for idle cash, which is what is left. */
 internal fun howItFills(pillar: Pillar?): String? = when (pillar) {
-    Pillar.LIQUIDITY -> "Liquidity takes your everyday account's cash first, then your other accounts', in the order of your list, then money market funds."
-    Pillar.EMERGENCY -> "The emergency fund takes money market funds first, then your accounts' cash in the order of your list, your everyday account last."
-    Pillar.PLANNED -> "Planned expenses take the cash left, in the same order, then money market funds."
+    Pillar.LIQUIDITY -> "Liquidity takes your everyday account's cash first, then your other accounts', in the order of your list."
+    Pillar.EMERGENCY -> "The emergency fund takes money market funds first, all of them, even beyond its target, then your accounts' cash in the order of your list, your everyday account last."
+    Pillar.PLANNED -> "Planned expenses take the cash left, in the same order."
     Pillar.LONG_TERM -> "Long-term holds every investment that isn't counted as cash: stocks, bonds and mixed funds."
     null -> null
 }
@@ -383,7 +389,7 @@ private fun heldReason(h: PillarSource.Held): String {
     val check = if (Features.investmentBreakdown) " Update fund data on Investments to check." else ""
     val matures = " Long-term, as nothing says when it matures."
     val what = when {
-        k.kind == HoldingKind.Kind.CASH_LIKE -> "Its fund data says it holds cash ($source): the emergency fund takes it first."
+        k.kind == HoldingKind.Kind.CASH_LIKE -> "Its fund data says it holds cash ($source): it counts in the emergency fund, and only there."
         k.kind == HoldingKind.Kind.BOND && k.clue == HoldingKind.Clue.NAME -> "Its name reads like a bond fund.$matures$check"
         k.kind == HoldingKind.Kind.BOND && k.confidence == Confidence.SURE -> "A bond fund ($source).$matures"
         k.kind == HoldingKind.Kind.BOND -> "Likely a bond fund ($source).$matures"

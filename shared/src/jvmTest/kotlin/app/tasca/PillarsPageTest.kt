@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import app.tasca.data.Account
 import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
@@ -148,7 +149,7 @@ class PillarsPageTest {
             "Where each one counts", "Account · Liquidity, Emergency fund, Idle",
             "The first account in your list with money, so it is your everyday account: it fills Liquidity first. " +
                 "Pick a default account for expenses in Settings to choose another.",
-            "Its fund data says it holds cash (extraETF): the emergency fund takes it first.",
+            "Its fund data says it holds cash (extraETF): it counts in the emergency fund, and only there.",
             "Full",
         )) assertTrue(text in seen, "\"$text\" is on the page")
     }
@@ -163,7 +164,7 @@ class PillarsPageTest {
             "Money market ETF · counted as cash", eur(6_000_00),
             "Savings · account", eur(5_700_00),
             "${eur(5_700_00)} of its ${eur(14_800_00)}: ${eur(1_650_00)} is in Liquidity and ${eur(7_450_00)} is idle.",
-            "The emergency fund takes money market funds first, then your accounts' cash in the order of your list, your everyday account last.",
+            "The emergency fund takes money market funds first, all of them, even beyond its target, then your accounts' cash in the order of your list, your everyday account last.",
         )) assertEquals(1, count(text), text)
     }
 
@@ -203,7 +204,7 @@ class PillarsPageTest {
         for (text in listOf(
             "EUR Overnight Rate Swap",
             "Its name says money market, so it may be cash. Update fund data on Investments may settle it, or answer below. Until then it counts as long-term.",
-            "If it is cash, it may fill your first pillars, so the warning about investing while one is short waits.",
+            "If it is cash, it may fill your emergency fund, so the warning about investing while it is short waits.",
         )) assertEquals(1, count(text), text)
         assertEquals(0, count("short while", substring = true), "the warning waits")
     }
@@ -226,6 +227,39 @@ class PillarsPageTest {
         onNodeWithText("It isn't").performSemanticsAction(SemanticsActions.OnClick)
         waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
         assertEquals(false, runBlocking { ledger.dao.fund("SWAP")!!.typed.cashLike })
+    }
+
+    @Test fun aFundHeldInTwoAccountsIsAskedAboutOnce() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledgerWithASwap().also { ledger ->
+            runBlocking {
+                val bank = ledger.saveAccount(Account(name = "Bank", color = 0, initialCents = 2_000_00))
+                ledger.dao.upsertHolding(Holding(accountId = bank, symbol = "SWAP", name = "EUR Overnight Rate Swap", quantity = 5.0, investedCents = 2_000_00))
+            }
+        }
+        stats(pillarsOn(ledger))
+        waitFor("May be cash")
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("It's cash"))
+        assertEquals(1, count("It's cash"), "one answer for the fund")
+        onNodeWithText("It's cash").performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
+    }
+
+    /** Two more funds with real-length names in Broker: Long-term's line names two and counts the rest. */
+    @Test fun aLongTermLineOfManyFundsCountsTheRestAndKeepsItsWordsWholeAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
+        val ledger = ledger().also { ledger ->
+            runBlocking {
+                val broker = ledger.dao.accounts().single { it.name == "Broker" }
+                ledger.saveAccount(broker.copy(initialCents = broker.initialCents + 2_000_00))
+                for ((symbol, name) in listOf("EUNK" to "iShares Core MSCI Europe UCITS ETF EUR (Acc)", "XMJP" to "Xtrackers MSCI Japan UCITS ETF 1C")) {
+                    ledger.dao.upsertHolding(Holding(accountId = broker.id, symbol = symbol, name = name, quantity = 10.0, investedCents = 1_000_00))
+                }
+            }
+        }
+        stats(pillarsOn(ledger), fontScale = 2f)
+        waitFor("Your money in pillars")
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("and 2 more", substring = true))
+        waitFor("and 2 more", substring = true)
+        eachRow { assertEquals(emptyList(), brokenWords()) }
     }
 
     @Test fun theMayBeCashCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {

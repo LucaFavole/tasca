@@ -65,7 +65,7 @@ data class HoldingKind(
     val dataKind: Kind = kind,
 ) {
     enum class Kind {
-        /** A money market fund: counted as cash, and the emergency fund takes it first. */
+        /** A money market fund: counted as cash, and only ever in the emergency fund, which takes it first. */
         CASH_LIKE,
 
         /** A bond fund: long-term, since nothing says when it matures. */
@@ -218,12 +218,15 @@ data class PillarsResult(
 
     /**
      * The holdings that may be money market funds, which nothing confirms yet: until then they count as long-term,
-     * and as cash they would fill the first pillars. One the user put in a pillar isn't: whether it is cash changes
+     * and as cash they would fill the emergency fund. One the user put in a pillar isn't: whether it is cash changes
      * nothing there.
      */
     val pending: List<PillarSource.Held>
         get() = sources.map { it.source }.filterIsInstance<PillarSource.Held>()
             .filter { it.pinned == null && it.kind.suggestion is HoldingKind.Suggestion.CashLike }
+
+    /** The [pending] holdings, one per fund: whether it is cash is asked once, for every account holding it. */
+    val pendingFunds: List<PillarSource.Held> get() = pending.distinctBy { it.symbol }
 
     private val shortWhileInvested: Boolean
         get() = amount(Pillar.LONG_TERM) > 0 && (status(Pillar.LIQUIDITY) is PillarStatus.Under || status(Pillar.EMERGENCY) is PillarStatus.Under)
@@ -236,13 +239,14 @@ data class PillarsResult(
     val investedWhileShort: Boolean get() = shortWhileInvested && !investedWhileShortWaits
 
     /**
-     * [investedWhileShort] would be said, but the [pending] holdings that fund data could still settle are enough to
-     * bring Liquidity and the emergency fund back into range, were they cash. One extraETF already calls something
-     * else doesn't count: extraETF is sure, and only a choice by hand could make it cash.
+     * [investedWhileShort] would be said, but only the emergency fund is short, and the [pending] holdings that fund
+     * data could still settle are enough to bring it back into range, were they cash. A money market fund fills only
+     * the emergency fund, so they can't help Liquidity. One extraETF already calls something else doesn't count:
+     * extraETF is sure, and only a choice by hand could make it cash.
      */
     val investedWhileShortWaits: Boolean
-        get() = shortWhileInvested &&
-            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= underRange(Pillar.LIQUIDITY) + underRange(Pillar.EMERGENCY)
+        get() = shortWhileInvested && status(Pillar.LIQUIDITY) !is PillarStatus.Under &&
+            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= underRange(Pillar.EMERGENCY)
 
     /** How much more than everything counted the first three pillars need; 0 when there is enough. */
     val beyondCents: Long get() = (targets.values.sum() - totalCents).coerceAtLeast(0)
@@ -499,12 +503,18 @@ object Pillars {
         // In Coletti's order, a pillar fills only once every pillar before it has a target ([PillarsResult.filling]):
         // planned expenses never take the cash Liquidity and the emergency fund may need, before their months can be
         // counted or amounts are typed.
+        // A money market fund covers the emergency fund and only that: Liquidity and planned expenses take account cash.
         val from = mapOf(
-            Pillar.LIQUIDITY to everydayFirst + cashLike,
+            Pillar.LIQUIDITY to everydayFirst,
             Pillar.EMERGENCY to cashLike + everydayLast,
-            Pillar.PLANNED to everydayLast + cashLike,
+            Pillar.PLANNED to everydayLast,
         )
         for (pillar in PillarTargets.TARGETED.takeWhile { it in targets }) fill(pillar, from.getValue(pillar))
+        // What money market funds hold beyond its target, or while the cascade waits, stays in the emergency fund.
+        for (i in cashLike) {
+            if (left[i] > 0) inPillar[i][Pillar.EMERGENCY] = (inPillar[i][Pillar.EMERGENCY] ?: 0) + left[i]
+            left[i] = 0
+        }
         for (i in longTerm) {
             if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = (inPillar[i][Pillar.LONG_TERM] ?: 0) + left[i]
             left[i] = 0
