@@ -1,6 +1,10 @@
 package app.tasca
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
+import app.tasca.ui.StatsPage
 import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.TascaUi
 import androidx.compose.foundation.layout.Box
@@ -37,9 +41,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import app.tasca.data.CategoryKind
-import app.tasca.data.Txn
-import app.tasca.data.TxnKind
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.NetWorthPoint
@@ -72,7 +73,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * The net worth chart at the bottom of Stats, on made-up points: 420 days up to today, every seventh one missing so
+ * The net worth chart on Stats' Net worth page, on made-up points: 420 days up to today, every seventh one missing so
  * that the day before carries over. PNGs, at two widths, light and dark, at 200 % text and in three colour themes,
  * are written only with -Pscreenshots=<folder>.
  */
@@ -102,19 +103,21 @@ class NetWorthChartTest {
         }
     }
 
-    /** Stats, scrolled down to the end of the net worth card, which comes last. */
+    /** Stats on its Net worth page, scrolled down to [to], the end of the card unless told otherwise. */
     private fun ComposeUiTest.stats(vm: AppViewModel, fontScale: Float = 1f, haptics: RecordedHaptics? = null, to: String = "Gain or loss") {
         showApp(vm, fontScale, haptics)
         waitFor("Expenses")
         openTab("Stats")
         waitFor("This month")
+        openTab("Net worth")
+        waitFor(to)
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText(to))
         waitForIdle()
     }
 
     private fun ComposeUiTest.count(text: String) = onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    /** The card's chip [label], a range or a line; Stats' own ranges, above the card, have a "1Y" too. */
+    /** The card's chip [label], a range or a line: the last of that name, as the page's own tab is also called Net worth. */
     private fun ComposeUiTest.chip(label: String) = onAllNodes(hasText(label) and isSelectable()).onLast()
 
     private fun ComposeUiTest.tapChip(label: String) = chip(label).performSemanticsAction(SemanticsActions.OnClick)
@@ -133,7 +136,8 @@ class NetWorthChartTest {
         stats(AppViewModel(ledger(), tempSettings()))
         waitFor(Money.format(todays.netWorthCents))
         waitFor(longDate(today))
-        assertEquals(2, count("1Y"), "Stats' months and the card's")
+        assertEquals(1, count("1Y"), "the card's alone: Stats' own months stay on Spending")
+        assertEquals(0, count("Net worth, all accounts"))
         assertEquals(listOf(1, 1, 1), listOf(count("5Y"), count("10Y"), count("All")), "also while the points cover less than five years")
         waitFor(axisDate(all.first().date))
 
@@ -289,31 +293,29 @@ class NetWorthChartTest {
         }
     }
 
-    /** With and without the tips card above it, so that the card is found wherever it is in the list. */
-    @Test fun theWidgetsLinkOpensStatsScrolledToTheCard() {
-        for (tips in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            val ledger = ledger()
-            // Last month's pay and one expense: "You save 90% of what you earn" makes a tip.
-            if (tips) runBlocking {
-                val main = ledger.dao.accounts().first().id
-                val categories = ledger.dao.categories()
-                val lastMonth = today.minus(1, DateTimeUnit.MONTH)
-                val pay = categories.first { it.kind == CategoryKind.INCOME }.id
-                val food = categories.first { it.kind == CategoryKind.EXPENSE }.id
-                ledger.dao.upsertTxn(Txn(kind = TxnKind.INCOME, amountCents = 100_000, date = lastMonth, accountId = main, categoryId = pay))
-                ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 10_000, date = lastMonth, accountId = main, categoryId = food))
-            }
-            val vm = AppViewModel(ledger, tempSettings())
-            val link = mutableStateOf<String?>(NET_WORTH_ROUTE)
+    /** The app's link, from a cold start and while Stats shows Spending, opens the Net worth page, which Stats then opens on. */
+    @Test fun theWidgetsLinkOpensTheNetWorthPage() {
+        for (cold in listOf(true, false)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = AppViewModel(ledger(), tempSettings())
+            val link = mutableStateOf<String?>(if (cold) NET_WORTH_ROUTE else null)
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP)) { TascaUi(vm, NoPlatform, link) }
             }
+            if (!cold) {
+                waitFor("Expenses")
+                openTab("Stats")
+                waitFor("This month")
+                link.value = NET_WORTH_ROUTE
+            }
             waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("Gain or loss") and isSelectable()).fetchSemanticsNodes().isNotEmpty() }
             waitForIdle()
-            assertEquals(tips, vm.insights.value!!.tips.isNotEmpty(), "tips: $tips")
+            onNode(hasText("Net worth") and isTab).assertIsSelected()
+            onNode(hasText("Spending") and isTab).assertIsNotSelected()
+            assertEquals(0, count("This month"), "cold: $cold")
             chip("10Y").assertIsDisplayed()
             onNode(hasText("Gain or loss") and isSelectable()).assertIsDisplayed()
             assertEquals(null, link.value, "the link is followed once")
+            assertEquals(StatsPage.NET_WORTH, vm.statsPage.value)
         }
     }
 
@@ -323,13 +325,19 @@ class NetWorthChartTest {
         png("net-worth-empty")
     }
 
-    @Test fun withTheFlagOffStatsHasNoCard() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    /** With the chart off, Stats is one page, as before it had pages, also when Net worth was the page last shown. */
+    @Test fun withTheFlagOffStatsIsOnePageWithNoCard() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         Features.netWorthChart = false
         try {
-            showApp(AppViewModel(ledger(), tempSettings()))
+            val settings = tempSettings()
+            runBlocking { settings.update { it.copy(statsPage = StatsPage.NET_WORTH) } }
+            showApp(AppViewModel(ledger(), settings))
             waitFor("Expenses")
             openTab("Stats")
             waitFor("This month")
+            assertEquals(0, onAllNodes(hasText("Spending") and isTab).fetchSemanticsNodes().size, "no pages")
+            onNodeWithContentDescription("Settings").assertExists()
+            waitFor("3M")
             val list = onNode(hasScrollToIndexAction())
             list.performScrollToIndex(list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount - 1)
             waitForIdle()
@@ -346,7 +354,7 @@ class NetWorthChartTest {
             CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, 1f)) {
                 TascaTheme(ThemeMode.LIGHT) {
                     CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
-                        Box(Modifier.width(411.dp).padding(16.dp)) { NetWorthCard(points, false, lines, NetWorthRange.ALL, {}, {}) }
+                        Box(Modifier.width(411.dp).padding(16.dp)) { NetWorthCard(points, lines, NetWorthRange.ALL, {}, {}) }
                     }
                 }
             }
@@ -372,8 +380,8 @@ class NetWorthChartTest {
     }
 
     /**
-     * The card at 411 and 360 dp, light and dark, at 100 % and 200 % text, with some sets of lines; once in Stats,
-     * above it; and with all four lines in the themes whose own colour is close to a chart colour.
+     * The card at 411 and 360 dp, light and dark, at 100 % and 200 % text, with some sets of lines; and with all four
+     * lines in the themes whose own colour is close to a chart colour.
      */
     @Test fun screenshots() {
         assumeTrue("only with -Pscreenshots", shots != null)
@@ -396,11 +404,6 @@ class NetWorthChartTest {
                 vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
                 card(vm, lines, scale)
                 png("net-worth-$width-${if (dark) "dark" else "light"}-${(scale * 100).toInt()}-${lines.joinToString("+") { it.name.lowercase() }}")
-                if (n == 0 && !dark && scale == 1f) {
-                    onNode(hasScrollToNodeAction()).performScrollToNode(hasText("on average", substring = true))
-                    waitForIdle()
-                    png("net-worth-$width-in-stats")
-                }
             }
         }
         for (theme in listOf(ColorTheme.MIDNIGHT, ColorTheme.PROFESSIONAL, ColorTheme.FOREST)) for (dark in listOf(false, true)) {

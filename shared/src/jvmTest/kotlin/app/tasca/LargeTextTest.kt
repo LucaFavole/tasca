@@ -30,6 +30,7 @@ import app.tasca.domain.Sector
 import app.tasca.domain.Spoken
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.screens.EMPTY
 import app.tasca.ui.screens.relativeDay
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
@@ -131,16 +132,24 @@ class LargeTextTest {
         }
     }
 
-    /** Stats breaks no word and keeps its account picker and every range whole; at the usual text size they share one line with Settings. */
-    @Test fun statsKeepsItsAccountPickerAndRangesWhole() {
+    /**
+     * Stats breaks no word on either page, and keeps its pages' names, its account picker and every range whole; at the
+     * usual text size the picker and the ranges share one line.
+     */
+    @Test fun statsKeepsItsPagesAccountPickerAndRangesWhole() {
         for (scale in scales) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val at = "at ${(scale * 100).toInt()} %"
             investments(scale)
             openTab("Stats")
             waitFor("This month")
-            assertEquals(emptyList(), brokenWords(), "Stats at ${(scale * 100).toInt()} %")
-            for (label in listOf("Total", "3M", "6M", "1Y", "Custom")) assertWhole(hasText(label), "Stats' $label at ${(scale * 100).toInt()} %")
+            assertEquals(emptyList(), brokenWords(), "Stats' Spending $at")
+            for (label in listOf("Spending", "Net worth", "Total", "3M", "6M", "1Y", "Custom")) assertWhole(hasText(label), "Stats' $label $at")
             if (scale == 1f) assertEquals(middle("Total"), middle("Custom"), "Stats' top row")
             if (scale == 2f) png("stats-top-row-200")
+            openTab("Net worth")
+            // The card says when the chart starts, or shows the day Tasca may have recorded meanwhile.
+            waitUntil(timeoutMillis = 10_000) { listOf(EMPTY, "Gain or loss").any { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+            assertEquals(emptyList(), brokenWords(), "Stats' Net worth $at")
         }
     }
 

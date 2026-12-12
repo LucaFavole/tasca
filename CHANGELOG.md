@@ -30,6 +30,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
 ### Changed
+- Stats is now two pages, Spending and Net worth, picked at its top as Investments picks Holdings or Breakdown, and it opens on the page last used. The account picker and 3M, 6M, 1Y and Custom are on Spending, the only page they apply to; Net worth shows the chart alone, of all accounts, with its own ranges. A tap changes page and a swipe doesn't, so that it never fights the chart's finger or the iPhone's swipe back. The net worth widget and `tasca://networth` open the Net worth page instead of scrolling down to the card.
 - The month recap is now a full-screen recap instead of a card at the top of Home. The first time Tasca opens on or after the 1st, last month's recap covers Home, and you swipe or tap through its pages, each only when it has data:
   - **"<Month> is done":** spending against a usual month, as before, rent and losses on sales left out, with confetti when it went well.
   - **Where it went:** the top 5 categories with their amounts, and the categories that went up and down the most against their own usual month.

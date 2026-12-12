@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
@@ -407,14 +409,14 @@ class BreakdownWidgetLinkTest {
     }
 }
 
-/** Tapping the net worth widget opens Stats scrolled to the Net worth card, also on a cold start. */
+/** Tapping the net worth widget opens Stats on its Net worth page, also on a cold start. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
 class NetWorthWidgetLinkTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun widgetOpensStatsAtTheNetWorthCard() {
+    @Test fun widgetOpensStatsOnTheNetWorthPage() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         runBlocking {
             val ledger = Ledger.get(app)
@@ -425,6 +427,8 @@ class NetWorthWidgetLinkTest {
         ActivityScenario.launch<MainActivity>(shadowOf(NetWorthWidget.opening(app)).savedIntent).use {
             compose.waitUntilAtLeastOneExists(hasText("Gain or loss") and isSelectable(), 30_000)
             compose.onNodeWithText("Stats").assertIsSelected()
+            compose.onNode(hasText("Net worth") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertIsSelected()
+            compose.onNodeWithText("This month").assertDoesNotExist()
             compose.onNode(hasText("10Y") and isSelectable()).assertIsDisplayed()
             compose.onNode(hasText("Gain or loss") and isSelectable()).assertIsDisplayed()
         }

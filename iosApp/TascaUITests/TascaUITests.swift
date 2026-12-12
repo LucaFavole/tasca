@@ -33,9 +33,8 @@ final class TascaUITests: XCTestCase {
         expect("Value now", "tasca://breakdown/sectors with the app open shows Investments")
         shot("04b-warm-breakdown")
 
-        // Stats shows the Net worth card only once scrolled down to it, at its end.
         follow("tasca://networth")
-        expect("Net worth", "tasca://networth with the app open shows Stats at the Net worth card")
+        expectNetWorthPage("tasca://networth with the app open")
         shot("04c-warm-networth")
     }
 
@@ -57,7 +56,7 @@ final class TascaUITests: XCTestCase {
 
         app.terminate()
         follow("tasca://networth")
-        expect("Net worth", "tasca://networth after the app was closed shows Stats at the Net worth card")
+        expectNetWorthPage("tasca://networth after the app was closed")
         shot("06c-cold-networth")
 
         // The simulator has no microphone, so after the permissions the app may fall back to the keypad, as on refusal.
@@ -72,9 +71,11 @@ final class TascaUITests: XCTestCase {
     func testTabs() {
         app.launch()
         allow()
-        let tabs = [("Home", "Search"), ("Accounts", "Transfer"), ("Stats", "This month"), ("Investments", "Value now")]
+        let tabs = [("Home", "Search"), ("Accounts", "Transfer"), ("Stats", "Spending"), ("Investments", "Value now")]
         for (index, (tab, content)) in tabs.enumerated() {
             open(tab, showing: content)
+            // Stats opens on the page last shown, which the links may have left on Net worth.
+            if tab == "Stats" { open("Spending", showing: "This month") }
             shot("1\(index)-tab-\(tab.lowercased())")
         }
         open("Settings", showing: "Default accounts")
@@ -129,6 +130,15 @@ final class TascaUITests: XCTestCase {
 
     private func expect(_ label: String, _ step: String) {
         XCTAssertTrue(found(label), "\(step): \"\(label)\" is on screen")
+    }
+
+    /// Stats shows its Net worth page: the chart's ranges or, before the first day is recorded, what the card says
+    /// instead; and not the Spending page.
+    private func expectNetWorthPage(_ step: String) {
+        let chart = app.descendants(matching: .any)["10Y"]
+        let empty = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tasca records your net worth'")).firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 10) || empty.exists, "\(step): Stats shows the Net worth page")
+        XCTAssertFalse(app.descendants(matching: .any)["This month"].exists, "\(step): Stats doesn't show the Spending page")
     }
 
     /// Taps the element labelled [label], then checks that [content] of the screen it opens shows.
