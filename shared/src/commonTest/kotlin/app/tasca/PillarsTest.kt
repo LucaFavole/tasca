@@ -717,6 +717,16 @@ class PillarsTest {
         assertEquals(mapOf(Pillar.LIQUIDITY to 1_650_00L, Pillar.EMERGENCY to 11_700_00L), r.of("Savings").inPillar, "no money market ETF to take first")
     }
 
+    @Test fun moneyPutInAPillarByHandCountsThereEvenWhileTheCascadeWaits() {
+        // No spending, so the emergency fund's months have no target and the cascade doesn't reach planned expenses;
+        // Savings, put there by hand, counts there all the same.
+        val waiting = worked(planned = 5_000_00).copy(spending = null, targets = PillarTargets(liquidity = Target.Amount(4_000_00)))
+        val r = pillars(set("Savings", 3, waiting))
+        assertEquals(mapOf(Pillar.PLANNED to 14_800_00L), r.of("Savings").inPillar)
+        assertEquals(PillarStatus.Over(14_800_00 - 5_000_00), r.status(Pillar.PLANNED))
+        assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L), r.of("Main").inPillar)
+    }
+
     @Test fun moneyPutInAPillarStillPaysTheDebtsFirst() {
         val worked = set("Main", 1)
         val r = pillars(worked.copy(accounts = worked.accounts + account(4, "Card", -1_000_00)))
