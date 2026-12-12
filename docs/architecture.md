@@ -85,11 +85,12 @@ On Android, `DailyWorker` (`app/.../Daily.kt`) runs at 23:00 and records the reg
 
 ### The four pillars
 
-While Settings › Four pillars is on, Stats has a Pillars page. `LedgerDao.pillars(day)` (`data/PillarsData.kt`) combines every account's balance, the holdings with their prices and fund data, the expenses of the 12 complete months before and each account's habits over the last 6 (`accountHabits`: what it paid, and in how many months money was moved into it), without the categories a trade books into. `Pillars.of` (`domain/Pillars.kt`) is pure:
-- the monthly spending is the middle of the months the month recap takes its usual month from, rent included;
-- each account's cash and each holding is a source, sorted by what its habits or fund data say, with how sure that is;
+While Settings › Four pillars is on, Stats has a Pillars page. `LedgerDao.pillars(day, rent)` (`data/PillarsData.kt`) combines every account's balance, the holdings with their prices and fund data, the expenses of the 12 complete months before and each account's habits over the last 6 (`accountHabits`: how many expenses it paid, and in how many months money was moved into it), without the categories a trade books into. `Pillars.of` (`domain/Pillars.kt`) is pure:
+- the monthly spending is the middle of the months the month recap takes its usual month from, without the rent category the recap uses, plus that rent on average;
+- each account's cash and each holding is a source, sorted by what its habits or fund data say, with how sure that is. Accounts are ranked by how many expenses they pay, and one that holds investments is an investment account, whose cash comes last;
 - a cascade fills Liquidity, the emergency fund and planned expenses in that order, and one source can be in several;
-- the cash left is idle, and every other holding is long-term.
+- the cash left is idle, never long-term, and every other holding is long-term;
+- a holding that may be a money market fund, by its name or Yahoo's data alone, is pending: it counts as long-term, and the warning about investing while a pillar is short waits for it.
 
 `AppViewModel.pillars` works them out only while the page shows, and again when what they read changes. The page's words are in `ui/PillarsText.kt`, apart from how it draws them. Nothing runs in the background, and `widget.json` doesn't change.
 

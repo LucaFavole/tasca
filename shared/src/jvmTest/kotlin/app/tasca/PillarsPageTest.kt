@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
 import app.tasca.domain.Pillar
@@ -124,7 +125,7 @@ class PillarsPageTest {
         stats(pillarsOn())
         waitFor("Your money in pillars")
         waitFor(eur(47_800_00))
-        assertEquals(1, count("Targets use ${eur(1_950_00)} a month: the middle of your last 6 months, rent included."))
+        assertEquals(1, count("Targets use ${eur(1_950_00)} a month: the middle of your last 6 months."))
         assertEquals(1, count("The first pillars are full: your next savings can go to long-term investing."))
         assertEquals(0, count("is idle", substring = true), "idle cash is said on its own card, not in a banner")
         val seen = mutableSetOf<String>()
@@ -133,13 +134,13 @@ class PillarsPageTest {
                 .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.forEach { seen += it.text }
         }
         for (text in listOf(
-            "Liquidity", "Account cash", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
-            "Emergency fund", "Money market ETF · account cash", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
+            "Liquidity", "${eur(5_850_00)} in accounts", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
+            "Emergency fund", "Money market ETF · ${eur(5_700_00)} in accounts", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
             "Planned expenses", "No goals yet",
             "Long-term", "Emerging ETF · World ETF", eur(22_800_00), "what is left",
             "Idle cash", eur(7_450_00), "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
             "Where each one counts", "Account · Liquidity, Emergency fund, Idle",
-            "Pays 85% of your spending, so it is your everyday account.",
+            "85% of your expenses are paid from it, so it is your everyday account.",
             "Its fund data says it holds cash (extraETF): the emergency fund takes it first.",
             "Full",
         )) assertTrue(text in seen, "\"$text\" is on the page")
@@ -155,7 +156,7 @@ class PillarsPageTest {
             "Money market ETF · counted as cash", eur(6_000_00),
             "Savings · account", eur(5_700_00),
             "${eur(5_700_00)} of its ${eur(14_800_00)}: ${eur(1_650_00)} is in Liquidity and ${eur(7_450_00)} is idle.",
-            "The emergency fund takes money market funds first, then the cash of the accounts that pay least of your spending.",
+            "The emergency fund takes money market funds first, then the cash of the accounts that pay the fewest of your expenses.",
         )) assertEquals(1, count(text), text)
     }
 
@@ -175,8 +176,29 @@ class PillarsPageTest {
         assertEquals(0, count("€", substring = true), "no amount in what fills it")
         // 10.350 € of 11.700 €: the money market ETF's 6.000 € and 4.350 € of Savings' 6.000 €, whose other 1.650 € is in Liquidity.
         for (text in listOf("88% of 6 months", "73% of it; the rest is in Liquidity.")) assertEquals(1, count(text), text)
+        assertEquals(1, count("Money market ETF · 42% in accounts"), "the cash part as a share of the pillar")
         onNode(hasText("Money market ETF · counted as cash") and hasText("58%")).assertExists()
         onNode(hasText("Savings · account") and hasText("42%")).assertExists()
+    }
+
+    /** A fund known only by a name that says money market: why it may be cash, what would settle it, and the warning waiting. */
+    private fun ledgerWithASwap(): Ledger = ledger(savings = 6_000_00).also { ledger ->
+        runBlocking {
+            val broker = ledger.dao.accounts().single { it.name == "Broker" }
+            ledger.saveAccount(broker.copy(initialCents = broker.initialCents + 3_000_00))
+            ledger.dao.upsertHolding(Holding(accountId = broker.id, symbol = "SWAP", name = "EUR Overnight Rate Swap", quantity = 10.0, investedCents = 3_000_00))
+        }
+    }
+
+    @Test fun aFundThatMayBeCashSaysWhatWouldSettleIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        stats(pillarsOn(ledgerWithASwap()))
+        waitFor("May be cash")
+        for (text in listOf(
+            "EUR Overnight Rate Swap",
+            "Its name says money market. If extraETF has data for it, Update fund data on Investments settles it; until then it counts as long-term.",
+            "Counted as cash, it would fill the first pillars, so the warning about investing while a pillar is short waits for it.",
+        )) assertEquals(1, count(text), text)
+        assertEquals(0, count("short while", substring = true), "the warning waits")
     }
 
     @Test fun withNothingToSortThePageSaysSo() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -292,6 +314,15 @@ class PillarsPageTest {
                     png("$shot-sheet")
                 }
             }
+        }
+        for (dark in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = pillarsOn(ledgerWithASwap())
+            vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
+            stats(vm)
+            waitFor("May be cash")
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("May be cash"))
+            waitForIdle()
+            png("pillars-pending-${if (dark) "dark" else "light"}")
         }
         for (dark in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
             val vm = AppViewModel(ledger(), tempSettings())

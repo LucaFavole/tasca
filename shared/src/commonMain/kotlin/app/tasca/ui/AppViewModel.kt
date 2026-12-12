@@ -428,7 +428,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
      * Null, until [pillarsKnown], only means they aren't known yet.
      */
     val pillars: StateFlow<PillarsResult?> = pillarsKnown.track(
-        recapDay.flatMapLatest { dao.pillars(it) }.flowOn(Dispatchers.Default),
+        combine(recapDay, _rentChoice, ::Pair).flatMapLatest { (day, rent) -> dao.pillars(day, rent) }.flowOn(Dispatchers.Default),
     ).state(null)
 
     /** How many complete months the Stats averages look back over. */

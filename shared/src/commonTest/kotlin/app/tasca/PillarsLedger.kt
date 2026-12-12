@@ -10,7 +10,6 @@ import app.tasca.data.Quote
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.domain.AssetClass
-import app.tasca.domain.Pillars
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -18,27 +17,25 @@ import kotlinx.datetime.yearMonth
 
 /**
  * The pillars plan's worked example, made up, in a seeded ledger on [today]. Over the 6 complete months before
- * [today]'s, Main pays 1.657,50 € a month and Savings 292,50 € (85% and 15% of 1.950 €), and 300 € moves from Main to
- * Savings each month. Main ends with 4.200 € and Savings with [savings]. Broker's cash is all in a money market ETF
- * worth 6.000 €, a World ETF worth 18.500 € and an Emerging ETF worth 4.300 €, with extraETF's mixes.
+ * [today]'s, Main pays 17 expenses of 97,50 € a month and Savings 3 (85% and 15% of the expenses, and of 1.950 €), and
+ * 300 € moves from Main to Savings each month. Main ends with 4.200 € and Savings with [savings]. Broker's cash is all
+ * in a money market ETF worth 6.000 €, a World ETF worth 18.500 € and an Emerging ETF worth 4.300 €, with extraETF's
+ * mixes. No expense is in a category the month recap would take for rent.
  */
 internal suspend fun Ledger.seedPillars(today: LocalDate, savings: Long = 14_800_00) {
     ensureSeeded()
-    val categories = dao.categories()
-    val trade = Pillars.tradeCategories(categories)
-    val (food, home) = categories.filter { it.kind == CategoryKind.EXPENSE && it.id !in trade }.take(2).map { it.id }
+    val categories = dao.categories().filter { it.kind == CategoryKind.EXPENSE }
+    val (food, outings) = listOf("Alimentari", "Svago").map { name -> categories.single { it.name == name }.id }
     val main = dao.accounts().first()
-    saveAccount(main.copy(name = "Main", initialCents = 4_200_00 + 6 * (1_657_50 + 300_00)))
-    val saving = saveAccount(Account(name = "Savings", color = 0, initialCents = savings + 6 * 292_50 - 6 * 300_00))
+    saveAccount(main.copy(name = "Main", initialCents = 4_200_00 + 6 * (17 * 97_50 + 300_00)))
+    val saving = saveAccount(Account(name = "Savings", color = 0, initialCents = savings + 6 * (3 * 97_50 - 300_00)))
     val broker = saveAccount(Account(name = "Broker", color = 0, initialCents = 25_000_00))
     dao.insertTxns(
         (1..6).flatMap { m ->
             val date = today.yearMonth.minus(m, DateTimeUnit.MONTH).firstDay.let { LocalDate(it.year, it.month, 3) }
-            listOf(
-                Txn(kind = TxnKind.EXPENSE, amountCents = 1_657_50, date = date, accountId = main.id, categoryId = food),
-                Txn(kind = TxnKind.EXPENSE, amountCents = 292_50, date = date, accountId = saving, categoryId = home),
-                Txn(kind = TxnKind.TRANSFER, amountCents = 300_00, date = date, accountId = main.id, toAccountId = saving),
-            )
+            List(17) { Txn(kind = TxnKind.EXPENSE, amountCents = 97_50, date = date, accountId = main.id, categoryId = food) } +
+                List(3) { Txn(kind = TxnKind.EXPENSE, amountCents = 97_50, date = date, accountId = saving, categoryId = outings) } +
+                Txn(kind = TxnKind.TRANSFER, amountCents = 300_00, date = date, accountId = main.id, toAccountId = saving)
         },
     )
     for ((symbol, name, cost, value) in listOf(

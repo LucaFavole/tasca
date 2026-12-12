@@ -63,6 +63,7 @@ import app.tasca.ui.legend
 import app.tasca.ui.money
 import app.tasca.ui.name
 import app.tasca.ui.nextSavings
+import app.tasca.ui.pendingLine
 import app.tasca.ui.percentOf
 import app.tasca.ui.pillarWarnings
 import app.tasca.ui.places
@@ -71,6 +72,7 @@ import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
 import app.tasca.ui.splitLine
 import app.tasca.ui.targetsBasis
+import app.tasca.ui.warningWaits
 import app.tasca.ui.title
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.ScrollingSheet
@@ -102,6 +104,7 @@ internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues) {
         }
         item { Summary(r, hidden) }
         pillarWarnings(r, hidden).forEach { item { Warning(it) } }
+        if (r.pending.isNotEmpty()) item { Pending(r) }
         Pillar.entries.forEach { p -> item(p.name) { PillarCard(r, p, hidden) { opened = Opened(p) } } }
         if (r.idleCents > 0) item { IdleCard(r, hidden) { opened = Opened(null) } }
         item { WhereEachCounts(r) }
@@ -196,6 +199,20 @@ private fun Warning(text: String) {
     }
 }
 
+/** The holdings that may be money market funds: why, what would settle it, and the warning that waits for them. */
+@Composable
+private fun Pending(r: PillarsResult) {
+    SectionCard(title = "May be cash") {
+        r.pending.forEachIndexed { i, h ->
+            Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
+                Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        warningWaits(r)?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
 /**
  * A pillar: its number, name and what fills it, its amount against its target, a bar and how far it is from full. A
  * tap opens what fills it.
@@ -232,7 +249,8 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onOpen
                     lead = {
                         Column {
                             Text(pillar.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            val by = if (pillar == Pillar.PLANNED) "No goals yet" else filledBy(r, pillar) ?: if (pillar == Pillar.LONG_TERM) "Nothing invested yet" else "Nothing yet"
+                            val by = if (pillar == Pillar.PLANNED) "No goals yet"
+                            else filledBy(r, pillar, hidden) ?: if (pillar == Pillar.LONG_TERM) "Nothing invested yet" else "Nothing yet"
                             Text(by, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },

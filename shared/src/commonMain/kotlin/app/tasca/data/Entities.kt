@@ -317,10 +317,10 @@ data class CategoryTotal(
 data class MonthTotal(val month: String, val kind: TxnKind, val totalCents: Long)
 
 /**
- * What an account did over a stretch of months, which the pillars read its role from: the [spentCents] it paid in
- * expenses, and in how many of the months it received a transfer ([transferMonths]).
+ * What an account did over a stretch of months, which the pillars read its role from: how many [expenses] it paid,
+ * and in how many of the months it received a transfer ([transferMonths]).
  */
-data class AccountHabit(val accountId: Long, val spentCents: Long, val transferMonths: Int)
+data class AccountHabit(val accountId: Long, val expenses: Int, val transferMonths: Int)
 
 /** An expense with its category's name, colour and icon: the month recap's biggest expense. */
 data class ExpenseRow(val note: String, val date: LocalDate, val amountCents: Long, val categoryName: String, val color: Int, val icon: String)

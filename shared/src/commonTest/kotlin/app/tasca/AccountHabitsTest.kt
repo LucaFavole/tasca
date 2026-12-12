@@ -21,7 +21,7 @@ class AccountHabitsTest {
 
     @AfterTest fun close() = ledger.close()
 
-    @Test fun eachAccountHasItsExpensesOutsideTheGivenCategoriesAndItsMonthsWithATransferIn() = runTest {
+    @Test fun eachAccountHasHowManyExpensesItPaidOutsideTheGivenCategoriesAndItsMonthsWithATransferIn() = runTest {
         val main = ledger.saveAccount(Account(name = "Main", color = 0))
         val savings = ledger.saveAccount(Account(name = "Savings", color = 0))
         val old = ledger.saveAccount(Account(name = "Old", color = 0, deleted = true))
@@ -54,10 +54,10 @@ class AccountHabitsTest {
         )
 
         assertEquals(
-            listOf(AccountHabit(main, 300_00, 0), AccountHabit(savings, 30_00, 3), AccountHabit(old, 400_00, 0), AccountHabit(empty, 0, 0)),
+            listOf(AccountHabit(main, 2, 0), AccountHabit(savings, 1, 3), AccountHabit(old, 1, 0), AccountHabit(empty, 0, 0)),
             ledger.dao.accountHabits(from, to, listOf(fees)).first(),
             "two transfers in July count as one month; pay isn't a transfer; the days on the edges count, those past them don't",
         )
-        assertEquals(350_00, ledger.dao.accountHabits(from, to, emptyList()).first().first { it.accountId == main }.spentCents, "with nothing left out, the fee")
+        assertEquals(3, ledger.dao.accountHabits(from, to, emptyList()).first().first { it.accountId == main }.expenses, "with nothing left out, the fee")
     }
 }

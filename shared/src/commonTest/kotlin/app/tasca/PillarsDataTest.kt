@@ -9,6 +9,7 @@ import app.tasca.data.pillars
 import app.tasca.domain.AccountRole
 import app.tasca.domain.Confidence
 import app.tasca.domain.Pillar
+import app.tasca.domain.RentChoice
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Spending
 import kotlinx.coroutines.flow.first
@@ -36,12 +37,27 @@ class PillarsDataTest {
         ledger.saveAccount(main.copy(initialCents = main.initialCents + 900_00))
         ledger.dao.insertTxns(listOf(Txn(kind = TxnKind.EXPENSE, amountCents = 900_00, date = LocalDate(2026, 11, 20), accountId = main.id, categoryId = fees)))
 
-        val r = ledger.dao.pillars(today).first()
+        val r = ledger.dao.pillars(today, RentChoice.Guessed).first()
         assertEquals(Spending(1_950_00, 6), r.spending)
         assertEquals(AccountRole(AccountRole.Kind.EVERYDAY, Confidence.SURE, 85, 0), cash(r, "Main").role)
         assertEquals(AccountRole(AccountRole.Kind.SAVINGS, Confidence.SURE, 15, 6), cash(r, "Savings").role)
         assertEquals(listOf(5_850_00L, 11_700_00L, 0L, 22_800_00L), Pillar.entries.map { r.amount(it) })
         assertEquals(7_450_00, r.idleCents, "Planned expenses have no goals yet, so what Savings has left is idle")
         assertEquals(47_800_00, r.totalCents)
+    }
+
+    @Test fun rentPaidInTwoOfTheMonthsIsAveragedOverAllSix() = runTest {
+        ledger.seedPillars(today)
+        // 1.200 € of rent from Main in September and November, put back into Main's opening balance.
+        val home = ledger.dao.categories().single { it.kind == CategoryKind.EXPENSE && it.name == "Casa" }.id
+        val main = ledger.dao.accounts().single { it.name == "Main" }
+        ledger.saveAccount(main.copy(initialCents = main.initialCents + 2_400_00))
+        ledger.dao.insertTxns(
+            listOf(LocalDate(2026, 9, 5), LocalDate(2026, 11, 5)).map {
+                Txn(kind = TxnKind.EXPENSE, amountCents = 1_200_00, date = it, accountId = main.id, categoryId = home)
+            },
+        )
+        assertEquals(Spending(2_350_00, 6, rentCents = 400_00), ledger.dao.pillars(today, RentChoice.Guessed).first().spending, "Casa is the rent the recap guesses")
+        assertEquals(Spending(1_950_00, 6), ledger.dao.pillars(today, RentChoice.NoRent).first().spending, "as plain spending, the middle month has no rent")
     }
 }
