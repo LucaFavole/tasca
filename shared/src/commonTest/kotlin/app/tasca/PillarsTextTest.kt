@@ -34,6 +34,7 @@ import app.tasca.ui.leftOutLine
 import app.tasca.ui.whereEachCounts
 import app.tasca.ui.nextSavings
 import app.tasca.ui.pendingLine
+import app.tasca.ui.name
 import app.tasca.ui.pillarAlert
 import app.tasca.ui.pillarWarnings
 import app.tasca.ui.plannedBy
@@ -52,6 +53,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** What the Pillars page says, on the plan's worked example and a few others, with amounts shown and hidden. Amounts are made up. */
 class PillarsTextTest {
@@ -538,5 +540,33 @@ class PillarsTextTest {
     @Test fun withoutTargetsTheReminderSaysNothingOfThePillars() {
         val r = Pillars.of(PillarsInput(listOf(account(1, "Main", 4_200_00)), emptyList(), emptyMap(), emptyMap(), null, today))
         assertNull(pillarAlert(r, hidden = false))
+    }
+
+    /**
+     * The shape of a real check, with made-up amounts: 1.000 € a month; Main 1.000 € and Savings 2.000 € fill
+     * Liquidity's 3.000 €, the broker's 3.000 € of cash half of the emergency fund's 6.000 €. The broker also holds a
+     * World ETF of 10.000 € and an overnight-rate swap fund of [swap], which may be cash; with no fund data, both are
+     * long-term.
+     */
+    private fun mayBeCash(swap: Long) = Pillars.of(
+        PillarsInput(
+            accounts = listOf(account(1, "Main", 1_000_00), account(2, "Savings", 2_000_00), account(3, "Broker", 3_000_00 + 10_000_00 + swap)),
+            holdings = listOf(Holding(10, 3, "WORLD", "World ETF", 100.0, 10_000_00), Holding(11, 3, "XEON", "EUR Overnight Rate Swap", 100.0, swap)),
+            quotes = emptyMap(), funds = emptyMap(), spending = Spending(1_000_00, 6), today = today,
+        ),
+    )
+
+    @Test fun theEveningLineWaitsAsThePageDoesWhileAFundThatMayBeCashCouldFillTheShortfall() {
+        // 3.000 € short, 2.400 € to come back into range: a swap fund of 5.000 € could do it, one of 2.000 € couldn't.
+        val covered = mayBeCash(5_000_00)
+        assertTrue(covered.investedWhileShortWaits)
+        assertNull(pillarAlert(covered, hidden = false), "the page holds back its warning, and so does the evening")
+        val short = mayBeCash(2_000_00)
+        assertFalse(short.investedWhileShortWaits)
+        assertEquals("Your emergency fund is ${eur("3.000")} under its target", pillarAlert(short, hidden = false))
+
+        // Idle cash is still said while the shortfall waits.
+        val idle = covered.copy(sources = covered.sources.map { if (it.source.name == "Main") it.copy(idleCents = 1_500_00) else it })
+        assertEquals("${eur("1.500")} of cash is idle", pillarAlert(idle, hidden = false))
     }
 }
