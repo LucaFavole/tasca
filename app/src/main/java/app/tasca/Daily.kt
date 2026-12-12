@@ -20,8 +20,12 @@ import app.tasca.data.Ledger
 import app.tasca.data.get
 import app.tasca.domain.today
 import app.tasca.ui.DailyPoint
+import app.tasca.ui.REMINDER_LINE
+import app.tasca.ui.REMINDER_TITLE
 import app.tasca.ui.Settings
 import app.tasca.ui.get
+import app.tasca.ui.reminderAlert
+import app.tasca.ui.reminderBody
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import java.time.Duration
@@ -57,13 +61,21 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     }
 }
 
-/** Once a day at the time picked in Settings: reminds to log the day's expenses. Each run books the next one, while the reminder is on. */
-class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+/**
+ * Once a day at the time picked in Settings: reminds to log the day's expenses, with a line about the pillars while one
+ * is out of range and that line is on, worked out as it fires by [alert]. Each run books the next one, while the
+ * reminder is on.
+ */
+class ReminderWorker @JvmOverloads constructor(
+    context: Context,
+    params: WorkerParameters,
+    private val alert: suspend (Context) -> String? = { c -> Ledger.get(c).dao.reminderAlert(Settings.get(c).current(), today()) },
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         // Turning the reminder off cancels this job, so this is only for a run that had already started.
         if (!Reminder.isOn(applicationContext)) return Result.success()
         return try {
-            Reminder.show(applicationContext)
+            Reminder.show(applicationContext, pillarsLine())
             Result.success()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -74,6 +86,15 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // A stopped run is retried by WorkManager, and that retry books the next one.
             if (!isStopped) Reminder.schedule(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
         }
+    }
+
+    /** The pillars' line, or null; pillars that can't be worked out never keep the reminder from showing. */
+    private suspend fun pillarsLine(): String? = try {
+        alert(applicationContext)
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w("ReminderWorker", "Pillars line failed", e)
+        null
     }
 }
 
@@ -135,15 +156,17 @@ object Reminder {
     fun allowed(context: Context) = android.os.Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun show(context: Context) {
+    /** Shows the reminder; the pillars' [alert], while there is one, is its first line, the one shown while it is folded. */
+    fun show(context: Context, alert: String? = null) {
         if (!allowed(context)) return
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT),
         )
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Have you recorded all of today's expenses?")
-            .setContentText("Tap to check your day")
+            .setContentTitle(REMINDER_TITLE)
+            .setContentText(alert ?: REMINDER_LINE)
+            .apply { if (alert != null) setStyle(NotificationCompat.BigTextStyle().bigText(reminderBody(alert))) }
             .setContentIntent(QuickAdd.OPEN.pending(context))
             .addAction(0, "Add expense", QuickAdd.KEYPAD.pending(context))
             .setAutoCancel(true)

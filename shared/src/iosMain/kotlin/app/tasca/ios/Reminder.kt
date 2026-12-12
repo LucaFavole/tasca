@@ -1,6 +1,9 @@
 package app.tasca.ios
 
 import app.tasca.ui.DEFAULT_REMINDER_MINUTES
+import app.tasca.ui.REMINDER_TITLE
+import app.tasca.ui.ReminderBooking
+import app.tasca.ui.reminderBody
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSDateComponents
 import platform.UserNotifications.UNAuthorizationOptionAlert
@@ -38,8 +41,8 @@ internal object Reminder {
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
     /** The center keeps only a weak reference to its delegate. */
     private var delegate: TapDelegate? = null
-    /** The time last booked, in minutes after midnight, for when iOS answers the permission question. */
-    private var minutes = DEFAULT_REMINDER_MINUTES
+    /** The reminder last booked, for when the app comes back and when iOS answers the permission question. */
+    private var booked: ReminderBooking? = null
 
     // To verify on a Mac: a tap on the reminder opens Home, its "Add expense" action the keypad, also from a cold launch.
     fun install(onLink: (String) -> Unit) {
@@ -53,13 +56,32 @@ internal object Reminder {
     }
 
     // To verify on a Mac: with the reminder on and notifications allowed, it arrives every day at the time picked in Settings, 23:00 unless changed; off removes it.
-    /** Adds or removes the repeating request. Asking again replaces it, so this can run on every launch. */
-    fun schedule(on: Boolean, minutes: Int) {
-        this.minutes = minutes
-        if (!on) return center.removePendingNotificationRequestsWithIdentifiers(listOf(ID))
+    /**
+     * Adds or removes the repeating request. A request with the same identifier replaces the one pending, so booking
+     * again, with a new pillars line, leaves one reminder at the same time, and this can run on every launch.
+     */
+    fun schedule(booking: ReminderBooking) {
+        booked = booking
+        if (!booking.on) return center.removePendingNotificationRequestsWithIdentifiers(listOf(ID))
+        center.addNotificationRequest(request(booking.minutes, booking.alert), withCompletionHandler = null)
+    }
+
+    /** Books the last reminder again, as the app comes back. */
+    fun rebook() = again(booked, allowed = false)?.let(::schedule)
+
+    /**
+     * What booking again books after [last]: as the app comes back, [last] as it was, and nothing before the first
+     * booking; once notifications are [allowed], [last] turned on, its time and line kept, or the default time before
+     * any.
+     */
+    fun again(last: ReminderBooking?, allowed: Boolean): ReminderBooking? =
+        if (allowed) (last ?: ReminderBooking(true, DEFAULT_REMINDER_MINUTES, null)).copy(on = true) else last
+
+    /** The repeating request at [minutes] after midnight, its text led by the pillars' [alert] while there is one. */
+    fun request(minutes: Int, alert: String?): UNNotificationRequest {
         val content = UNMutableNotificationContent().apply {
-            setTitle("Have you recorded all of today's expenses?")
-            setBody("Tap to check your day")
+            setTitle(REMINDER_TITLE)
+            setBody(reminderBody(alert))
             setCategoryIdentifier(ID)
             setSound(UNNotificationSound.defaultSound)
         }
@@ -68,7 +90,7 @@ internal object Reminder {
             minute = (minutes % 60).toLong()
         }
         val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(at, repeats = true)
-        center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(ID, content, trigger), withCompletionHandler = null)
+        return UNNotificationRequest.requestWithIdentifier(ID, content, trigger)
     }
 
     // To verify on a Mac: the first time the reminder needs it, iOS asks; refusing turns the reminder off.
@@ -82,7 +104,7 @@ internal object Reminder {
     fun ask(onAnswer: (Boolean) -> Unit) {
         center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge) { granted, _ ->
             dispatch_async(dispatch_get_main_queue()) {
-                if (granted) schedule(true, minutes)
+                if (granted) again(booked, allowed = true)?.let(::schedule)
                 onAnswer(granted)
             }
         }
