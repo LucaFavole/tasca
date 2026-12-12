@@ -10,6 +10,7 @@ import app.tasca.data.Goal
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
 import app.tasca.data.TypedDetails
+import app.tasca.domain.AssetClass
 import app.tasca.domain.Frequency
 import app.tasca.io.LedgerSheets
 import app.tasca.io.Xlsx
@@ -144,6 +145,12 @@ class UpgradeTest {
             execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code) VALUES (1, 'Main', 0, 'wallet', 100000, 0, 'A1')")
             execSQL("INSERT INTO holding (id, accountId, symbol, name, quantity, investedCents) VALUES (1, 1, 'SPYY.DE', 'SPDR ACWI', 2.0, 50000)")
             execSQL("INSERT INTO goal (id, name, amountCents, due, position, done) VALUES (1, 'Wedding', 1200000, '2027-09', 0, 0)")
+            execSQL(
+                "INSERT INTO fund (symbol, matchedIsin, yahoo_type, yahoo_assets, yahoo_sectors, yahoo_country, yahoo_marketCapCurrency, " +
+                    "yahoo_fetchedAt, etf_name, etf_assets, etf_countries, etf_sectors, etf_sizes, etf_currencies, etf_top, etf_fetchedAt, " +
+                    "user_terPct, user_isin) VALUES ('SPYY.DE', NULL, 'ETF', 'STOCKS=1.0', '', '', '', 1, '', '', '', '', '', '', '[]', 0, " +
+                    "0.12, 'IE00B4L5Y983')",
+            )
         }
         val ledger = Ledger.open(Room.databaseBuilder<AppDb>(name = file.path))
         try {
@@ -151,12 +158,14 @@ class UpgradeTest {
             assertEquals(listOf(100_000L), ledger.dao.balances().first().map { it.balanceCents })
             assertEquals(listOf<Int?>(null), ledger.dao.balances().first().map { it.pillar }, "every account sorts itself")
             assertEquals(listOf<Int?>(null), ledger.dao.holdings().map { it.pillar })
+            val fund = ledger.dao.fund("SPYY.DE")!!
+            assertEquals(TypedDetails(0.12, "IE00B4L5Y983"), fund.typed, "the fund's details are kept and its answer reads as none")
+            assertEquals(null, fund.typed.cashLike)
+            assertEquals(mapOf(AssetClass.STOCKS to 1.0), fund.yahoo.assets)
             ledger.dao.setAccountPillar(1, 2)
             ledger.dao.setHoldingPillar(1, 0)
             assertEquals(listOf<Int?>(2), ledger.dao.balances().first().map { it.pillar })
             assertEquals(listOf<Int?>(0), ledger.dao.holdings().map { it.pillar })
-            ledger.saveFundDetails("SPYY.DE", TypedDetails(0.2))
-            assertEquals(null, ledger.dao.fund("SPYY.DE")!!.typed.cashLike)
             ledger.setCashLike("SPYY.DE", false)
             ledger.saveFundDetails("SPYY.DE", TypedDetails(0.3))
             assertEquals(TypedDetails(0.3, cashLike = false), ledger.dao.fund("SPYY.DE")!!.typed, "the fund's details keep the pillars' answer")

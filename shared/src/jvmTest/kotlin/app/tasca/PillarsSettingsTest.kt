@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import app.tasca.data.Holding
 import app.tasca.data.Ledger
 import app.tasca.domain.Money
 import app.tasca.domain.Pillar
@@ -48,7 +49,8 @@ import kotlin.test.assertEquals
 class PillarsSettingsTest {
     private val today = today()
 
-    private fun ledger(savings: Long = 14_800_00): Ledger = inMemoryLedger().also { runBlocking { it.seedPillars(today, savings) } }
+    /** The worked example, offline: saving a holding fetches prices, which only fail here. */
+    private fun ledger(savings: Long = 14_800_00): Ledger = inMemoryLedger { _, _ -> error("offline") }.also { runBlocking { it.seedPillars(today, savings) } }
 
     private fun eur(cents: Long) = Money.format(cents, true)
 
@@ -273,6 +275,37 @@ class PillarsSettingsTest {
         tap("Back to automatic")
         waitUntil(timeoutMillis = 10_000) { count("Set by you") == 0 }
         assertEquals(null, vm.source("Savings")?.pinned)
+    }
+
+    @Test fun anAccountWithNoCashShowsItsPillarAndCanOnlySortItselfOrBeLeftOut() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledger()
+        runBlocking { ledger.dao.setAccountPillar(ledger.dao.accounts().single { it.name == "Broker" }.id, 1) }
+        openFromThePage(pillarsOn(ledger))
+        scrollTo("Broker")
+        waitFor("Account · No cash now")
+        waitFor("You put it in Liquidity, where it counts once it holds money.")
+        assertEquals(1, count("Set by you"))
+        choose("Broker")
+        for (pillar in listOf("Liquidity", "Emergency fund", "Planned expenses")) {
+            val radios = onAllNodes(hasText(pillar) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).fetchSemanticsNodes()
+            assertEquals(0, radios.size, pillar)
+        }
+        waitFor("Only money above zero can go in a pillar.")
+        waitFor("Leaves out its investments too")
+        tap("Cancel")
+        tap("Back to automatic")
+        waitUntil(timeoutMillis = 10_000) { count("Account · No cash now") == 0 }
+    }
+
+    @Test fun editingAHoldingKeepsWhereItWasPut() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val ledger = ledger()
+        val vm = AppViewModel(ledger, tempSettings())
+        val world = runBlocking { ledger.dao.holdings().single { it.symbol == "WORLD" } }
+        runBlocking { ledger.dao.setHoldingPillar(world.id, 4) }
+        // As the holding screen builds it, from its fields alone.
+        vm.saveHolding(Holding(world.id, world.accountId, world.symbol, world.name, 120.0, world.investedCents))
+        waitUntil(timeoutMillis = 10_000) { runBlocking { ledger.dao.holding(world.id)!!.quantity } == 120.0 }
+        assertEquals(4, runBlocking { ledger.dao.holding(world.id)!!.pillar })
     }
 
     @Test fun aHoldingCanBeLeftOutOrNotCountedAsCash() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

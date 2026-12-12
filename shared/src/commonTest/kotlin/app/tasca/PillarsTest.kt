@@ -63,8 +63,8 @@ class PillarsTest {
     private fun PillarsResult.role(name: String) = (of(name).source as PillarSource.Cash).role
 
     /**
-     * Works out [input]'s pillars and checks no money is lost: every source is all in pillars, idle or paying debts.
-     * Account cash is never long-term.
+     * Works out [input]'s pillars and checks no money is lost: every source is all in pillars, idle or paying debts,
+     * and what is counted and what is left out make the net worth. Account cash is never long-term.
      */
     private fun pillars(input: PillarsInput): PillarsResult {
         val r = Pillars.of(input)
@@ -75,6 +75,9 @@ class PillarsTest {
         assertEquals(
             r.totalCents, Pillar.entries.sumOf { r.amount(it) } + r.idleCents + r.sources.sumOf { it.debtCents } + r.sources.sumOf { minOf(it.source.cents, 0) },
         )
+        val netWorth = input.accounts.sumOf { it.balanceCents } - input.holdings.sumOf { it.investedCents } +
+            input.holdings.sumOf { it.valueCents(input.quotes[it.symbol]) }
+        assertEquals(netWorth, r.totalCents + r.leftOut.sumOf { it.cents }, "counted and left out make the net worth")
         return r
     }
 
@@ -691,6 +694,53 @@ class PillarsTest {
         val main = pillars(set("Main", 4))
         assertNull(main.of("Main").source.pinned)
         assertEquals(mapOf(Pillar.LIQUIDITY to 4_200_00L), main.of("Main").inPillar)
+    }
+
+    @Test fun aFundPutInAPillarByHandIsNoLongerAskedAbout() {
+        val swap = mmCalled(worked(planned = 0, mm = null), "EUR Overnight Rate Swap")
+        assertEquals(listOf("EUR Overnight Rate Swap"), pillars(swap).pending.map { it.name })
+        val r = pillars(set("EUR Overnight Rate Swap", 2, swap))
+        assertTrue(r.pending.isEmpty(), "being cash changes nothing where the user put it")
+        assertEquals(mapOf(Pillar.EMERGENCY to 6_000_00L), r.of("EUR Overnight Rate Swap").inPillar)
+        assertFalse(r.investedWhileShortWaits)
+    }
+
+    @Test fun leavingOutAnAccountLeavesOutWhatItHoldsWhateverTheirOwnChoices() {
+        // Broker 3.000 € below zero, its investments covering it; the World ETF put in long-term by hand.
+        val worked = set("World ETF", 4)
+        val input = worked.copy(accounts = worked.accounts.map { if (it.name == "Broker") it.copy(balanceCents = 22_000_00, pillar = 0) else it })
+        val r = pillars(input)
+        assertEquals(listOf("Main", "Savings"), r.sources.map { it.source.label() })
+        assertEquals(listOf("Broker", "Money market ETF", "World ETF", "Emerging ETF"), r.leftOut.map { it.label() })
+        assertEquals(-3_000_00 + 6_000_00 + 18_500_00 + 4_300_00L, r.leftOut.sumOf { it.cents }, "the debt goes with its investments")
+        assertEquals(19_000_00L, r.totalCents)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 1_650_00L, Pillar.EMERGENCY to 11_700_00L), r.of("Savings").inPillar, "no money market ETF to take first")
+    }
+
+    @Test fun moneyPutInAPillarStillPaysTheDebtsFirst() {
+        val worked = set("Main", 1)
+        val r = pillars(worked.copy(accounts = worked.accounts + account(4, "Card", -1_000_00)))
+        assertEquals(1_000_00L, r.of("Main").debtCents)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 3_200_00L), r.of("Main").inPillar)
+        assertEquals(mapOf(Pillar.LIQUIDITY to 2_650_00L, Pillar.EMERGENCY to 5_700_00L), r.of("Savings").inPillar)
+    }
+
+    @Test fun anAccountAtOrBelowZeroKeepsItsPillarForWhenItHoldsMoney() {
+        val worked = set("Broker", 1)
+        val card = pillars(worked.copy(accounts = worked.accounts + account(4, "Card", -1_000_00, pillar = 2)))
+        assertEquals(2, card.of("Card").source.choice)
+        assertNull(card.of("Card").source.pinned, "a debt goes in no pillar")
+        assertEquals(listOf("Broker"), card.waiting.map { it.name }, "no cash at all, so listed apart")
+        assertTrue(card.sources.none { it.source.label() == "Broker" })
+        assertTrue(pillars(worked(planned = 0)).waiting.isEmpty())
+    }
+
+    @Test fun plannedExpensesWithNoGoalsHaveNoStatusWhateverIsPutThere() {
+        val r = pillars(set("Emerging ETF", 3))
+        assertEquals(4_300_00L, r.amount(Pillar.PLANNED))
+        assertNull(r.status(Pillar.PLANNED), "a target of nothing has no range to be over")
+        // With the goals' 21.000 €, Savings' last 7.450 € join the Emerging ETF there.
+        assertEquals(PillarStatus.Under(21_000_00 - 4_300_00 - 7_450_00), pillars(set("Emerging ETF", 3, worked())).status(Pillar.PLANNED))
     }
 
     @Test fun theUsersAnswerOnAFundWinsOverItsDataAndSettlesTheQuestion() {

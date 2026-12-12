@@ -25,8 +25,7 @@ data class SheetRow(
     val toAccountCode: String? = null,
 )
 
-/** An account's opening balance, which no transaction carries. */
-/** An account's opening balance and state, and where the user put its cash in the pillars ([pillar], as `Account.pillar`). */
+/** An account's opening balance, which no transaction carries, its state, and where the user put its cash in the pillars ([pillar], as `Account.pillar`). */
 data class AccountSheetRow(val name: String, val openingCents: Long, val deleted: Boolean, val code: String? = null, val pillar: Int? = null)
 
 data class HoldingSheetRow(
@@ -120,16 +119,32 @@ object LedgerSheets {
     private val HOLDINGS_HEADER = listOf("Account", "Symbol", "Name", "Shares", "Total paid", "Account code", "Pillar")
 
     /**
-     * A Pillar column's words, by the number stored: blank sorts itself, then "Leave out", "Liquidity", "Emergency
-     * fund", "Planned expenses" and "Long-term". Read in any case; anything else reads as blank.
+     * A Pillar column's words, in English only, by the number stored: blank sorts itself, then "Leave out",
+     * "Liquidity", "Emergency fund", "Planned expenses" and "Long-term", read in any case.
      */
     private val PILLAR_WORDS = listOf("Leave out", "Liquidity", "Emergency fund", "Planned expenses", "Long-term")
 
     private fun pillarCell(pillar: Int?): Cell = text(pillar?.let { PILLAR_WORDS.getOrNull(it) })
 
-    /** The stored number of a Pillar column's [cell], up to [highest]: 3 for an account, whose cash is never long-term. */
-    private fun pillarOf(cell: Cell?, highest: Int): Int? =
-        PILLAR_WORDS.indexOfFirst { it.equals(cell?.text()?.trim(), ignoreCase = true) }.takeIf { it in 0..highest }
+    /**
+     * A Pillar column's [cell] as stored: null when blank, else the number of its word up to [highest] (3 for an
+     * account, whose cash is never long-term), or [NOT_A_PILLAR] for anything else.
+     */
+    private fun pillarOf(cell: Cell?, highest: Int): Int? {
+        val word = cell?.text().orEmpty()
+        if (word.isEmpty()) return null
+        return PILLAR_WORDS.indexOfFirst { it.equals(word, ignoreCase = true) }.takeIf { it in 0..highest } ?: NOT_A_PILLAR
+    }
+
+    private const val NOT_A_PILLAR = -1
+
+    /** A Cash-like cell: yes or true, no or false, in any case; null when blank, and [unreadable] for anything else. */
+    private fun cashLikeOf(cell: Cell?, unreadable: () -> Unit): Boolean? = when (cell?.text().orEmpty().lowercase()) {
+        "" -> null
+        "yes", "true" -> true
+        "no", "false" -> false
+        else -> null.also { unreadable() }
+    }
 
     private val RECURRING_HEADER = listOf(
         "Name", "Type", "Amount", "Account", "Account code", "To account", "To account code", "Category",
@@ -290,15 +305,22 @@ object LedgerSheets {
         // A file of net worth days or goals alone has nothing missing.
         val configOnly = body(sheets, "Net worth by day", "Day").isNotEmpty() || body(sheets, "Goals", "Name").isNotEmpty()
         if (rows.isEmpty() && problems.isEmpty() && !configOnly) problems += "No sheet with a Date column was found"
-        val accounts = body(sheets, "Accounts", "Account").mapNotNull { r ->
+        // A Pillar word that can't be read is reported, and the row is kept, sorting itself.
+        fun pillarAt(sheet: String, i: Int, cell: Cell?, highest: Int): Int? {
+            val pillar = pillarOf(cell, highest)
+            if (pillar == NOT_A_PILLAR) problems += "$sheet row ${i + 3}: pillar unreadable"
+            return pillar.takeUnless { it == NOT_A_PILLAR }
+        }
+        val accounts = body(sheets, "Accounts", "Account").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val opening = r.getOrNull(1)?.num()
             if (name.isEmpty() || opening == null) null
             else AccountSheetRow(
-                name, Money.fromDouble(opening), r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null }, pillarOf(r.getOrNull(4), 3),
+                name, Money.fromDouble(opening), r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null },
+                pillarAt("Accounts", i, r.getOrNull(4), 3),
             )
         }
-        val holdings = body(sheets, "Investments", "Account").mapNotNull { r ->
+        val holdings = body(sheets, "Investments", "Account").mapIndexedNotNull { i, r ->
             val qty = r.getOrNull(3)?.num()
             val paid = r.getOrNull(4)?.num()
             val account = r.getOrNull(0)?.text().orEmpty()
@@ -306,7 +328,7 @@ object LedgerSheets {
             if (account.isEmpty() || symbol.isEmpty() || qty == null || paid == null) null
             else HoldingSheetRow(
                 account, symbol, r.getOrNull(2)?.text().orEmpty().ifEmpty { symbol }, qty, Money.fromDouble(paid),
-                r.getOrNull(5)?.text()?.ifEmpty { null }, pillarOf(r.getOrNull(6), 4),
+                r.getOrNull(5)?.text()?.ifEmpty { null }, pillarAt("Investments", i, r.getOrNull(6), 4),
             )
         }
         val recurring = body(sheets, "Regular payments", "Name").mapIndexedNotNull { i, r ->
@@ -353,17 +375,14 @@ object LedgerSheets {
         val isinColumn = fundColumns.indexOf("isin")
         val terColumn = fundColumns.indexOf("ter%")
         val rejectedColumn = fundColumns.indexOf("rejectedisin")
-        // Files from before the pillars have no Cash-like column; yes or no, anything else reads as blank.
-        val cashLikeColumn = fundColumns.indexOf("cash-like")
+        // Files from before the pillars have no Cash-like column.
+        val cashLikeColumn = fundColumns.indexOfFirst { it == "cash-like" || it == "cashlike" }
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
             fun isinAt(column: Int) = r.getOrNull(column)?.text().orEmpty().ifEmpty { null }?.let { Isin.parse(it) ?: it }
             val terCell = r.getOrNull(terColumn) ?: Cell.Empty
-            val cashLike = when (r.getOrNull(cashLikeColumn)?.text()?.trim()?.lowercase()) {
-                "yes" -> true
-                "no" -> false
-                else -> null
-            }
+            // An answer that can't be read is reported, and the fund's other details kept.
+            val cashLike = cashLikeOf(r.getOrNull(cashLikeColumn)) { problems += "Fund details row ${i + 3}: cash-like unreadable" }
             val typed = TypedDetails(terCell.num(), isinAt(isinColumn), isinAt(rejectedColumn), cashLike)
             val valid = symbol.isNotEmpty() && typed.isValid && (typed.terPct != null || terCell.text().isEmpty())
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"

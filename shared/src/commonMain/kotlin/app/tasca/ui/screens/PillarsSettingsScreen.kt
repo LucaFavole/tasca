@@ -61,11 +61,9 @@ import androidx.compose.ui.text.font.FontWeight
 import app.tasca.domain.HoldingKind
 import app.tasca.domain.PillarSource
 import app.tasca.domain.Pillars
-import app.tasca.ui.LEFT_OUT_REASON
-import app.tasca.ui.leftOutPlace
+import app.tasca.ui.Placed
 import app.tasca.ui.name
-import app.tasca.ui.places
-import app.tasca.ui.reason
+import app.tasca.ui.whereEachCounts
 import kotlin.math.roundToInt
 
 /**
@@ -82,7 +80,7 @@ internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val known by vm.pillarsKnown.state.collectAsStateWithLifecycle()
     var spending by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pillar?>(null) }
-    var choosing by remember { mutableStateOf<Choosing?>(null) }
+    var choosing by remember { mutableStateOf<PillarSource?>(null) }
     var resetting by remember { mutableStateOf(false) }
     ShowAmounts {
         SubScreen("Targets and choices", onBack) {
@@ -103,8 +101,8 @@ internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 result?.let { r ->
                     item {
                         SectionCard(title = "Where each one counts") {
-                            r.sources.forEach { share -> Choice(share.source, places(share), reason(share.source), leftOut = false, vm) { choosing = it } }
-                            r.leftOut.forEach { source -> Choice(source, leftOutPlace(source), LEFT_OUT_REASON, leftOut = true, vm) { choosing = it } }
+                            // The accounts with no cash that keep a pillar are listed too, so their choice can be undone.
+                            whereEachCounts(r, withWaiting = true).forEach { row -> Choice(row, vm) { choosing = it } }
                         }
                     }
                 }
@@ -117,7 +115,12 @@ internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        choosing?.let { c -> ChoiceDialog(c, vm, onDismiss = { choosing = null }) }
+        choosing?.let { c ->
+            val account = (c as? PillarSource.Cash)?.accountId
+            val held = result?.let { r -> r.sources.map { it.source } + r.leftOut }.orEmpty()
+            val investments = account != null && held.any { it is PillarSource.Held && it.accountId == account }
+            ChoiceDialog(c, holdsInvestments = investments, vm, onDismiss = { choosing = null })
+        }
         if (resetting) AlertDialog(
             onDismissRequest = { resetting = false },
             title = { Text("Reset to automatic?") },
@@ -130,19 +133,20 @@ internal fun PillarsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 }
 
-/** An account or holding whose place in the pillars is being chosen, [leftOut] or not. */
-private class Choosing(val source: PillarSource, val leftOut: Boolean)
-
-/** Whether the user chose where [source] counts, or whether it is cash: shown as "Set by you" rather than "Auto". */
-private fun setByYou(source: PillarSource, leftOut: Boolean) = leftOut || source.pinned != null || (source as? PillarSource.Held)?.kind?.chosen == true
+/**
+ * Whether the user chose where [source] counts, or whether it is cash: shown as "Set by you" rather than "Auto". Read
+ * from what is stored, so an account at or below zero still shows the pillar it keeps.
+ */
+private fun setByYou(source: PillarSource) = source.choice != null || (source as? PillarSource.Held)?.kind?.chosen == true
 
 /** One account or holding: where it counts and why, Auto or Set by you, and Back to automatic when set. A tap changes it. */
 @Composable
-private fun Choice(source: PillarSource, place: String, why: String, leftOut: Boolean, vm: AppViewModel, onChoose: (Choosing) -> Unit) {
-    val set = setByYou(source, leftOut)
+private fun Choice(row: Placed, vm: AppViewModel, onChoose: (PillarSource) -> Unit) {
+    val source = row.source
+    val set = setByYou(source)
     Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-            .clickable(onClickLabel = "Choose where it counts") { onChoose(Choosing(source, leftOut)) }
+            .clickable(onClickLabel = "Choose where it counts") { onChoose(source) }
             .padding(vertical = 8.dp, horizontal = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -153,9 +157,13 @@ private fun Choice(source: PillarSource, place: String, why: String, leftOut: Bo
                 color = if (set) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(why, style = MaterialTheme.typography.bodyMedium)
-        if (set) TextButton(onClick = { backToAutomatic(source, vm) }) { Text("Back to automatic") }
+        Text(row.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(row.why, style = MaterialTheme.typography.bodyMedium)
+        if (set) {
+            TextButton(onClick = { backToAutomatic(source, vm) }, Modifier.semantics { contentDescription = "${source.name}: back to automatic" }) {
+                Text("Back to automatic")
+            }
+        }
     }
 }
 
@@ -171,20 +179,22 @@ private fun backToAutomatic(source: PillarSource, vm: AppViewModel) {
 }
 
 /**
- * Where [choosing]'s source counts: Auto, a pillar (Long-term only for a holding, as account cash is never long-term)
- * or Leave out; and for a holding whether its fund is cash, for every account that holds it.
+ * Where [source] counts: Auto, a pillar or Leave out; and for a holding whether its fund is cash, for every account
+ * that holds it. An account's cash goes in the first three pillars only, and only while it is above zero: at or
+ * below zero, it can only sort itself or be left out. Leaving out an account that [holdsInvestments] leaves them out
+ * too.
  */
 @Composable
-private fun ChoiceDialog(choosing: Choosing, vm: AppViewModel, onDismiss: () -> Unit) {
-    val source = choosing.source
+private fun ChoiceDialog(source: PillarSource, holdsInvestments: Boolean, vm: AppViewModel, onDismiss: () -> Unit) {
     val held = source as? PillarSource.Held
     // As stored: null sorts itself, 0 leaves it out, else the pillar's number.
-    val now = if (choosing.leftOut) Pillars.LEAVE_OUT else source.pinned?.let(Pillars::number)
+    val now = source.choice
     var pillar by remember { mutableStateOf(now) }
     val nowCash = held?.kind?.takeIf { it.chosen }?.let { it.kind == HoldingKind.Kind.CASH_LIKE }
     var cash by remember { mutableStateOf(nowCash) }
+    val placeable = held != null || source.cents > 0
     val options = listOf<Pair<Int?, String>>(null to "Auto") +
-        Pillar.entries.filter { held != null || it != Pillar.LONG_TERM }.map { Pillars.number(it) to it.title } +
+        Pillar.entries.filter { placeable && (held != null || it != Pillar.LONG_TERM) }.map { Pillars.number(it) to it.title } +
         (Pillars.LEAVE_OUT to "Leave out")
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -197,8 +207,19 @@ private fun ChoiceDialog(choosing: Choosing, vm: AppViewModel, onDismiss: () -> 
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(pillar == value, onClick = null)
-                        Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            if (value == Pillars.LEAVE_OUT && holdsInvestments) {
+                                Text("Leaves out its investments too", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
+                }
+                if (!placeable) {
+                    Text(
+                        "Only money above zero can go in a pillar.", Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (held != null) {
                     Text(

@@ -22,7 +22,7 @@ import app.tasca.domain.Target
 import app.tasca.ui.filledBy
 import app.tasca.ui.idleLine
 import app.tasca.ui.leftOutLine
-import app.tasca.ui.leftOutPlace
+import app.tasca.ui.whereEachCounts
 import app.tasca.ui.nextSavings
 import app.tasca.ui.pendingLine
 import app.tasca.ui.pillarWarnings
@@ -291,8 +291,13 @@ class PillarsTextTest {
     }
 
     @Test fun aChoiceByHandSaysSoAndWhetherTheFundDataAgrees() {
-        assertEquals("You put it in Emergency fund.", reason(PillarSource.Cash(1, "Main", 100_00, AccountRole(AccountRole.Kind.EVERYDAY), pinned = Pillar.EMERGENCY)))
-        assertEquals("You put it in Long-term.", reason(pending("Fund", null).copy(pinned = Pillar.LONG_TERM)), "before whether it's cash")
+        assertEquals("You put it in Emergency fund.", reason(PillarSource.Cash(1, "Main", 100_00, AccountRole(AccountRole.Kind.EVERYDAY), choice = 2)))
+        assertEquals("You put it in Long-term.", reason(pending("Fund", null).copy(choice = 4)), "before whether it's cash")
+        for (cents in listOf(0L, -100_00L)) assertEquals(
+            "You put it in Emergency fund, where it counts once it holds money.",
+            reason(PillarSource.Cash(1, "Card", cents, AccountRole(AccountRole.Kind.OTHER), choice = 2)),
+            "an account at $cents keeps its pillar for later",
+        )
         fun answered(cash: Boolean, fund: Fund?) = reason(pending("Fund", (fund ?: Fund("X")).let { it.copy(typed = it.typed.copy(cashLike = cash)) }))
         assertEquals("You count it as cash, as its fund data does.", answered(true, mix(AssetClass.CASH to 1.0)))
         assertEquals("You count it as cash, though its fund data doesn't.", answered(true, mix(AssetClass.STOCKS to 1.0)))
@@ -302,12 +307,32 @@ class PillarsTextTest {
     }
 
     @Test fun whatIsLeftOutIsSaidUnderTheSummaryWithItsAmountOrWithout() {
+        fun cash(name: String, cents: Long, choice: Int? = 0, kind: AccountRole.Kind = AccountRole.Kind.OTHER) =
+            PillarSource.Cash(1, name, cents, AccountRole(kind), choice = choice)
         val none = PillarsResult(null, emptyMap(), emptyList())
         assertNull(leftOutLine(none, hidden = false))
-        val out = none.copy(leftOut = listOf(PillarSource.Cash(1, "Card", 1_234_00, AccountRole(AccountRole.Kind.OTHER))))
+        assertNull(leftOutLine(none.copy(leftOut = listOf(cash("Empty", 0))), hidden = false), "an empty account left out holds nothing to say")
+        val out = none.copy(leftOut = listOf(cash("Card", 1_234_00)))
         assertEquals("1.234\u00A0€ is left out, as you chose.", leftOutLine(out, hidden = false))
         assertEquals("Some of your money is left out, as you chose.", leftOutLine(out, hidden = true))
-        assertEquals("Account · Left out", leftOutPlace(out.leftOut.single()))
+        assertEquals("3.000\u00A0€ of debt is left out, as you chose.", leftOutLine(none.copy(leftOut = listOf(cash("Card", -3_000_00))), hidden = false), "never a negative amount")
+        assertEquals(
+            listOf("Account · Left out" to "You left it out, so it counts in no pillar and not in the total."),
+            whereEachCounts(out, withWaiting = true).map { it.place to it.why },
+        )
+        val broker = none.copy(
+            leftOut = listOf(cash("Broker", -3_000_00, kind = AccountRole.Kind.INVESTMENT), pending("World ETF", null).copy(choice = 4)),
+            waiting = listOf(cash("Spare", 0, choice = 1)),
+        )
+        assertEquals(
+            listOf(
+                "Account · No cash now" to "You put it in Liquidity, where it counts once it holds money.",
+                "Account · Left out" to "You left it out, with its investments: none of it counts.",
+                "Holding · Left out" to "Its account is left out, so it is too.",
+            ),
+            whereEachCounts(broker, withWaiting = true).map { it.place to it.why },
+        )
+        assertEquals(2, whereEachCounts(broker, withWaiting = false).size, "the page lists only where money is")
     }
 
     @Test fun theWarningWaitsOnlyWhileThePendingHoldingsCouldFillTheShortfall() {

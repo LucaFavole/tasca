@@ -64,7 +64,7 @@ class ExcelTest {
         assertEquals(holdings, parsed.config.holdings)
     }
 
-    @Test fun aPillarAnAccountCantTakeOrAWordNotKnownReadsAsAutomatic() {
+    @Test fun aPillarAnAccountCantTakeOrAWordNotKnownIsReportedAndReadsAsAutomatic() {
         val sheet = Sheet(
             "Accounts",
             listOf(
@@ -78,8 +78,9 @@ class ExcelTest {
             ),
         )
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Accounts" } + sheet)))
-        assertEquals(emptyList(), parsed.problems)
+        assertEquals(listOf("Accounts row 3: pillar unreadable", "Accounts row 5: pillar unreadable"), parsed.problems)
         assertEquals(listOf(null, 3, null, null), parsed.config.accounts.map { it.pillar }, "account cash is never long-term")
+        assertEquals(listOf("Main", "Savings", "Card", "Old"), parsed.config.accounts.map { it.name }, "the rows are kept")
     }
 
     @Test fun accountCodesKeepSameNamedAccountsApart() {
@@ -159,6 +160,29 @@ class ExcelTest {
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + old)))
         assertEquals(emptyList(), parsed.problems)
         assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983"))), parsed.config.funds)
+    }
+
+    @Test fun theCashLikeColumnTakesTrueAndFalseAndReportsAWordItDoesntKnow() {
+        val sheet = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "ISIN", "TER %", "Rejected ISIN", "Cash like").map { Cell.Text(it) },
+                listOf(Cell.Text("XEON.DE"), Cell.Text(""), Cell.Empty, Cell.Text(""), Cell.Text("TRUE")),
+                listOf(Cell.Text("IBGS.DE"), Cell.Text(""), Cell.Num(0.07), Cell.Text(""), Cell.Text("false")),
+                listOf(Cell.Text("SWDA.MI"), Cell.Text(""), Cell.Num(0.2), Cell.Text(""), Cell.Text("maybe")),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + sheet)))
+        assertEquals(listOf("Fund details row 5: cash-like unreadable"), parsed.problems)
+        assertEquals(
+            listOf(
+                FundSheetRow("XEON.DE", TypedDetails(cashLike = true)), FundSheetRow("IBGS.DE", TypedDetails(0.07, cashLike = false)),
+                FundSheetRow("SWDA.MI", TypedDetails(0.2)),
+            ),
+            parsed.config.funds,
+            "the fund's other details are kept",
+        )
     }
 
     @Test fun aFileWithTheOldRegionColumnsReadsItsTer() {

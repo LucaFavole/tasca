@@ -285,6 +285,14 @@ class LedgerTest {
         assertEquals(2, dao.holdings().size, "nothing added twice")
     }
 
+    @Test fun anAccountEditedFromItsBalanceRowKeepsItsPillar() = runTest {
+        choosePillars()
+        // The Accounts screen edits what the balances query gives it, as here.
+        val savings = dao.balanceList().single { it.name == "Savings" }
+        ledger.saveAccount(savings.toAccount().copy(name = "Rainy day", initialCents = 600_000))
+        assertEquals(2, dao.accounts().single { it.name == "Rainy day" }.pillar)
+    }
+
     @Test fun resetToAutomaticClearsEveryChoiceButTheFundDetails() = runTest {
         choosePillars()
         ledger.saveFundDetails("SWDA.MI", TypedDetails(0.2))

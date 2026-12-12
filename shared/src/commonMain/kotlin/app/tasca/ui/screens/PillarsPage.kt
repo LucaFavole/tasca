@@ -61,9 +61,8 @@ import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
 import app.tasca.ui.idleLine
-import app.tasca.ui.LEFT_OUT_REASON
 import app.tasca.ui.leftOutLine
-import app.tasca.ui.leftOutPlace
+import app.tasca.ui.whereEachCounts
 import app.tasca.ui.legend
 import app.tasca.ui.money
 import app.tasca.ui.name
@@ -71,7 +70,6 @@ import app.tasca.ui.nextSavings
 import app.tasca.ui.pendingLine
 import app.tasca.ui.percentOf
 import app.tasca.ui.pillarWarnings
-import app.tasca.ui.places
 import app.tasca.ui.reason
 import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
@@ -219,10 +217,14 @@ private fun Pending(r: PillarsResult, onAnswer: (symbol: String, cash: Boolean) 
                     Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // The answer is kept on the fund, for every account holding it.
+                // The answer is kept on the fund, for every account holding it. A screen reader hears which fund each is for.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { onAnswer(h.symbol, true) }) { Text("It's cash") }
-                    TextButton(onClick = { onAnswer(h.symbol, false) }) { Text("It isn't") }
+                    TextButton(onClick = { onAnswer(h.symbol, true) }, Modifier.semantics { contentDescription = "${h.name}: it's cash" }) {
+                        Text("It's cash")
+                    }
+                    TextButton(onClick = { onAnswer(h.symbol, false) }, Modifier.semantics { contentDescription = "${h.name}: it isn't cash" }) {
+                        Text("It isn't")
+                    }
                 }
             }
         }
@@ -359,16 +361,13 @@ private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
 /** Every account and holding, where it counts and why, so that no choice made by itself is hidden. */
 @Composable
 private fun WhereEachCounts(r: PillarsResult) {
-    // What the user left out last, saying so.
-    val rows = r.sources.map { Triple(it.source.name, places(it), reason(it.source)) } +
-        r.leftOut.map { Triple(it.name, leftOutPlace(it), LEFT_OUT_REASON) }
     SectionCard(title = "Where each one counts") {
-        rows.forEachIndexed { i, (name, place, why) ->
+        whereEachCounts(r, withWaiting = false).forEachIndexed { i, row ->
             Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(row.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(row.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
-                Text(why, style = MaterialTheme.typography.bodyMedium)
+                Text(row.why, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

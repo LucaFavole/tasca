@@ -321,7 +321,8 @@ private fun FundDetails(fund: Fund?, isin: String, onIsin: (String) -> Unit, ter
 
 /**
  * What the fields hold, or null when the ISIN or the TER isn't valid. An ISIN an update found, left as it is, stays
- * found rather than becoming the user's; cleared, it is rejected, so no update matches it again.
+ * found rather than becoming the user's; cleared, it is rejected, so no update matches it again. Whether the fund
+ * counts as cash, which this screen doesn't show, stays as stored, so an unchanged save changes nothing.
  */
 private fun typedDetails(isin: String, ter: String, fund: Fund?): TypedDetails? {
     val parsedIsin = if (isin.isBlank()) null else Isin.parse(isin) ?: return null
@@ -332,7 +333,7 @@ private fun typedDetails(isin: String, ter: String, fund: Fund?): TypedDetails? 
         stored.isin == null && matched != null && parsedIsin == matched -> TypedDetails(pct, null, stored.rejectedIsin)
         stored.isin == null && matched != null && parsedIsin == null -> TypedDetails(pct, null, matched)
         else -> TypedDetails(pct, parsedIsin, stored.rejectedIsin.takeUnless { it == parsedIsin })
-    }
+    }.copy(cashLike = stored.cashLike)
 }
 
 private fun terPct(text: String): Double? = number(text)?.takeIf(TypedDetails::isTer)
