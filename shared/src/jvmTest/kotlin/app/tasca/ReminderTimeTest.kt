@@ -113,7 +113,7 @@ class ReminderTimeTest {
     @Test fun thePillarsLineHasASwitchOfItsOwnWhileThePillarsAreOn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}, onPillars = {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Four pillars"))
         assertEquals(0, onAllNodesWithText("Pillars in the daily reminder").fetchSemanticsNodes().size, "only while the pillars are on")
