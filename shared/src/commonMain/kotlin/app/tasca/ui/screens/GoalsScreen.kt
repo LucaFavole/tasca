@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.data.Goal
 import app.tasca.domain.CoveredGoal
 import app.tasca.domain.Pillar
-import app.tasca.domain.Pillars
 import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.io.LedgerSheets
@@ -67,6 +67,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.Illustration
 import app.tasca.ui.LONG_TERM_GOAL
 import app.tasca.ui.coverText
+import app.tasca.ui.goalsWait
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.ScrollingSheet
 import app.tasca.ui.components.ShareBar
@@ -97,8 +98,15 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
     val goals by vm.goals.collectAsStateWithLifecycle()
     val known by vm.goalsKnown.state.collectAsStateWithLifecycle()
     val pillars by vm.pillars.collectAsStateWithLifecycle()
+    val pillarsKnown by vm.pillarsKnown.state.collectAsStateWithLifecycle()
     fun newGoal() = Goal(name = "", amountCents = 0, due = today().yearMonth.plus(1, DateTimeUnit.YEAR))
-    var editing by remember { mutableStateOf(if (adding) newGoal() else null) }
+    var editing by remember { mutableStateOf<Goal?>(null) }
+    // Opened on a new goal once: the screen's argument stays as it was when it is rebuilt or comes back.
+    var added by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (adding && !added) editing = newGoal()
+        added = true
+    }
     val haptics = rememberHaptics()
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -115,9 +123,12 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
     val order = drag?.ids ?: pending
     val open = if (order == null) stored else stored.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     val done = goals.filter { it.done }
-    // What Planned expenses hold for each goal they cover, once the pillars have targets; a goal they don't is long-term.
-    val covered = pillars?.takeIf { it.spending != null }?.goals?.associate { it.goal.id to it }
-    val planned = Pillars.planned(goals, today()).map { it.id }.toSet()
+    // What Planned expenses hold for each goal they cover, while they fill, and the goals too far ahead, which are
+    // long-term. While they wait for the pillars before them, with money to sort, the goals say so.
+    val result = pillars?.takeIf { pillarsKnown }
+    val waits = result?.takeIf { it.sources.isNotEmpty() }?.let(::goalsWait)
+    val covered = result?.takeIf { Pillar.PLANNED in it.filling }?.goals?.associate { it.goal.id to it }.orEmpty()
+    val longTerm = result?.otherGoals?.filter { !it.done }?.map { it.id }?.toSet().orEmpty()
     val openIds by rememberUpdatedState(open.map { it.id })
 
     fun move(ids: List<Long>) {
@@ -189,12 +200,8 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            if (pillars?.spending == null && planned.isNotEmpty()) item {
-                Text(
-                    "Covered once Tasca knows your monthly spending.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
+            if (waits != null && open.isNotEmpty()) item {
+                Text(waits, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             }
             if (known && goals.isEmpty()) item { EmptyHint("No goals yet. Add what you're saving for, such as a car or a wedding.", Illustration.SPROUT) }
             items(open, key = { it.id }) { g ->
@@ -206,7 +213,7 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
                     }
                 } else placed()
                 GoalRow(
-                    g, raised = dragged, covered = covered?.get(g.id), longTerm = g.id !in planned,
+                    g, raised = dragged, covered = covered[g.id], longTerm = g.id in longTerm,
                     modifier = placed.semantics {
                         customActions = listOfNotNull(
                             CustomAccessibilityAction("Move up") { move(openIds.swapped(i, i - 1)); true }.takeIf { i > 0 },

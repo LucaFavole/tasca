@@ -306,7 +306,6 @@ class PillarsPageTest {
         assertEquals(emptyList(), brokenWords(), "what fills it")
     }
 
-    /** A picture of the page: the worked example, or with the emergency fund [short]; [sheet] opens what fills it. */
     /** The worked example with its two goals. */
     private fun withGoals(): Ledger = inMemoryLedger().also { runBlocking { it.seedPillars(today, goals = true) } }
 
@@ -343,6 +342,19 @@ class PillarsPageTest {
         waitFor("${eur(7_450_00)} covered")
         waitFor("Not covered yet")
         assertEquals(1, count("Add a goal"))
+        assertEquals(0, count("New goal"), "a tap on the card opens the goals, not a new one")
+    }
+
+    @Test fun thePlannedCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
+        stats(pillarsOn(withGoals()), fontScale = 2f)
+        waitFor("Your money in pillars")
+        eachRow { assertEquals(emptyList(), brokenWords()) }
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("What fills it"))
+        waitForIdle()
+        onNodeWithText("What fills it").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("${eur(7_450_00)} of ${eur(21_000_00)}")
+        waitForIdle()
+        assertEquals(emptyList(), brokenWords(), "what fills Planned expenses")
     }
 
     @Test fun withNoGoalsPlannedExpensesOfferToAddOne() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -384,6 +396,7 @@ class PillarsPageTest {
         }
     }
 
+    /** A picture of the page: the worked example, or with the emergency fund [short]; [sheet] opens what fills it. */
     private class Shot(val short: Boolean, val dark: Boolean, val scale: Float, val hidden: Boolean, val sheet: Boolean)
 
     @Test fun screenshots() {

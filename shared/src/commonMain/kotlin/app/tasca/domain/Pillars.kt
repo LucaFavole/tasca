@@ -142,11 +142,16 @@ data class PillarsResult(
     val chosen: PillarTargets = PillarTargets(),
     /** The goals Planned expenses cover, in order, each with what it holds for it: the first in full before the next. */
     val goals: List<CoveredGoal> = emptyList(),
+    /** The goals Planned expenses don't cover: done, or due more than [Pillars.PLANNED_YEARS] years ahead. */
+    val otherGoals: List<Goal> = emptyList(),
 ) {
     /** Everything counted, debts included: the net worth. */
     val totalCents: Long get() = sources.sumOf { it.source.cents }
 
     fun amount(pillar: Pillar): Long = sources.sumOf { it.inPillar[pillar] ?: 0 }
+
+    /** The pillars that fill, in Coletti's order: each one up to the first without a target. */
+    val filling: List<Pillar> get() = PillarTargets.TARGETED.takeWhile { it in targets }
 
     val idleCents: Long get() = sources.sumOf { it.idleCents }
 
@@ -355,6 +360,7 @@ object Pillars {
      * 2. Liquidity, from account cash, the everyday account first, then from cash-like holdings;
      * 3. the emergency fund, from cash-like holdings first, then account cash, the everyday account last;
      * 4. Planned expenses, from the account cash left, then the cash-like holdings left.
+     * A pillar fills only while every pillar before it has a target: months without a monthly spending have none.
      * Accounts come in the order of the list, investment accounts' after every other's. What is left of the cash is
      * idle, never long-term;
      * what is left of every other holding is long-term. One source can end up in several pillars.
@@ -416,9 +422,15 @@ object Pillars {
         }
         take(owed, everydayFirst + cashLike + longTerm) { i, part -> debt[i] += part }
         fun fill(pillar: Pillar, from: List<Int>) = take(targets.getValue(pillar), from) { i, part -> inPillar[i][pillar] = (inPillar[i][pillar] ?: 0) + part }
-        if (Pillar.LIQUIDITY in targets) fill(Pillar.LIQUIDITY, everydayFirst + cashLike)
-        if (Pillar.EMERGENCY in targets) fill(Pillar.EMERGENCY, cashLike + everydayLast)
-        if (Pillar.PLANNED in targets) fill(Pillar.PLANNED, everydayLast + cashLike)
+        // In Coletti's order, a pillar fills only once every pillar before it has a target ([PillarsResult.filling]):
+        // planned expenses never take the cash Liquidity and the emergency fund may need, before their months can be
+        // counted or amounts are typed.
+        val from = mapOf(
+            Pillar.LIQUIDITY to everydayFirst + cashLike,
+            Pillar.EMERGENCY to cashLike + everydayLast,
+            Pillar.PLANNED to everydayLast + cashLike,
+        )
+        for (pillar in PillarTargets.TARGETED.takeWhile { it in targets }) fill(pillar, from.getValue(pillar))
         for (i in longTerm) {
             if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = left[i]
             left[i] = 0
@@ -432,6 +444,7 @@ object Pillars {
             PillarTargets.TARGETED.associateWith { input.targets.margin(it) },
             input.targets,
             covered(planned, inPillar.sumOf { it[Pillar.PLANNED] ?: 0 }),
+            input.goals.filter { it !in planned },
         )
     }
 

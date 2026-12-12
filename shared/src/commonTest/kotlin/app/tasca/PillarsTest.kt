@@ -81,10 +81,6 @@ class PillarsTest {
 
     private fun PillarsResult.amounts() = Pillar.entries.map { amount(it) }
 
-    /**
-     * The plan's worked example: Main pays 85% of the spending, Savings 15% with money moved in every month; a money
-     * market ETF and two equity ETFs bought from Broker, whose cash is all invested; 1.950 € a month; two goals.
-     */
     /** The worked example's goals: the Wedding, 12.000 € by September 2027, then a new car, 9.000 € by June 2028. */
     private val weddingAndCar = listOf(
         Goal(1, "Wedding", 12_000_00, YearMonth(2027, 9), position = 0),
@@ -94,6 +90,10 @@ class PillarsTest {
     /** One goal of [cents], due in a year. */
     private fun goal(cents: Long) = listOf(Goal(1, "Goal", cents, YearMonth(2027, 12)))
 
+    /**
+     * The plan's worked example: Main pays 85% of the spending, Savings 15% with money moved in every month; a money
+     * market ETF and two equity ETFs bought from Broker, whose cash is all invested; 1.950 € a month; two goals.
+     */
     private fun worked(savings: Long = 14_800_00, mm: Fund? = moneyMarket, goals: List<Goal> = weddingAndCar) = PillarsInput(
         accounts = listOf(account(1, "Main", 4_200_00), account(2, "Savings", savings), account(3, "Broker", 25_000_00)),
         holdings = listOf(
@@ -557,7 +557,8 @@ class PillarsTest {
     @Test fun withoutSpendingATypedAmountAndTheGoalsStillHaveTargets() {
         val r = pillars(worked(goals = goal(5_000_00)).copy(spending = null, targets = PillarTargets(liquidity = Target.Amount(4_000_00))))
         assertEquals(mapOf(Pillar.LIQUIDITY to 4_000_00L, Pillar.PLANNED to 5_000_00L), r.targets, "the emergency fund's months need the spending")
-        assertEquals(listOf(4_000_00L, 0L, 5_000_00L, 22_800_00L), r.amounts())
+        assertEquals(listOf(4_000_00L, 0L, 0L, 22_800_00L), r.amounts(), "planned expenses wait for the emergency fund's target")
+        assertEquals(listOf(Pillar.LIQUIDITY), r.filling)
         assertNull(r.status(Pillar.EMERGENCY))
         assertEquals(PillarStatus.InRange, r.status(Pillar.LIQUIDITY))
     }
@@ -674,7 +675,7 @@ class PillarsTest {
         // With the car first, the 7.450 € go to it, and the wedding waits.
         val carFirst = pillars(worked(goals = listOf(weddingAndCar[0].copy(position = 1), weddingAndCar[1].copy(position = 0))))
         assertEquals(listOf("New car" to 7_450_00L, "Wedding" to 0L), carFirst.goals.map { it.goal.name to it.coveredCents })
-        // A car covered in full leaves the rest to the wedding.
+        // A wedding covered in full leaves the rest to the car.
         val more = pillars(worked(savings = 23_800_00))
         assertEquals(listOf(12_000_00L, 4_450_00L), more.goals.map { it.coveredCents })
     }
@@ -698,5 +699,22 @@ class PillarsTest {
         assertEquals(listOf(5_000_00L, 0L), typed.goals.map { it.coveredCents })
         val none = pillars(worked().copy(spending = null))
         assertEquals(listOf(0L, 0L), none.goals.map { it.coveredCents }, "the goals are listed, and wait for a monthly spending")
+    }
+
+    @Test fun withGoalsButNoSpendingPlannedExpensesWaitAndTheCashStaysIdle() {
+        val r = pillars(worked().copy(spending = null))
+        assertEquals(21_000_00, r.targets[Pillar.PLANNED], "the goals are its target")
+        assertEquals(emptyList(), r.filling)
+        assertEquals(0, r.amount(Pillar.PLANNED))
+        assertEquals(25_000_00, r.idleCents, "account cash and the money market fund, as with no goals")
+        assertEquals(listOf(0L, 0L), r.goals.map { it.coveredCents })
+    }
+
+    @Test fun typedAmountsForLiquidityAndTheEmergencyFundLetPlannedExpensesFillWithoutSpending() {
+        val typed = PillarTargets(liquidity = Target.Amount(5_850_00), emergency = Target.Amount(11_700_00))
+        val r = pillars(worked().copy(spending = null, targets = typed))
+        assertEquals(PillarTargets.TARGETED, r.filling)
+        assertEquals(listOf(5_850_00L, 11_700_00L, 7_450_00L, 22_800_00L), r.amounts(), "as with the spending's months, the same amounts")
+        assertEquals(listOf(7_450_00L, 0L), r.goals.map { it.coveredCents })
     }
 }

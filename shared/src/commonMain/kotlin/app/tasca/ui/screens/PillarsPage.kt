@@ -58,9 +58,10 @@ import app.tasca.domain.SourceShare
 import app.tasca.domain.Target
 import app.tasca.ui.AmountsText
 import app.tasca.ui.AppViewModel
+import app.tasca.ui.PLANNED_HINT
 import app.tasca.ui.coveredLine
-import app.tasca.ui.goalCount
 import app.tasca.ui.goalLine
+import app.tasca.ui.plannedBy
 import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
@@ -291,16 +292,15 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoal
 }
 
 /**
- * Under Planned expenses: each goal it covers, in order, with how much of it it holds, and What fills it. With no
- * goals, while they are its target, what it is for and a button to add one.
+ * Under Planned expenses: each goal it covers, in order, with how much of it it holds, and What fills it while it holds
+ * anything. With no goals to cover, while they are its target, what it is for and a button to add one.
  */
 @Composable
 private fun PlannedGoals(r: PillarsResult, hidden: Boolean, onAdd: () -> Unit, onFills: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     if (r.goals.isEmpty() && r.chosen.planned is Target.Goals) {
-        Text("Known costs within 10 years, such as a car or a wedding.", style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text(PLANNED_HINT, style = MaterialTheme.typography.bodyMedium, color = quiet)
         TextButton(onClick = onAdd) { Text("Add a goal") }
-        return
     }
     r.goals.forEachIndexed { i, c ->
         SideBySideOrStacked(
@@ -312,7 +312,7 @@ private fun PlannedGoals(r: PillarsResult, hidden: Boolean, onAdd: () -> Unit, o
             modifier = Modifier.padding(top = if (i == 0) 8.dp else 4.dp).semantics(mergeDescendants = true) {},
         )
     }
-    TextButton(onClick = onFills) { Text("What fills it") }
+    if (r.amount(Pillar.PLANNED) > 0) TextButton(onClick = onFills) { Text("What fills it") }
 }
 
 /**
@@ -345,7 +345,11 @@ private fun Status(r: PillarsResult, pillar: Pillar, amount: Long, target: Long?
         else -> {
             val line = statusLine(r, pillar, hidden).orEmpty()
             when (r.status(pillar)) {
-                is PillarStatus.Under -> Text(line, style = MaterialTheme.typography.labelLarge, color = LocalMoneyColors.current.expense)
+                // Saving towards goals is no shortfall, so their "to go" is in the quiet colour.
+                is PillarStatus.Under -> Text(
+                    line, style = MaterialTheme.typography.labelLarge,
+                    color = if (pillar == Pillar.PLANNED && r.chosen.planned is Target.Goals) quiet else LocalMoneyColors.current.expense,
+                )
                 is PillarStatus.Over -> Text(line, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 PillarStatus.InRange, null -> Row(verticalAlignment = Alignment.CenterVertically) {
                     val good = LocalMoneyColors.current.income
@@ -408,7 +412,11 @@ private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDis
         Text(pillar?.title ?: "Idle cash", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         val caption = when {
             pillar == Pillar.LONG_TERM -> if (hidden) "${r.percents()[pillar.ordinal]}% of what you have" else "${money(total, true)}: what is left"
-            target != null && hidden -> "${percentOf(total, target)}% of " + if (months != null) "$months months" else "its target"
+            target != null && hidden -> "${percentOf(total, target)}% of " + when {
+                months != null -> "$months months"
+                pillar == Pillar.PLANNED && r.chosen.planned is Target.Goals -> "the goals"
+                else -> "its target"
+            }
             target != null -> "${money(total, true)} of ${money(target, true)}" + if (months != null) " · $months months" else ""
             hidden -> null
             else -> money(total, true)

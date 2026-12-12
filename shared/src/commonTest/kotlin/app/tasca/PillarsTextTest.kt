@@ -26,10 +26,12 @@ import app.tasca.domain.Target
 import app.tasca.ui.filledBy
 import app.tasca.ui.goalCount
 import app.tasca.ui.goalLine
+import app.tasca.ui.goalsWait
 import app.tasca.ui.idleLine
 import app.tasca.ui.nextSavings
 import app.tasca.ui.pendingLine
 import app.tasca.ui.pillarWarnings
+import app.tasca.ui.plannedBy
 import app.tasca.ui.places
 import app.tasca.ui.reason
 import app.tasca.ui.sharesLine
@@ -342,5 +344,43 @@ class PillarsTextTest {
         assertEquals("${eur("7.450")} covered", coverText(r.goals[0]))
         assertEquals("Not covered yet", coverText(r.goals[1]))
         assertEquals("Covered", coverText(CoveredGoal(wedding, 12_000_00)))
+    }
+
+    @Test fun plannedExpensesSayWhatTheyCoverOrWhyTheyCoverNothing() {
+        val r = worked()
+        val house = Goal(3, "House", 50_000_00, YearMonth(2040, 1))
+        assertEquals("No goals yet", plannedBy(r, hidden = false))
+        assertEquals("No goals within 10 years", plannedBy(r.copy(otherGoals = listOf(house)), hidden = false))
+        assertEquals("No goals yet", plannedBy(r.copy(otherGoals = listOf(house.copy(done = true))), hidden = false), "a goal done is no goal to come")
+        val wedding = CoveredGoal(Goal(1, "Wedding", 12_000_00, YearMonth(2027, 9)), 0)
+        assertEquals("1 goal", plannedBy(r.copy(goals = listOf(wedding)), hidden = false))
+    }
+
+    @Test fun plannedExpensesUnderTheirGoalsHaveSomeToGoAndUnderATypedAmountAreUnder() {
+        // The worked example with goals of 21.000 €, its 7.450 € of idle cash in them.
+        val goals = worked().let { it.copy(targets = it.targets + (Pillar.PLANNED to 21_000_00L)) }
+        val holding = goals.copy(sources = goals.sources.map { s ->
+            if (s.idleCents > 0) s.copy(inPillar = s.inPillar + (Pillar.PLANNED to s.idleCents), idleCents = 0) else s
+        })
+        assertEquals("${eur("13.550")} to go", statusLine(holding, Pillar.PLANNED, hidden = false))
+        assertEquals("To go", statusLine(holding, Pillar.PLANNED, hidden = true))
+        val typed = holding.copy(chosen = PillarTargets(planned = Target.Amount(21_000_00)))
+        assertEquals("${eur("13.550")} under", statusLine(typed, Pillar.PLANNED, hidden = false))
+        assertEquals("Under", statusLine(typed, Pillar.PLANNED, hidden = true))
+    }
+
+    @Test fun withGoalsButNoTargetsBeforeThemTheGoalsSayWhatTheyWaitFor() {
+        val waiting = Pillars.of(
+            PillarsInput(
+                listOf(account(1, "Main", 4_200_00)), emptyList(), emptyMap(), emptyMap(), null, today,
+                goals = listOf(Goal(1, "Wedding", 12_000_00, YearMonth(2027, 9))),
+            ),
+        )
+        assertEquals(
+            "Covered once Liquidity and the emergency fund have targets: 3 months of expenses, or amounts you type in Targets and choices.",
+            goalsWait(waiting),
+        )
+        assertEquals("Your cash, until the pillars have targets to fill.", idleLine(waiting))
+        assertNull(goalsWait(worked()))
     }
 }
