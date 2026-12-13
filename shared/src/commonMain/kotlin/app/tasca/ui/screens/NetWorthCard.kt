@@ -84,9 +84,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The net worth over time, from the daily points: the [lines] that are on, over the [range] picked, up to today. A day
- * with no point carries the last one forward. A finger along the chart picks a day, and the figures above it are that
- * day's; lifting it goes back to today. With amounts hidden the lines stay, and no amount shows or is read aloud.
+ * The net worth over time, from the daily points: the [lines] that are on, over the [range] picked, up to today. It has
+ * no title, as the page's tab says Net worth. A day with no point carries the last one forward. A finger along the
+ * chart picks a day, and the figures above it are that day's; lifting it goes back to today. With amounts hidden the
+ * lines stay, and no amount shows or is read aloud.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -101,7 +102,7 @@ internal fun NetWorthCard(
     val today = today()
     // Every day recorded: a range is a window on it, so that a new range eases there instead of starting over.
     val all = remember(points, today) { netWorthSeries(points, NetWorthRange.ALL, today) }
-    SectionCard(title = "Net worth") {
+    SectionCard {
         if (all.isEmpty()) {
             Text(EMPTY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SectionCard
@@ -147,10 +148,10 @@ internal fun NetWorthCard(
 /** What the card says before the first point. */
 internal const val EMPTY = "Tasca records your net worth once a day, the first time you open it. The chart starts with the first day recorded."
 
-/** What each line is called on its chip and in the figures above the chart. */
+/** What each line is called on its chip and in the figures above the chart: the whole is the Total, beside its parts. */
 internal val NetWorthLine.label: String
     get() = when (this) {
-        NetWorthLine.NET_WORTH -> "Net worth"
+        NetWorthLine.NET_WORTH -> "Total"
         NetWorthLine.CASH -> "Cash"
         NetWorthLine.INVESTED -> "Invested"
         NetWorthLine.GAIN -> "Gain or loss"
