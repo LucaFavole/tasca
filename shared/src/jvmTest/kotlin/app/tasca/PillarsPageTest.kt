@@ -4,6 +4,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
@@ -132,26 +136,47 @@ class PillarsPageTest {
         stats(pillarsOn())
         waitFor("Your money in pillars")
         waitFor(eur(47_800_00))
-        assertEquals(1, count("Targets use ${eur(1_950_00)} a month: the middle of your last 6 months."))
-        assertEquals(1, count("The first pillars are full: your next savings can go to long-term investing."))
-        assertEquals(0, count("is idle", substring = true), "idle cash is said on its own card, not in a banner")
         val seen = mutableSetOf<String>()
         eachRow {
             onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
                 .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.forEach { seen += it.text }
         }
         for (text in listOf(
-            "Liquidity", "${eur(5_850_00)} in accounts", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
-            "Emergency fund", "Money market ETF · ${eur(5_700_00)} in accounts", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
-            "Planned expenses", "No goals yet",
-            "Long-term", "World ETF · Emerging ETF", eur(22_800_00), "what is left",
+            "Liquidity", eur(5_850_00), "of ${eur(5_850_00)} · 3 months",
+            "Emergency fund", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
+            "Planned expenses", "Known costs within 10 years, such as a car or a wedding.",
+            "Long-term", eur(22_800_00), "what is left",
             "Idle cash", eur(7_450_00), "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
-            "Where each one counts", "Account · Liquidity, Emergency fund, Idle",
+            "Where each one counts", "Targets and choices", "Full",
+        )) assertTrue(text in seen, "\"$text\" is on the page")
+        // The summary keeps the total, the bar and its legend; a card, its figures; where each one counts stays closed.
+        for (gone in listOf("Targets use", "next savings", "short while", "in accounts", "World ETF", "Account ·")) {
+            assertTrue(seen.none { gone in it }, "nothing says \"$gone\"")
+        }
+    }
+
+    @Test fun whereEachOneCountsOpensWithATapAndSaysWhetherItIsOpen() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        stats(pillarsOn())
+        waitFor("Your money in pillars")
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Where each one counts"))
+        fun toggle() = onNode(hasText("Where each one counts") and hasClickAction())
+        toggle().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        toggle().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        assertEquals(0, count("Account · Liquidity, Emergency fund, Idle"), "closed at first")
+        toggle().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Account · Liquidity, Emergency fund, Idle")
+        toggle().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        for (text in listOf(
             "The first account in your list with money, so it is your everyday account: it fills Liquidity first. " +
                 "Pick a default account for expenses in Settings to choose another.",
             "Its fund data says it holds cash (extraETF): it counts in the emergency fund and, once that's full, in planned expenses, never in Liquidity.",
-            "Full",
-        )) assertTrue(text in seen, "\"$text\" is on the page")
+        )) {
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+            assertEquals(1, count(text), text)
+        }
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Where each one counts"))
+        toggle().performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 10_000) { count("Account · Liquidity, Emergency fund, Idle") == 0 }
     }
 
     @Test fun aTapOnAPillarShowsWhatFillsIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -174,18 +199,15 @@ class PillarsPageTest {
         vm.setAmountsHidden(true)
         stats(vm)
         waitFor("Your money in pillars")
-        waitFor("Your emergency fund is short while money is invested.", substring = true)
-        assertEquals(1, count("Your next savings go to your emergency fund."))
         eachRow { assertEquals(0, count("€", substring = true), "no amount on the page") }
-        // The summary, the warning, Liquidity, then the emergency fund.
-        onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+        // The summary, Liquidity, then the emergency fund.
+        onNode(hasScrollToIndexAction()).performScrollToIndex(2)
         waitForIdle()
         onNodeWithText("Emergency fund").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("What fills it")
         assertEquals(0, count("€", substring = true), "no amount in what fills it")
         // 10.350 € of 11.700 €: the money market ETF's 6.000 € and 4.350 € of Savings' 6.000 €, whose other 1.650 € is in Liquidity.
         for (text in listOf("88% of 6 months", "73% of it; the rest is in Liquidity.")) assertEquals(1, count(text), text)
-        assertEquals(1, count("Money market ETF · 42% in accounts"), "the cash part as a share of the pillar")
         onNode(hasText("Money market ETF · counted as cash") and hasText("58%")).assertExists()
         onNode(hasText("Savings · account") and hasText("42%")).assertExists()
     }
@@ -199,34 +221,31 @@ class PillarsPageTest {
         }
     }
 
-    @Test fun aFundThatMayBeCashSaysWhatWouldSettleIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun aFundThatMayBeCashIsAskedAboutInOneLine() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         stats(pillarsOn(ledgerWithASwap()))
-        waitFor("May be cash")
-        for (text in listOf(
-            "EUR Overnight Rate Swap",
-            "Its name says money market, so it may be cash. Update fund data on Investments may settle it, or answer below. Until then it counts as long-term.",
-            "If it is cash, it may fill your emergency fund, so the warning about investing while it is short waits.",
-        )) assertEquals(1, count(text), text)
-        assertEquals(0, count("short while", substring = true), "the warning waits")
+        waitFor("EUR Overnight Rate Swap may be cash")
+        assertEquals(1, count("It's cash"))
+        assertEquals(1, count("It isn't"))
+        for (gone in listOf("Its name says", "may fill", "short while")) assertEquals(0, count(gone, substring = true), gone)
     }
 
     @Test fun answeringThatAFundIsCashSettlesItForEveryAccountHoldingIt() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val ledger = ledgerWithASwap()
         stats(pillarsOn(ledger))
-        waitFor("May be cash")
+        waitFor("may be cash", substring = true)
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("It's cash"))
         onNodeWithText("It's cash").performSemanticsAction(SemanticsActions.OnClick)
-        waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
+        waitUntil(timeoutMillis = 10_000) { count("may be cash", substring = true) == 0 }
         assertEquals(true, runBlocking { ledger.dao.fund("SWAP")!!.typed.cashLike })
     }
 
     @Test fun answeringThatAFundIsntCashKeepsItLongTermAndAsksNoMore() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val ledger = ledgerWithASwap()
         stats(pillarsOn(ledger))
-        waitFor("May be cash")
+        waitFor("may be cash", substring = true)
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("It isn't"))
         onNodeWithText("It isn't").performSemanticsAction(SemanticsActions.OnClick)
-        waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
+        waitUntil(timeoutMillis = 10_000) { count("may be cash", substring = true) == 0 }
         assertEquals(false, runBlocking { ledger.dao.fund("SWAP")!!.typed.cashLike })
     }
 
@@ -238,29 +257,11 @@ class PillarsPageTest {
             }
         }
         stats(pillarsOn(ledger))
-        waitFor("May be cash")
+        waitFor("may be cash", substring = true)
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("It's cash"))
         assertEquals(1, count("It's cash"), "one answer for the fund")
         onNodeWithText("It's cash").performSemanticsAction(SemanticsActions.OnClick)
-        waitUntil(timeoutMillis = 10_000) { count("May be cash") == 0 }
-    }
-
-    /** Two more funds with real-length names in Broker: Long-term's line names two and counts the rest. */
-    @Test fun aLongTermLineOfManyFundsCountsTheRestAndKeepsItsWordsWholeAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
-        val ledger = ledger().also { ledger ->
-            runBlocking {
-                val broker = ledger.dao.accounts().single { it.name == "Broker" }
-                ledger.saveAccount(broker.copy(initialCents = broker.initialCents + 2_000_00))
-                for ((symbol, name) in listOf("EUNK" to "iShares Core MSCI Europe UCITS ETF EUR (Acc)", "XMJP" to "Xtrackers MSCI Japan UCITS ETF 1C")) {
-                    ledger.dao.upsertHolding(Holding(accountId = broker.id, symbol = symbol, name = name, quantity = 10.0, investedCents = 1_000_00))
-                }
-            }
-        }
-        stats(pillarsOn(ledger), fontScale = 2f)
-        waitFor("Your money in pillars")
-        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("and 2 more", substring = true))
-        waitFor("and 2 more", substring = true)
-        eachRow { assertEquals(emptyList(), brokenWords()) }
+        waitUntil(timeoutMillis = 10_000) { count("may be cash", substring = true) == 0 }
     }
 
     @Test fun theMayBeCashCardKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
@@ -270,7 +271,7 @@ class PillarsPageTest {
         var seen = false
         eachRow {
             assertEquals(emptyList(), brokenWords())
-            if (count("May be cash") > 0) seen = true
+            if (count("EUR Overnight Rate Swap may be cash") > 0) seen = true
         }
         assertTrue(seen, "the card was on screen at some row")
     }
@@ -378,7 +379,7 @@ class PillarsPageTest {
         waitFor("Your money in pillars")
         toPlanned()
         for (text in listOf(
-            "of ${eur(21_000_00)}", "${eur(7_450_00)} in accounts · 2 goals", "${eur(13_550_00)} to go",
+            "of ${eur(21_000_00)}", "${eur(13_550_00)} to go",
             "1. Wedding · ${month(WEDDING_IN)}", "${eur(7_450_00)} of ${eur(12_000_00)}",
             "2. New car · ${month(CAR_IN)}", "${eur(0)} of ${eur(9_000_00)}",
         )) waitFor(text)
@@ -495,10 +496,22 @@ class PillarsPageTest {
             val vm = pillarsOn(ledgerWithASwap())
             vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
             stats(vm)
-            waitFor("May be cash")
-            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("May be cash"))
+            waitFor("may be cash", substring = true)
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("may be cash", substring = true))
             waitForIdle()
             png("pillars-pending-${if (dark) "dark" else "light"}")
+        }
+        for (dark in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+            val vm = pillarsOn()
+            vm.setTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
+            stats(vm)
+            waitFor("Your money in pillars")
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Where each one counts"))
+            onNode(hasText("Where each one counts") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("Account · Liquidity, Emergency fund, Idle")
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Account · Liquidity, Emergency fund, Idle"))
+            waitForIdle()
+            png("pillars-where-open-${if (dark) "dark" else "light"}")
         }
         for (dark in listOf(false, true)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
             val vm = AppViewModel(ledger(), tempSettings())

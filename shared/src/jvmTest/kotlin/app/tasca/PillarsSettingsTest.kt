@@ -131,7 +131,6 @@ class PillarsSettingsTest {
         waitFor("${eur(2_500_00)}, as you typed it")
 
         tapIcon("Back")
-        waitFor("Targets use ${eur(2_500_00)} a month, as you typed it.")
         waitFor("of ${eur(7_500_00)} · 3 months")
 
         tap("Targets and choices")
@@ -201,7 +200,7 @@ class PillarsSettingsTest {
         pillarsPage(vm)
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Planned expenses"))
         waitFor("of ${eur(5_000_00)}")
-        assertEquals(0, count("No goals yet"))
+        assertEquals(0, count("Known costs within 10 years, such as a car or a wedding."), "a typed target, no goals to ask for")
     }
 
     @Test fun withoutThreeMonthsOfExpensesATypedTargetStillCounts() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -216,7 +215,6 @@ class PillarsSettingsTest {
         val vm = pillarsOn(ledger)
         vm.setPillarTargets(PillarTargets(liquidity = Target.Amount(4_000_00)))
         pillarsPage(vm)
-        waitFor("Targets in months need 3 full months of expenses, or a monthly spending typed in Targets and choices.")
         waitFor("of ${eur(4_000_00)}")
         assertEquals(1, count("Full"), "Liquidity")
         waitFor("Needs 3 full months of expenses")

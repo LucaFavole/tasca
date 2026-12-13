@@ -23,13 +23,17 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,9 +65,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.PLANNED_HINT
 import app.tasca.ui.coveredLine
 import app.tasca.ui.goalLine
-import app.tasca.ui.plannedBy
 import app.tasca.ui.LocalAmountsHidden
-import app.tasca.ui.filledBy
 import app.tasca.ui.howItFills
 import app.tasca.ui.idleLine
 import app.tasca.ui.leftOutLine
@@ -72,17 +74,11 @@ import app.tasca.ui.whereEachCounts
 import app.tasca.ui.legend
 import app.tasca.ui.money
 import app.tasca.ui.name
-import app.tasca.ui.nextSavings
-import app.tasca.ui.pendingLine
 import app.tasca.ui.percentOf
-import app.tasca.ui.pillarWarnings
 import app.tasca.ui.reason
-import app.tasca.ui.sharesLine
 import app.tasca.ui.sharesSpoken
 import app.tasca.ui.splitLine
 import app.tasca.ui.statusLine
-import app.tasca.ui.targetsBasis
-import app.tasca.ui.warningWaits
 import app.tasca.ui.title
 import app.tasca.ui.components.EmptyHint
 import app.tasca.ui.components.ScrollingSheet
@@ -94,9 +90,9 @@ import app.tasca.ui.components.noDataGrey
 import app.tasca.ui.theme.LocalMoneyColors
 
 /**
- * Coletti's four pillars: where the money is, what needs a look, a card per pillar that opens what fills it, the cash
- * left idle, and where each account and holding counts and why. While amounts are hidden it shows shares only. The
- * pillars are worked out only while this page shows.
+ * Coletti's four pillars, kept short: where the money is, the funds that may be cash, a card per pillar that opens
+ * what fills it, the cash left idle, and, folded away, where each account and holding counts and why. While amounts
+ * are hidden it shows shares only. The pillars are worked out only while this page shows.
  */
 @Composable
 internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues, onSettings: () -> Unit, onGoals: (adding: Boolean) -> Unit) {
@@ -113,11 +109,10 @@ internal fun PillarsPage(vm: AppViewModel, listPadding: PaddingValues, onSetting
             return@LazyColumn
         }
         item { Summary(r, hidden, onSettings) }
-        pillarWarnings(r, hidden).forEach { item { Warning(it) } }
-        if (r.pending.isNotEmpty()) item { Pending(r, vm::setCashLike) }
+        if (r.pendingFunds.isNotEmpty()) item { Pending(r, vm::setCashLike) }
         Pillar.entries.forEach { p -> item(p.name) { PillarCard(r, p, hidden, onGoals) { opened = Opened(p) } } }
         if (r.idleCents > 0) item { IdleCard(r, hidden) { opened = Opened(null) } }
-        item { WhereEachCounts(r) }
+        item("where") { WhereEachCounts(r) }
     }
     val o = opened
     if (o != null && r != null) FillsSheet(r, o.pillar, hidden) { opened = null }
@@ -162,13 +157,9 @@ private fun Summary(r: PillarsResult, hidden: Boolean, onSettings: () -> Unit) {
             Pillar.entries.forEach { Key(pillarColor(it), it.legend) }
             if (r.idleCents > 0) Key(pillarColor(null), "Idle")
         }
-        Spacer(Modifier.height(10.dp))
-        if (hidden) Text(sharesLine(r), style = MaterialTheme.typography.bodyMedium)
-        Text(targetsBasis(r, hidden), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        leftOutLine(r, hidden)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        nextSavings(r, hidden)?.let {
-            Spacer(Modifier.height(6.dp))
-            AmountsText(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        leftOutLine(r, hidden)?.let {
+            Spacer(Modifier.height(10.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // Not a gear: Stats' own opens the app's Settings.
         TextButton(onClick = onSettings, Modifier.padding(top = 4.dp)) { Text("Targets and choices") }
@@ -205,24 +196,14 @@ private fun Key(color: Color, label: String) {
     }
 }
 
-@Composable
-private fun Warning(text: String) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = pillarColor(Pillar.PLANNED).copy(alpha = 0.16f)) {
-        AmountsText(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-/** The holdings that may be money market funds: why, what would settle it, and the warning that waits for them. */
+/** Each fund that may be a money market fund, once however many accounts hold it, with the answer to give. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Pending(r: PillarsResult, onAnswer: (symbol: String, cash: Boolean) -> Unit) {
-    SectionCard(title = "May be cash") {
+    SectionCard {
         r.pendingFunds.forEachIndexed { i, h ->
             Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp)) {
-                Column(Modifier.semantics(mergeDescendants = true) {}) {
-                    Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(pendingLine(h), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("${h.name} may be cash", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 // The answer is kept on the fund, for every account holding it. A screen reader hears which fund each is for.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { onAnswer(h.symbol, true) }, Modifier.semantics { contentDescription = "${h.name}: it's cash" }) {
@@ -234,14 +215,13 @@ private fun Pending(r: PillarsResult, onAnswer: (symbol: String, cash: Boolean) 
                 }
             }
         }
-        warningWaits(r)?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
 /**
- * A pillar: its number, name and what fills it, its amount against its target, a bar and how far it is from full. A
- * tap opens what fills it, except on Planned expenses, where it opens the goals ([onGoals]), its goals listed under it
- * with how much of each it holds, and What fills it has a button of its own.
+ * A pillar: its number and name, its amount against its target, a bar and how far it is from full. What fills it is
+ * a tap away: the card opens it, except on Planned expenses, where the tap opens the goals ([onGoals]), its goals are
+ * listed under it with how much of each it holds, and What fills it has a button of its own.
  */
 @Composable
 private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoals: (adding: Boolean) -> Unit, onOpen: () -> Unit) {
@@ -280,14 +260,7 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoal
                     separator = { Spacer(Modifier.width(12.dp)) },
                     second = {},
                     stackedAlignment = Alignment.End,
-                    lead = {
-                        Column {
-                            Text(pillar.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            val by = if (planned) plannedBy(r, hidden)
-                            else filledBy(r, pillar, hidden) ?: if (pillar == Pillar.LONG_TERM) "Nothing invested yet" else "Nothing yet"
-                            Text(by, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
+                    lead = { Text(pillar.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
                 )
                 Spacer(Modifier.height(10.dp))
                 ShareBar(
@@ -308,13 +281,15 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoal
 
 /**
  * Under Planned expenses: each goal it covers, in order, with how much of it it holds, and What fills it while it holds
- * anything. With no goals to cover, while they are its target, what it is for and a button to add one.
+ * anything. With no goals to cover, while they are its target, what it is for, saying so when the goals there are fall
+ * beyond [Pillars.PLANNED_YEARS] years, and a button to add one.
  */
 @Composable
 private fun PlannedGoals(r: PillarsResult, hidden: Boolean, onAdd: () -> Unit, onFills: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     if (r.goals.isEmpty() && r.chosen.planned is Target.Goals) {
-        Text(PLANNED_HINT, style = MaterialTheme.typography.bodyMedium, color = quiet)
+        val far = if (r.otherGoals.any { !it.done }) "No goals within ${Pillars.PLANNED_YEARS} years. " else ""
+        Text(far + PLANNED_HINT, style = MaterialTheme.typography.bodyMedium, color = quiet)
         TextButton(onClick = onAdd) { Text("Add a goal") }
     }
     r.goals.forEachIndexed { i, c ->
@@ -398,10 +373,27 @@ private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
     }
 }
 
-/** Every account and holding, where it counts and why, so that no choice made by itself is hidden. */
+/**
+ * Every account and holding, where it counts and why, so that no choice made by itself is hidden: one closed row at
+ * the foot of the page, opened with a tap. A screen reader hears it as a button, collapsed or expanded. It closes
+ * again the next time the app opens.
+ */
 @Composable
 private fun WhereEachCounts(r: PillarsResult) {
-    SectionCard(title = "Where each one counts") {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SectionCard {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Where each one counts", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+        }
+        if (!open) return@SectionCard
+        Spacer(Modifier.height(8.dp))
         whereEachCounts(r, withWaiting = false).forEachIndexed { i, row ->
             Column(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 12.dp).semantics(mergeDescendants = true) {}) {
                 Text(row.source.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

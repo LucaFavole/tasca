@@ -199,11 +199,11 @@ class PrivacyModeTest {
     }
 
     /**
-     * Unlike the rest of Stats, the Pillars page hides its amounts: shares only, also in its warning, where the next
-     * savings go, a pillar's shortfall, and what fills the emergency fund, which takes part of an account.
+     * Unlike the rest of Stats, the Pillars page hides its amounts: shares only, also in a pillar's shortfall, where
+     * each one counts, and what fills the emergency fund, which takes part of an account.
      */
     @Test fun thePillarsPageShowsSharesOnly() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-        // The plan's worked example with Savings at 6.000 €: the emergency fund is short while money is invested.
+        // The plan's worked example with Savings at 6.000 €: the emergency fund is short.
         val ledger = inMemoryLedger { _, _ -> error("offline") }.also { runBlocking { it.seedPillars(today(), 6_000_00) } }
         val vm = AppViewModel(ledger, tempSettings())
         vm.setPillars(true)
@@ -212,14 +212,18 @@ class PrivacyModeTest {
         showApp(vm)
         waitFor("Amount hidden")
         openTab("Stats")
-        waitFor("Your emergency fund is short while money is invested.", substring = true)
+        waitFor("Your money in pillars")
         val list = onNode(hasScrollToIndexAction())
         for (i in 0 until list.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount) {
             list.performScrollToIndex(i)
             assertNoAmounts("Stats' Pillars page, row $i")
         }
-        // The summary, the warning, Liquidity, then the emergency fund.
-        list.performScrollToIndex(3)
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Where each one counts"))
+        onNode(hasText("Where each one counts") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Account · Liquidity, Emergency fund", substring = true)
+        assertNoAmounts("Where each one counts")
+        // The summary, Liquidity, then the emergency fund.
+        list.performScrollToIndex(2)
         waitForIdle()
         onNode(hasText("Emergency fund") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         waitFor("What fills it")

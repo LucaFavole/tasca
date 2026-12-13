@@ -29,9 +29,9 @@ import app.tasca.ui.screens.format
  *   - Planned expenses under or over only while its target is an amount typed in the pillars' settings. While it is
  *     the goals, only over: being under while saving towards goals is how it is meant to be, and would come up every
  *     night.
- *   The amount is how far from the target, as [PillarStatus] measures it. While the page holds back its warning
- *   because funds that may be cash could fill what the emergency fund lacks ([PillarsResult.investedWhileShortWaits]),
- *   its being under isn't said either, so that the evening and the page agree.
+ *   The amount is how far from the target, as [PillarStatus] measures it. While funds that may be cash could fill
+ *   what the emergency fund lacks ([PillarsResult.investedWhileShortWaits]), its being under isn't said: the answer
+ *   to "May be cash" on the page may settle it.
  * - While idle cash is worth pointing out ([PillarsResult.idleNotable], as on the page), a line such as "7.450 € of
  *   cash is idle": account cash beyond what the pillars take. Money market funds over the targets make the
  *   emergency fund over instead, and a choice by hand can make any pillar over.
@@ -107,47 +107,6 @@ internal val PillarSource.what: String
 /** [part] as a whole percent of [whole], rounded down so that a pillar short of its target never reads 100%. */
 internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (part.coerceAtLeast(0) * 100 / whole).toInt()
 
-/** What the targets rest on, under the summary; without spending, why there are none. */
-internal fun targetsBasis(r: PillarsResult, hidden: Boolean): String {
-    val s = r.spending ?: return "Targets in months need ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses, or a monthly spending typed in " +
-        "Targets and choices." + if (r.targets.values.none { it > 0 }) " Until then your account cash shows as idle." else ""
-    return when {
-        s.typed && hidden -> "Targets use the monthly spending you typed."
-        s.typed -> "Targets use ${Money.format(s.cents, true)} a month, as you typed it."
-        hidden && s.rentCents > 0 -> "Targets use the middle of your last ${s.months} months of spending without rent, plus your rent on average."
-        hidden -> "Targets use the middle of your last ${s.months} months of spending."
-        s.rentCents > 0 -> "Targets use ${wholeEuros(s.cents)} a month: the middle of your last ${s.months} months without rent, " +
-            "plus ${wholeEuros(s.rentCents)} of rent on average."
-        else -> "Targets use ${wholeEuros(s.cents)} a month: the middle of your last ${s.months} months."
-    }
-}
-
-/** A spending worked out from the expenses, rounded to whole euros: "647 €", never "647,08 €" beside "1.373 €". */
-private fun wholeEuros(cents: Long): String = Money.format((cents + 50).floorDiv(100L) * 100, true)
-
-/** Where the next savings go: the first pillar still short, else long-term; null without targets. */
-internal fun nextSavings(r: PillarsResult, hidden: Boolean): String? {
-    val next = r.next ?: return null
-    if (next == Pillar.LONG_TERM) return "The first pillars are full: your next savings can go to long-term investing."
-    val short = if (hidden) "" else ", ${Money.format(r.short(next), true)} ${if (next == Pillar.PLANNED) "to go" else "short"}"
-    return "Your next savings go to ${next.inSentence}$short."
-}
-
-/** What the page points out above the pillars, most pressing first. Idle cash is said on its own card ([idleLine]). */
-internal fun pillarWarnings(r: PillarsResult, hidden: Boolean): List<String> = buildList {
-    if (r.investedWhileShort) {
-        val short = listOf(Pillar.LIQUIDITY, Pillar.EMERGENCY).filter { r.status(it) is PillarStatus.Under }
-        val who = andList(short.map { it.inSentence }).replaceFirstChar(Char::uppercase)
-        val verb = if (short.size == 1) "is" else "are"
-        val how = if (hidden) "$who $verb short while money is invested."
-        else "$who $verb ${Money.format(short.sumOf { r.short(it) }, true)} short while ${Money.format(r.amount(Pillar.LONG_TERM), true)} is invested."
-        add("$how The pillars fill in order: the first two come before long-term investing.")
-    }
-    if (r.beyondCents > 0) {
-        add(if (hidden) "The first three pillars need more than you have." else "The first three pillars need ${Money.format(r.beyondCents, true)} more than you have.")
-    }
-}
-
 /** What the idle cash card says: with a month of spending or more idle, what to do with it; a smaller leftover doesn't nag. */
 internal fun idleLine(r: PillarsResult): String = when {
     r.filling.none { (r.targets[it] ?: 0) > 0 } -> "Your cash, until the pillars have targets to fill."
@@ -171,30 +130,11 @@ internal fun statusLine(r: PillarsResult, pillar: Pillar, hidden: Boolean): Stri
     null -> null
 }
 
-/** The four pillars' shares of what is sorted, as the summary reads them while amounts are hidden: "12% · 24% · 16% · 48% of what you have." */
-internal fun sharesLine(r: PillarsResult): String {
-    val p = r.percents()
-    val idle = if (p.last() > 0) ", and ${p.last()}% is idle" else ""
-    return p.take(4).joinToString(" · ") { "$it%" } + " of what you have$idle."
-}
-
 /** The four pillars and idle cash, each with its share, for a screen reader on the summary's bar. */
 internal fun sharesSpoken(r: PillarsResult): String {
     val p = r.percents()
     return (Pillar.entries.map { "${it.title} ${p[it.ordinal]}%" } + listOfNotNull(p.last().takeIf { it > 0 }?.let { "Idle cash $it%" })).joinToString(", ")
 }
-
-/** How many goals Planned expenses cover, beside what fills them: "1 goal", "2 goals"; null with none. */
-internal fun goalCount(r: PillarsResult): String? = r.goals.size.takeIf { it > 0 }?.let { if (it == 1) "1 goal" else "$it goals" }
-
-/**
- * Under Planned expenses' name: what fills it and how many goals it covers, or, with nothing of either, that there is
- * no goal within [Pillars.PLANNED_YEARS] years while one not done is further away, else that there are no goals yet.
- */
-internal fun plannedBy(r: PillarsResult, hidden: Boolean): String =
-    listOfNotNull(filledBy(r, Pillar.PLANNED, hidden), goalCount(r)).joinToString(" · ").ifEmpty {
-        if (r.otherGoals.any { !it.done }) "No goals within ${Pillars.PLANNED_YEARS} years" else "No goals yet"
-    }
 
 /**
  * On the goals, while Planned expenses have a target but wait for Liquidity and the emergency fund to have theirs
@@ -230,51 +170,6 @@ internal fun coveredLine(c: CoveredGoal, hidden: Boolean): String =
 internal fun fillers(r: PillarsResult, pillar: Pillar?): List<SourceShare> {
     fun part(s: SourceShare) = if (pillar == null) s.idleCents else s.inPillar[pillar] ?: 0
     return r.sources.filter { part(it) > 0 }.sortedByDescending(::part)
-}
-
-/**
- * What fills [pillar], in a line under its name: the funds by name, largest first and each once, three at most or
- * two and "and N more", then how much of it is account cash, as a share of the pillar while amounts are [hidden].
- * Beside a holding, the share stays between 1% and 99%, so that it never reads as none or all of the pillar.
- */
-internal fun filledBy(r: PillarsResult, pillar: Pillar, hidden: Boolean): String? {
-    val parts = r.sources.filter { (it.inPillar[pillar] ?: 0) > 0 }
-    // A fund held in several accounts is named once, the funds largest first, as the sheet lists them.
-    val held = fillers(r, pillar).filter { it.source is PillarSource.Held }.groupBy { (it.source as PillarSource.Held).symbol }.values
-        .sortedByDescending { shares -> shares.sumOf { it.inPillar[pillar] ?: 0 } }.map { it.first().source.name }
-    val cash = parts.filter { it.source is PillarSource.Cash }.sumOf { it.inPillar[pillar] ?: 0 }
-    val inAccounts = when {
-        cash <= 0 -> null
-        hidden -> Pillars.percents(listOf(cash, r.amount(pillar) - cash)).first().let { if (held.isEmpty()) it else it.coerceIn(1, 99) }.let { "$it% in accounts" }
-        else -> "${Money.format(cash, true)} in accounts"
-    }
-    // Past three funds, the rest are counted, so the line stays short on a phone; the sheet lists them all.
-    val named = if (held.size > 3) listOf("${held[0]}, ${held[1]} and ${held.size - 2} more") else held
-    return (named + listOfNotNull(inAccounts)).joinToString(" · ").ifEmpty { null }
-}
-
-/**
- * What the page says about a [pending] holding, which may be a money market fund: why it might be, that it counts as
- * long-term meanwhile, and what would settle it, the answer under it among them.
- */
-internal fun pendingLine(h: PillarSource.Held): String {
-    val settle = if (Features.investmentBreakdown) "Update fund data on Investments may settle it, or answer below. Until then it counts as long-term."
-    else "Answer below; until then it counts as long-term."
-    return when {
-        // extraETF is sure, so only the user's answer could settle it.
-        h.kind.clue == HoldingKind.Clue.EXTRA_ETF ->
-            "Its name says money market, but extraETF says it isn't, so it counts as long-term unless you answer that it's cash."
-        (h.kind.suggestion as? HoldingKind.Suggestion.CashLike)?.clue == HoldingKind.Clue.YAHOO ->
-            "Yahoo lists it as mostly cash, but for some funds that cash only backs other assets. $settle"
-        else -> "Its name says money market, so it may be cash. $settle"
-    }
-}
-
-/** Under the [PillarsResult.pending] holdings, when the warning about investing while a pillar is short waits for them. */
-internal fun warningWaits(r: PillarsResult): String? {
-    if (!r.investedWhileShortWaits) return null
-    val they = if (r.pendingFunds.count { it.kind.clue != HoldingKind.Clue.EXTRA_ETF } == 1) "it is cash, it" else "they are cash, they"
-    return "If $they may fill your emergency fund, so the warning about investing while it is short waits."
 }
 
 /**

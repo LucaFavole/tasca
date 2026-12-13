@@ -232,30 +232,18 @@ data class PillarsResult(
         get() = amount(Pillar.LONG_TERM) > 0 && (status(Pillar.LIQUIDITY) is PillarStatus.Under || status(Pillar.EMERGENCY) is PillarStatus.Under)
 
     /**
-     * Liquidity or the emergency fund is under its range while money is invested long-term, though the pillars fill
-     * in order: a pillar short by less than its margin isn't worth a warning. Not said while it
-     * [waits][investedWhileShortWaits].
-     */
-    val investedWhileShort: Boolean get() = shortWhileInvested && !investedWhileShortWaits
-
-    /**
-     * [investedWhileShort] would be said, but only the emergency fund is short, and the [pending] holdings that fund
-     * data could still settle are enough to bring it back into range, were they cash. A money market fund never fills
-     * Liquidity and fills the emergency fund first, so only its gap counts. One extraETF already calls something else
-     * doesn't count: extraETF is sure, and only a choice by hand could make it cash.
+     * Liquidity or the emergency fund is under its range while money is invested long-term, but only the emergency
+     * fund is, and the [pending] holdings that fund data could still settle are enough to bring it back into range,
+     * were they cash: the evening reminder doesn't call it under meanwhile. A money market fund never fills Liquidity
+     * and fills the emergency fund first, so only its gap counts. One extraETF already calls something else doesn't
+     * count: extraETF is sure, and only a choice by hand could make it cash.
      */
     val investedWhileShortWaits: Boolean
         get() = shortWhileInvested && status(Pillar.LIQUIDITY) !is PillarStatus.Under &&
             pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= underRange(Pillar.EMERGENCY)
 
-    /** How much more than everything counted the first three pillars need; 0 when there is enough. */
-    val beyondCents: Long get() = (targets.values.sum() - totalCents).coerceAtLeast(0)
-
     /** Idle cash worth pointing out: at least a month of spending. */
     val idleNotable: Boolean get() = spending != null && idleCents > 0 && idleCents >= spending.cents
-
-    /** Where the next savings go: the first of the first three pillars still short, else long-term; null without targets. */
-    val next: Pillar? get() = if (spending == null) null else Pillar.entries.firstOrNull { short(it) > 0 } ?: Pillar.LONG_TERM
 
     /** The four pillars' shares of what is sorted, then idle cash's, in whole percents that add up to 100. */
     fun percents(): List<Int> = Pillars.percents(Pillar.entries.map { amount(it) } + idleCents)
