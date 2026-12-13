@@ -45,6 +45,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
 ### Changed
+- Stats' Net worth chart has no title of its own, which repeated the page's tab. ([#69](https://github.com/LucaFavole/tasca/pull/69))
 - Stats is now two pages, Spending and Net worth, picked at its top as Investments picks Holdings or Breakdown, and it opens on the page last used. The account picker and 3M, 6M, 1Y and Custom are on Spending, the only page they apply to; Net worth shows the chart alone, of all accounts, with its own ranges. A tap changes page and a swipe doesn't, so that it never fights the chart's finger or the iPhone's swipe back. Each page stays where it was scrolled to while the other shows. ([#57](https://github.com/LucaFavole/tasca/pull/57))
 - The Android APK is signed with Tasca's own key, instead of the debug key of the computer that built it. It still installs over the Tasca already on the phone and keeps its data. From Android 9, the phone moves to the new key; Android 8 keeps the old one. ([#56](https://github.com/LucaFavole/tasca/pull/56))
 - The month recap is now a full-screen recap instead of a card at the top of Home. The first time Tasca opens on or after the 1st, last month's recap covers Home, and you swipe or tap through its pages, each only when it has data:
@@ -67,6 +68,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": it shrinks to fit, also on an iPhone SE, while a short one still grows with the text. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Docs, CI and code
+- The iPhone workflow also runs when any Gradle script changes, `app/build.gradle.kts` among them, or the `gradlew` script, as each of them is part of the build that compiles the iPhone's Kotlin. ([#69](https://github.com/LucaFavole/tasca/pull/69))
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
 - A workflow started by hand, iOS .ipa, builds an unsigned `Tasca.ipa` for a real iPhone, and `docs/ios-testing.md` explains how to install it from Windows with Sideloadly and a free Apple Account, without a Mac. ([#47](https://github.com/LucaFavole/tasca/pull/47))
 
