@@ -318,7 +318,7 @@ private fun GoalRow(g: Goal, raised: Boolean, covered: CoveredGoal?, longTerm: B
 
 /**
  * Adds [goal], when its id is 0, or edits it. Save and Mark done are offered once it has a name no other of [goals] has
- * and an amount above zero; Mark done saves the edits too.
+ * and an amount; one that isn't above zero is said under the field on Save. Mark done saves the edits too.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -327,11 +327,16 @@ private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSa
     var name by remember { mutableStateOf(goal.name) }
     var amount by remember { mutableStateOf(if (saved) Money.plain(goal.amountCents) else "") }
     var due by remember { mutableStateOf(goal.due) }
-    val cents = Money.parse(amount.trim())
-    val unreadable = amount.isNotBlank() && cents == null
+    val cents = Money.parse(amount)
+    // Said on Save, or once the entry can't become an amount, never for a lone "," while typing.
+    var tried by remember { mutableStateOf(false) }
+    val showError = amount.isNotBlank() && cents == null && (tried || !Money.mayBecome(amount, signed = false))
     val taken = goals.any { it.id != goal.id && it.name.equals(name.trim(), ignoreCase = true) }
-    val ready = name.isNotBlank() && !taken && cents != null
-    fun edited(done: Boolean) = goal.copy(name = name.trim(), amountCents = cents!!, due = due, done = done)
+    val ready = name.isNotBlank() && !taken && amount.isNotBlank() && !showError
+    fun save(done: Boolean) {
+        if (cents == null) tried = true
+        else onSave(goal.copy(name = name.trim(), amountCents = cents, due = due, done = done))
+    }
 
     ScrollingSheet(onDismiss) {
         Text(if (saved) "Edit goal" else "New goal", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
@@ -341,8 +346,8 @@ private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSa
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
         OutlinedTextField(
-            amount, { amount = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Amount") }, singleLine = true,
-            isError = unreadable, supportingText = if (unreadable) { { Text("Write an amount above zero, such as 12.000") } } else null,
+            amount, { amount = it; tried = false }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Amount") }, singleLine = true,
+            isError = showError, supportingText = if (showError) { { Text("Write an amount above zero, such as 12.000") } } else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
         Text("By", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
@@ -350,10 +355,10 @@ private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSa
         FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             if (saved) {
                 TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { onSave(edited(!goal.done)) }, enabled = ready) { Text(if (goal.done) "Not done yet" else "Mark done") }
+                TextButton(onClick = { save(!goal.done) }, enabled = ready) { Text(if (goal.done) "Not done yet" else "Mark done") }
             }
             TextButton(onClick = onDismiss) { Text("Cancel") }
-            TextButton(onClick = { onSave(edited(goal.done)) }, enabled = ready) { Text("Save") }
+            TextButton(onClick = { save(goal.done) }, enabled = ready) { Text("Save") }
         }
     }
 }

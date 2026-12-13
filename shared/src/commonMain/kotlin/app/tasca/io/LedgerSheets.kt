@@ -314,6 +314,7 @@ object LedgerSheets {
         val accounts = body(sheets, "Accounts", "Account").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val opening = r.getOrNull(1)?.let(::amountOf)
+            if (name.isNotEmpty() && opening == null) problems += "Accounts row ${i + 3}: unreadable amount"
             if (name.isEmpty() || opening == null) null
             else AccountSheetRow(
                 name, opening, r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null },
@@ -325,6 +326,7 @@ object LedgerSheets {
             val paid = r.getOrNull(4)?.let(::amountOf)
             val account = r.getOrNull(0)?.text().orEmpty()
             val symbol = r.getOrNull(1)?.text().orEmpty()
+            if (account.isNotEmpty() && symbol.isNotEmpty() && paid == null) problems += "Investments row ${i + 3}: unreadable amount"
             if (account.isEmpty() || symbol.isEmpty() || qty == null || paid == null) null
             else HoldingSheetRow(
                 account, symbol, r.getOrNull(2)?.text().orEmpty().ifEmpty { symbol }, qty, paid,
@@ -361,9 +363,10 @@ object LedgerSheets {
             val icon = r.getOrNull(3)?.text().orEmpty()
             if (name.isEmpty() || kind == null || color == null || icon.isEmpty()) null else CategorySheetRow(name, kind, color, icon)
         }
-        val budgets = body(sheets, "Budgets", "Category").mapNotNull { r ->
+        val budgets = body(sheets, "Budgets", "Category").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val limit = r.getOrNull(1)?.let(::amountOf)
+            if (name.isNotEmpty() && limit == null) problems += "Budgets row ${i + 3}: unreadable amount"
             if (name.isEmpty() || limit == null || limit <= 0) null else BudgetSheetRow(name, limit)
         }
         val settings = body(sheets, "Settings", "Setting").mapNotNull { r ->
@@ -400,7 +403,7 @@ object LedgerSheets {
         // A row without an order goes where it is in the sheet.
         val goals = body(sheets, "Goals", "Name").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
-            // Read as the Goals screen reads a typed amount: "1.200,50" and "€ 6000" too.
+            // Read as parseAmount reads text: "1.200,50" and "€ 6000" too.
             val amount = r.getOrNull(1)?.let(::amountOf)
             val due = monthOf(r.getOrNull(2) ?: Cell.Empty)
             if (name.isEmpty() || amount == null || amount <= 0 || due == null) {

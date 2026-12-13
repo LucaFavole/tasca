@@ -4,16 +4,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -21,8 +29,10 @@ import androidx.lifecycle.viewModelScope
 import app.tasca.data.Account
 import app.tasca.data.Budget
 import app.tasca.data.CategoryKind
+import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.TxnKind
+import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.screens.AccountsScreen
@@ -33,6 +43,9 @@ import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
+import kotlinx.datetime.yearMonth
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +78,8 @@ class AmountFieldsTest {
 
     private fun account(name: String): Account? = runBlocking { ledger.dao.accounts().firstOrNull { it.name == name } }
 
+    private fun ComposeUiTest.noError(text: String) = onAllNodesWithText(text).assertCountEquals(0)
+
     @Test fun anAccountsBalanceReadsThousandsCentsAndBelowZero() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         show { AccountsScreen(vm, PaddingValues(), {}, {}, {}, {}) }
         waitFor("Account")
@@ -75,26 +90,91 @@ class AmountFieldsTest {
         onNodeWithText("Save").performClick()
         waitStored("5.000 €") { account("Card")?.initialCents == 500_000L }
 
-        for ((typed, cents) in listOf("-1.234,56" to -123_456L, "12,5" to 1_250L, "1000" to 100_000L, "0" to 0L)) {
+        val typed = listOf(
+            "0" to 0L, "-1.234,56" to -123_456L, "12,5" to 1_250L, "1000" to 100_000L, "1,234.56" to 123_456L,
+            "+5" to 500L, "5 000" to 500_000L, "\u20AC 50" to 5_000L, "1.234,56\u00A0\u20AC" to 123_456L,
+        )
+        for ((text, cents) in typed) {
             waitFor("Card")
             onNode(hasClickAction() and hasText("Card")).performClick()
             waitFor("Current balance")
-            type("Current balance", typed)
+            type("Current balance", text)
             onNodeWithText("Save").performClick()
-            waitStored(typed) { account("Card")?.initialCents == cents }
+            waitStored(text) { account("Card")?.initialCents == cents }
         }
 
         onNode(hasClickAction() and hasText("Card")).performClick()
         waitFor("Current balance")
-        type("Current balance", "123456789012345678")
-        waitFor("Write an amount, such as 1.234,56 or -50")
-        onNodeWithText("Save").assertIsNotEnabled()
+        val error = "Write an amount, such as 1.234,56 or -50"
+        for (partial in listOf("-", ",", "-1.")) {
+            type("Current balance", partial)
+            waitForIdle()
+            noError(error)
+            onNodeWithText("Save").assertIsEnabled()
+        }
+        for (bad in listOf("12,345", "1.234.56", "1.234,567", "123456789012345678", "-")) {
+            type("Current balance", bad)
+            onNodeWithText("Save").performClick()
+            waitFor(error)
+            onNodeWithText("Save").assertIsNotEnabled()
+        }
         type("Current balance", "abc")
+        waitFor(error)
         onNodeWithText("Save").assertIsNotEnabled()
         type("Current balance", "")
         onNodeWithText("Save").assertIsEnabled().performClick()
         waitForIdle()
-        assertEquals(0L, account("Card")?.initialCents, "left empty, the balance stays as it was")
+        assertEquals(123_456L, account("Card")?.initialCents, "left empty, the balance stays as it was")
+    }
+
+    @Test fun theSignKeyPutsABalanceBelowZeroWithoutAMinusKey() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        show { AccountsScreen(vm, PaddingValues(), {}, {}, {}, {}) }
+        waitFor("Account")
+        onNode(hasClickAction() and hasText("Account")).performClick()
+        waitFor("New account")
+        type("Name", "Card")
+        // The sign first, then the digits, as on an iPhone's keypad: they go after the sign.
+        val starting = hasSetTextAction() and hasText("Starting balance")
+        onNode(starting).performClick()
+        onNodeWithContentDescription("Change the sign").assertHasClickAction().performClick()
+        onNode(starting).performTextInput("50")
+        onNodeWithText("Save").performClick()
+        waitStored("-50") { account("Card")?.initialCents == -5_000L }
+
+        // Flipped back, the digits stay.
+        onNode(hasClickAction() and hasText("Card")).performClick()
+        waitFor("Current balance")
+        onNodeWithContentDescription("Change the sign").performClick()
+        onNodeWithText("Save").performClick()
+        waitStored("50") { account("Card")?.initialCents == 5_000L }
+    }
+
+    @Test fun savedUntouchedAnAmountStaysAsItWas() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val category = runBlocking { ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE } }
+        runBlocking {
+            ledger.saveAccount(Account(name = "Card", color = 0, initialCents = -123_456))
+            ledger.dao.upsertBudget(Budget(category.id, 123_456))
+            ledger.saveGoal(Goal(name = "Car", amountCents = 1_234_560, due = today().yearMonth.plus(1, DateTimeUnit.YEAR)))
+        }
+        var page by mutableStateOf(0)
+        show {
+            when (page) {
+                0 -> AccountsScreen(vm, PaddingValues(), {}, {}, {}, {})
+                1 -> PlanScreen(vm, {}, {})
+                else -> GoalsScreen(vm, adding = false) {}
+            }
+        }
+        for ((i, row) in listOf("Card", category.name, "Car").withIndex()) {
+            page = i
+            waitFor(row)
+            onNode(hasClickAction() and hasText(row)).performClick()
+            waitFor("Save")
+            onNodeWithText("Save").assertIsEnabled().performClick()
+            waitForIdle()
+        }
+        assertEquals(-123_456L, account("Card")?.initialCents)
+        assertEquals(123_456L, runBlocking { ledger.dao.budgets().single { it.categoryId == category.id }.monthlyCents })
+        assertEquals(1_234_560L, runBlocking { ledger.dao.goals().single().amountCents })
     }
 
     @Test fun aBudgetReadsThousandsAndSavedEmptyGoes() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -103,7 +183,7 @@ class AmountFieldsTest {
         fun budget() = runBlocking { ledger.dao.budgets().firstOrNull { it.categoryId == category.id }?.monthlyCents }
         show { PlanScreen(vm, {}, {}) }
 
-        for ((typed, cents) in listOf("1.200" to 120_000L, "1.234,56" to 123_456L, "12,5" to 1_250L, "1000" to 100_000L)) {
+        for ((typed, cents) in listOf("1.200" to 120_000L, "1.234,56" to 123_456L, "12,5" to 1_250L, "1000" to 100_000L, "1.234,56 \u20AC" to 123_456L)) {
             waitFor(category.name)
             onNode(hasClickAction() and hasText(category.name)).performClick()
             waitFor("Monthly budget · ${category.name}")
@@ -114,11 +194,20 @@ class AmountFieldsTest {
 
         onNode(hasClickAction() and hasText(category.name)).performClick()
         waitFor("Monthly budget · ${category.name}")
-        for (bad in listOf("0", "-50", "123456789012345678")) {
+        val error = "Write an amount above zero, such as 1.200"
+        onNode(hasSetTextAction()).performTextReplacement(",")
+        waitForIdle()
+        noError(error)
+        for (bad in listOf("0", "12,345", "123456789012345678")) {
             onNode(hasSetTextAction()).performTextReplacement(bad)
-            waitFor("Write an amount above zero, such as 1.200")
+            onNodeWithText("Save").performClick()
+            waitFor(error)
             onNodeWithText("Save").assertIsNotEnabled()
         }
+        onNode(hasSetTextAction()).performTextReplacement("-50")
+        waitFor(error)
+        onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals(123_456L, budget(), "nothing unreadable is saved")
         onNode(hasSetTextAction()).performTextReplacement("")
         onNodeWithText("Save").assertIsEnabled().performClick()
         waitStored("removed") { budget() == null }
@@ -128,11 +217,20 @@ class AmountFieldsTest {
         show { GoalsScreen(vm, adding = true) {} }
         waitFor("New goal")
         type("Name", "Car")
-        for (bad in listOf("0", "-5", "123456789012345678")) {
+        val error = "Write an amount above zero, such as 12.000"
+        type("Amount", "")
+        onNodeWithText("Save").assertIsNotEnabled()
+        for (bad in listOf("0", "12,345", "123456789012345678")) {
             type("Amount", bad)
-            waitFor("Write an amount above zero, such as 12.000")
+            waitForIdle()
+            noError(error)
+            onNodeWithText("Save").performClick()
+            waitFor(error)
             onNodeWithText("Save").assertIsNotEnabled()
         }
+        type("Amount", "-5")
+        waitFor(error)
+        assertEquals(emptyList(), runBlocking { ledger.dao.goals() }, "nothing unreadable is saved")
         type("Amount", "5.000")
         onNodeWithText("Save").assertIsEnabled().performClick()
         waitStored("5.000 €") { ledger.dao.goals().singleOrNull()?.amountCents == 500_000L }
@@ -163,10 +261,22 @@ class AmountFieldsTest {
 
         onNodeWithText("Buy more").performClick()
         waitFor("Price per share")
-        for (bad in listOf("abc", "-5", "123456789012345678")) {
+        type("Shares", "1")
+        type("Price per share", "100")
+        type("Fee", ",")
+        waitForIdle()
+        noError("An amount, or 0")
+        for (bad in listOf("12,345", "123456789012345678")) {
+            type("Fee", bad)
+            onNode(hasClickAction() and hasText("Buy")).performClick()
+            waitFor("An amount, or 0")
+            onNode(hasClickAction() and hasText("Buy")).assertIsNotEnabled()
+        }
+        for (bad in listOf("abc", "-5")) {
             type("Fee", bad)
             waitFor("An amount, or 0")
             onNode(hasClickAction() and hasText("Buy")).assertIsNotEnabled()
         }
+        assertEquals(10.0 + 4, runBlocking { ledger.dao.holdings().single().quantity }, "nothing bought with an unreadable fee")
     }
 }

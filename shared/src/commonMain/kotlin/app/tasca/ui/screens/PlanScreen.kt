@@ -182,20 +182,30 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
         val current = budgets.firstOrNull { it.categoryId == c.id }
         var text by remember(c.id) { mutableStateOf(current?.let { Money.plain(it.monthlyCents) } ?: "") }
         // Saved empty, the budget goes, as Remove does.
-        val cents = Money.parse(text.trim())
+        val cents = Money.parse(text)
         val unreadable = text.isNotBlank() && cents == null
+        // Said on Save, or once the entry can't become an amount, never for a lone "," while typing.
+        var tried by remember(c.id) { mutableStateOf(false) }
+        val showError = unreadable && (tried || !Money.mayBecome(text, signed = false))
         AlertDialog(
             onDismissRequest = { budgetFor = null },
             title = { Text("Monthly budget · ${c.name}") },
             text = {
                 OutlinedTextField(
-                    text, { text = it }, singleLine = true, placeholder = { Text("Amount") }, isError = unreadable,
-                    supportingText = if (unreadable) { { Text("Write an amount above zero, such as 1.200") } } else null,
+                    text, { text = it; tried = false }, singleLine = true, placeholder = { Text("Amount") }, isError = showError,
+                    supportingText = if (showError) { { Text("Write an amount above zero, such as 1.200") } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             },
             confirmButton = {
-                TextButton(enabled = !unreadable, onClick = { vm.setBudget(c.id, cents); budgetFor = null }) { Text("Save") }
+                TextButton(enabled = !showError, onClick = {
+                    if (unreadable) {
+                        tried = true
+                    } else {
+                        vm.setBudget(c.id, cents)
+                        budgetFor = null
+                    }
+                }) { Text("Save") }
             },
             dismissButton = {
                 if (current != null) TextButton(onClick = { vm.setBudget(c.id, null); budgetFor = null }) { Text("Remove") }

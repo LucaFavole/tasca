@@ -401,8 +401,9 @@ private fun TradeDialog(
     var taxRate by remember { mutableStateOf(plainDecimal(defaultTaxRate, 2)) }
     var error by remember { mutableStateOf<String?>(null) }
     val buy = side == TradeSide.BUY
-    // Blank is no fee; one written is zero or more.
     val feeCents = Money.parseSigned(fee.ifBlank { "0" })?.takeIf { it >= 0 }
+    var feeTried by remember { mutableStateOf(false) }
+    val feeError = feeCents == null && (feeTried || !Money.mayBecome(fee, signed = false))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (buy) "Buy more" else "Sell", maxLines = 1) },
@@ -419,8 +420,8 @@ private fun TradeDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        fee, { fee = it }, Modifier.weight(1f), label = { Text("Fee") }, singleLine = true, isError = feeCents == null,
-                        supportingText = if (feeCents == null) { { Text("An amount, or 0") } } else null,
+                        fee, { fee = it; feeTried = false }, Modifier.weight(1f), label = { Text("Fee") }, singleLine = true, isError = feeError,
+                        supportingText = if (feeError) { { Text("An amount, or 0") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     if (!buy) OutlinedTextField(
@@ -449,22 +450,24 @@ private fun TradeDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = feeCents != null, onClick = {
+            TextButton(enabled = !feeError, onClick = {
                 val s = number(shares)
                 val p = number(price)
-                val f = feeCents
+                val f = feeCents ?: run {
+                    feeTried = true
+                    return@TextButton
+                }
                 error = when {
                     s == null || s <= 0 -> "Enter the shares"
                     !buy && s > h.quantity + 1e-6 -> "You only have ${plainDecimal(h.quantity)}"
                     p == null || p <= 0 -> "Enter the price"
-                    f == null || f < 0 -> "Enter the fee, or 0"
                     !buy && (number(taxRate) ?: -1.0) !in 0.0..100.0 -> "Enter a tax rate between 0 and 100"
                     else -> null
                 }
                 if (error == null) {
                     val rate = if (buy) 0.0 else number(taxRate)!!
-                    val tax = if (buy) 0 else Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s!!, p!!), s, p, f!!, rate).taxCents
-                    onConfirm(s!!, p!!, f!!, rate, tax)
+                    val tax = if (buy) 0 else Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s!!, p!!), s, p, f, rate).taxCents
+                    onConfirm(s!!, p!!, f, rate, tax)
                 }
             }) { Text(if (buy) "Buy" else "Sell") }
         },

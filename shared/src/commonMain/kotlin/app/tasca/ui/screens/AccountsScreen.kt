@@ -40,8 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.tasca.data.Account
 import app.tasca.data.AccountBalance
 import app.tasca.data.Closing
@@ -326,11 +331,16 @@ private fun AccountDialog(
     var color by remember { mutableStateOf(current?.color ?: Palette.at(0)) }
     var icon by remember { mutableStateOf(current?.icon ?: "wallet") }
     val cashOnly = investedCents > 0
-    var balance by remember { mutableStateOf(current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: "") }
+    // A value with its cursor, so that the sign key can keep the cursor after the sign.
+    var field by remember { mutableStateOf(TextFieldValue(current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: "")) }
+    val balance = field.text
     var styling by remember { mutableStateOf(current == null) }
     // Below zero for a card that owes money; empty keeps the balance, or starts a new account at zero.
     val entered = Money.parseSigned(balance)
     val unreadable = balance.isNotBlank() && entered == null
+    // Said on Save, or once the entry can't become an amount, never for a lone "-" while typing.
+    var tried by remember { mutableStateOf(false) }
+    val showError = unreadable && (tried || !Money.mayBecome(balance, signed = true))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -347,12 +357,18 @@ private fun AccountDialog(
                 if (onTransactions != null) FilledTonalButton(onClick = onTransactions, Modifier.fillMaxWidth()) { Text("See transactions") }
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(
-                    balance, { balance = it },
+                    field, { field = it; tried = false },
                     label = { Text(if (current == null) "Starting balance" else if (cashOnly) "Cash, not invested" else "Current balance") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = unreadable,
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = showError,
+                    // An iPhone's decimal pad has no minus key.
+                    trailingIcon = {
+                        IconButton(onClick = { field = flipSign(field); tried = false }, Modifier.semantics { contentDescription = "Change the sign" }) {
+                            Text("±", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
+                        }
+                    },
                     supportingText = {
                         val plus = "Plus ${money(investedCents)} invested. Changing it corrects the balance without adding a transaction"
-                        if (unreadable) Text("Write an amount, such as 1.234,56 or -50")
+                        if (showError) Text("Write an amount, such as 1.234,56 or -50")
                         else if (cashOnly) AmountsText(plus)
                         else if (current != null) Text("Changing it corrects the balance without adding a transaction")
                     },
@@ -363,11 +379,28 @@ private fun AccountDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !unreadable, onClick = {
+            TextButton(enabled = name.isNotBlank() && !showError, onClick = {
+                if (unreadable) {
+                    tried = true
+                    return@TextButton
+                }
                 val base = current?.toAccount() ?: Account(name = "", color = color)
                 onSave(base.copy(name = name.trim(), color = color, icon = icon), entered)
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** [value] with its minus sign taken away, or put in front, and the cursor where it was among the digits. */
+private fun flipSign(value: TextFieldValue): TextFieldValue {
+    val text = value.text
+    val at = text.length - text.trimStart().length
+    val negative = text.getOrNull(at) == '-' || text.getOrNull(at) == '−'
+    val flipped = if (negative) text.removeRange(at, at + 1) else text.substring(0, at) + "-" + text.substring(at)
+    fun moved(i: Int) = when {
+        negative -> if (i > at) i - 1 else i
+        else -> if (i >= at) i + 1 else i
+    }
+    return TextFieldValue(flipped, TextRange(moved(value.selection.start), moved(value.selection.end)))
 }

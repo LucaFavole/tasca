@@ -10,7 +10,9 @@ import app.tasca.io.LedgerSheets
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DomainTest {
     @Test fun calculatorRespectsPrecedenceAndCommas() {
@@ -85,6 +87,44 @@ class DomainTest {
         assertNull(LedgerSheets.parseAmount("1234.5678"), "money has two decimals at most")
         assertNull(LedgerSheets.parseAmount("123456789012345678"), "no crash past a billion")
         assertNull(LedgerSheets.parseAmount("€"))
+        assertNull(LedgerSheets.parseAmount("12,345"), "a comma before three digits, alone, as a typed amount")
+    }
+
+    @Test fun aPastedAmountReadsWithItsSpacesSymbolAndPlus() {
+        for ((text, cents) in listOf(
+            "1.234,56 €" to 123_456L, "1.234,56\u00A0€" to 123_456L, "€ 50" to 5_000L, "€50" to 5_000L,
+            "5 000" to 500_000L, "5\u202F000" to 500_000L, "5\u00A0000,50" to 500_050L, "+5" to 500L, " 12,5 " to 1_250L,
+        )) {
+            assertEquals(cents, Money.parse(text), text)
+            assertEquals(cents, Money.parseSigned(text), text)
+        }
+        assertEquals(-123_456L, Money.parseSigned("- 1.234,56 €"))
+        assertEquals(-5_000L, Money.parseSigned("€ -50"))
+        for (bad in listOf("++5", "+-5", "-+5", "5+", "5 $", "€")) assertNull(Money.parseSigned(bad), bad)
+    }
+
+    @Test fun aCommaBeforeThreeDigitsGroupsThousandsOnlyBesideAPointForCents() {
+        // "12,345" is more likely a mistyped 12,34 than twelve thousand: a 1000× mistake is the worst outcome.
+        for (bad in listOf("12,345", "1,234", "1,234,567", "0,345", "1.234.56", "1.234,567", "1,234.567", "1.234,5.6")) {
+            assertNull(Money.parse(bad), bad)
+            assertNull(Money.parseSigned(bad), bad)
+        }
+        for ((text, cents) in listOf(
+            "1,234.56" to 123_456L, "1,234,567.89" to 123_456_789L, "1,234.5" to 123_450L,
+            "1.234" to 123_400L, "1.234.567" to 123_456_700L, "1.234.567,8" to 123_456_780L, "12,34" to 1_234L,
+        )) assertEquals(cents, Money.parse(text), text)
+    }
+
+    @Test fun anEntryThatMayStillBecomeAnAmountIsNotYetAnError() {
+        for (partial in listOf("", ",", "1.", "1.234,", "+", " 5 ")) {
+            assertTrue(Money.mayBecome(partial, signed = false), partial)
+            assertTrue(Money.mayBecome(partial, signed = true), partial)
+        }
+        for (partial in listOf("-", "−", "-1,2", "€ -5")) {
+            assertTrue(Money.mayBecome(partial, signed = true), partial)
+            assertFalse(Money.mayBecome(partial, signed = false), "$partial is never above zero")
+        }
+        for (bad in listOf("abc", "5x", "--5", "5-", "1/2")) assertFalse(Money.mayBecome(bad, signed = true), bad)
     }
 
     @Test fun aSignedAmountMayBeZeroOrBelowItAndReadsAsATypedOne() {

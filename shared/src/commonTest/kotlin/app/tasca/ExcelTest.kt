@@ -358,4 +358,20 @@ class ExcelTest {
         assertEquals(listOf(500L), parsed.rows.map { it.amountCents })
         assertEquals(2, parsed.problems.count { "unreadable amount" in it }, parsed.problems.toString())
     }
+
+    @Test fun aSettingsRowWhoseAmountCantBeReadIsAProblemNotASilentSkip() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"), text("09/10/2026", "Casa", "Card", "5")),
+            sheet("Accounts", listOf("Account", "Opening balance"), text("Main", "12,345"), text("Card", "-50")),
+            sheet("Investments", listOf("Account", "Symbol", "Name", "Shares", "Total paid"), text("Main", "VWCE.DE", "All-World", "2", "abc")),
+            sheet("Budgets", listOf("Category", "Monthly budget"), text("Casa", "1.234.56"), text("Spesa", "300")),
+        ))))
+        assertEquals(
+            listOf("Accounts row 3: unreadable amount", "Investments row 3: unreadable amount", "Budgets row 3: unreadable amount"),
+            parsed.problems,
+        )
+        assertEquals(listOf("Card" to -5_000L), parsed.config.accounts.map { it.name to it.openingCents })
+        assertEquals(emptyList(), parsed.config.holdings)
+        assertEquals(listOf(30_000L), parsed.config.budgets.map { it.monthlyCents })
+    }
 }
