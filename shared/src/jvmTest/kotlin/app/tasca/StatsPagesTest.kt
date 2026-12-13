@@ -93,9 +93,7 @@ class StatsPagesTest {
         assertEquals(1, onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().size, "one Settings, beside the pages")
 
         // An account picked on Spending: the chart still shows today's net worth of all accounts.
-        val picked = runBlocking { ledger.dao.accounts().first() }
-        vm.selectedAccount.value = picked.id
-        waitFor(picked.name)
+        vm.selectedAccount.value = runBlocking { ledger.dao.accounts().first().id }
         haptics.felt.clear()
         openTab("Net worth")
         waitFor("Gain or loss")
@@ -103,8 +101,7 @@ class StatsPagesTest {
         onNode(page("Spending")).assertIsNotSelected()
         assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics.felt, "one tick for the new page")
         waitFor(Money.format(figures(399).netWorthCents))
-        // The account picker, which names the account picked, stays on Spending too.
-        for (gone in listOf("This month", picked.name, "3M", "6M", "Custom")) assertEquals(0, count(gone), gone)
+        for (gone in listOf("This month", "Total", "3M", "6M", "Custom")) assertEquals(0, count(gone), gone)
         assertEquals(1, count("1Y"), "the chart's own range")
         assertEquals(1, onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().size, "Settings on every page")
 

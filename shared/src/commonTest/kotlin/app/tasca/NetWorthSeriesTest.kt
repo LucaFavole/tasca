@@ -212,10 +212,10 @@ class NetWorthSeriesTest {
         val lines = setOf(NetWorthLine.NET_WORTH, NetWorthLine.CASH)
         val shown = netWorthDescription(days, lines, hidden = false)
         val hidden = netWorthDescription(days, lines, hidden = true)
-        assertTrue("Total from ${Money.format(100_000)} to ${Money.format(112_000)}, up 12,0%" in shown, shown)
+        assertTrue("Net worth from ${Money.format(100_000)} to ${Money.format(112_000)}, up 12,0%" in shown, shown)
         assertTrue("Cash from ${Money.format(100_000)} to ${Money.format(112_000)}, up 12,0%" in shown, shown)
         assertFalse(Money.symbol() in hidden, hidden)
-        assertTrue(hidden.endsWith(". Total up 12,0%. Cash up 12,0%"), hidden)
+        assertTrue(hidden.endsWith(". Net worth up 12,0%. Cash up 12,0%"), hidden)
         assertEquals(shown.substringBefore(". "), hidden.substringBefore(". "), "the same days")
         assertFalse("Invested" in shown, "only the lines that are on")
     }

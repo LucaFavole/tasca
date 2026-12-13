@@ -33,6 +33,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -116,8 +117,8 @@ class NetWorthChartTest {
 
     private fun ComposeUiTest.count(text: String) = onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    /** The card's chip [label], a range or a line. */
-    private fun ComposeUiTest.chip(label: String) = onNode(hasText(label) and isSelectable())
+    /** The card's chip [label], a range or a line: the last of that name, as the page's own tab is also called Net worth. */
+    private fun ComposeUiTest.chip(label: String) = onAllNodes(hasText(label) and isSelectable()).onLast()
 
     private fun ComposeUiTest.tapChip(label: String) = chip(label).performSemanticsAction(SemanticsActions.OnClick)
 
@@ -136,8 +137,7 @@ class NetWorthChartTest {
         waitFor(Money.format(todays.netWorthCents))
         waitFor(longDate(today))
         assertEquals(1, count("1Y"), "the card's alone: Stats' own months stay on Spending")
-        assertEquals(1, count("Net worth"), "the page's tab alone")
-        assertEquals(2, count("Total"), "the line's chip and its row")
+        assertEquals(3, count("Net worth"), "the page's tab, the line's chip and its row: the card has no title")
         assertEquals(listOf(1, 1, 1), listOf(count("5Y"), count("10Y"), count("All")), "also while the points cover less than five years")
         waitFor(axisDate(all.first().date))
 
@@ -182,7 +182,7 @@ class NetWorthChartTest {
         waitFor(Money.format(todays.cashCents))
         assertEquals(2, count("Cash"), "the chip and its row")
 
-        tapChip("Total")
+        tapChip("Net worth")
         waitUntil { vm.netWorthLines.value == setOf(NetWorthLine.CASH) }
         assertEquals(0, count(Money.format(todays.netWorthCents)))
 

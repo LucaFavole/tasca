@@ -148,10 +148,10 @@ internal fun NetWorthCard(
 /** What the card says before the first point. */
 internal const val EMPTY = "Tasca records your net worth once a day, the first time you open it. The chart starts with the first day recorded."
 
-/** What each line is called on its chip and in the figures above the chart: the whole is the Total, beside its parts. */
+/** What each line is called on its chip and in the figures above the chart. */
 internal val NetWorthLine.label: String
     get() = when (this) {
-        NetWorthLine.NET_WORTH -> "Total"
+        NetWorthLine.NET_WORTH -> "Net worth"
         NetWorthLine.CASH -> "Cash"
         NetWorthLine.INVESTED -> "Invested"
         NetWorthLine.GAIN -> "Gain or loss"
