@@ -68,6 +68,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": it shrinks to fit, also on an iPhone SE, while a short one still grows with the text. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Docs, CI and code
+- The iPhone workflow also runs when any Gradle script changes, `app/build.gradle.kts` among them, or the `gradlew` script, as each of them is part of the build that compiles the iPhone's Kotlin.
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
 
 ## 1.2.4 - 2026-12-07
