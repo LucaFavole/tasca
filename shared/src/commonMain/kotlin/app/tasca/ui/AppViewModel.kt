@@ -12,6 +12,7 @@ import app.tasca.data.Closing
 import app.tasca.data.Fund
 import app.tasca.data.FundRefresh
 import app.tasca.data.FundSource
+import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.ImportResult
 import app.tasca.data.Ledger
@@ -20,6 +21,7 @@ import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.TxnRow
 import app.tasca.data.TypedDetails
+import app.tasca.data.pillars
 import app.tasca.domain.CategoryGuesser
 import app.tasca.domain.LearnedGuesser
 import app.tasca.domain.InsightsCalc
@@ -32,6 +34,12 @@ import app.tasca.domain.monthReview
 import app.tasca.domain.RentChoice
 import app.tasca.domain.lossCategory
 import app.tasca.domain.PastExpense
+import app.tasca.domain.Pillar
+import app.tasca.domain.PillarPrefs
+import app.tasca.domain.Pillars
+import app.tasca.domain.PillarTargets
+import app.tasca.domain.Target
+import app.tasca.domain.PillarsResult
 import app.tasca.domain.StatsRange
 import app.tasca.domain.Money
 import app.tasca.domain.Spoken
@@ -79,6 +87,18 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 enum class HomeView { CATEGORIES, TRANSACTIONS }
+
+/** The pages of Stats, picked on the segmented control at its top. */
+enum class StatsPage(val label: String) {
+    SPENDING("Spending"), NET_WORTH("Net worth"), PILLARS("Pillars");
+
+    /** Whether the page shows: Net worth while the chart is on, Pillars while the four pillars are on ([pillarsOn]). */
+    fun shows(pillarsOn: Boolean): Boolean = when (this) {
+        SPENDING -> true
+        NET_WORTH -> Features.netWorthChart
+        PILLARS -> Features.pillars && pillarsOn
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(private val ledger: Ledger, private val settings: Settings) : ViewModel() {
@@ -202,6 +222,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val recurring = recurringKnown.track(dao.recurringFlow()).state(emptyList())
     val budgetsKnown = Known()
     val budgets = budgetsKnown.track(dao.budgetsFlow()).state(emptyList())
+    val goalsKnown = Known()
+    /** Every goal, done ones too, the most important first. */
+    val goals = goalsKnown.track(dao.goalsFlow()).state(emptyList())
 
     private val _categoryGuesser = MutableStateFlow(LearnedGuesser(CategoryGuesser(), 0))
 
@@ -346,9 +369,6 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** The donut a breakdown widget was showing when it was tapped; the dashboard opens it large and clears this. */
     val chartAskedLarge = MutableStateFlow<BreakdownChart?>(null)
 
-    /** Set when the net worth widget opens the app; Stats scrolls to the Net worth card once it shows, and clears it. */
-    val netWorthAsked = MutableStateFlow(false)
-
     val homeTotalsKnown = Known()
     val homeTotals = homeTotalsKnown.track(
         combine(selectedAccount, homePeriod, homeKind, ::Triple)
@@ -391,6 +411,86 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         _netWorthRange.value = range
         save { it.copy(netWorthRange = range) }
     }
+
+    private val _statsPage = MutableStateFlow(stored.statsPage)
+    /** The Stats page last shown, kept in Settings so that Stats opens on it again. */
+    val statsPage = _statsPage.asStateFlow()
+
+    fun setStatsPage(page: StatsPage) {
+        if (_statsPage.value == page) return
+        _statsPage.value = page
+        save { it.copy(statsPage = page) }
+    }
+
+    private val _pillarsOn = MutableStateFlow(stored.pillars)
+    /** Whether the four pillars are on, as Settings › Four pillars sets them: Stats then has a Pillars page. */
+    val pillarsOn = _pillarsOn.asStateFlow()
+
+    fun setPillars(on: Boolean) {
+        save { it.copy(pillars = on) }
+        _pillarsOn.value = on
+    }
+
+    private val _pillarTargets = MutableStateFlow(stored.pillarTargets)
+    /** The first three pillars' targets and margins, kept in Settings. */
+    val pillarTargets = _pillarTargets.asStateFlow()
+
+    /** Keeps [targets], each one a pillar can't take replaced by its default and each margin within range. */
+    fun setPillarTargets(targets: PillarTargets) {
+        val valid = targets.valid()
+        save { it.copy(pillarTargets = valid) }
+        _pillarTargets.value = valid
+    }
+
+    private val _pillarSpending = MutableStateFlow(stored.pillarSpending)
+    /** The monthly spending typed for the pillars; null while it comes from the expenses. */
+    val pillarSpending = _pillarSpending.asStateFlow()
+
+    /**
+     * Keeps the typed monthly spending; null, nothing above zero, or more than [Target.MAX_AMOUNT], whose months would
+     * overflow, goes back to the one from the expenses.
+     */
+    fun setPillarSpending(cents: Long?) {
+        val typed = cents?.takeIf { it in 1..Target.MAX_AMOUNT }
+        save { it.copy(pillarSpending = typed) }
+        _pillarSpending.value = typed
+    }
+
+    /** Puts an account's cash in a pillar, 1 to 3, leaves it out (0), or lets it sort itself (null). */
+    fun setAccountPillar(id: Long, pillar: Int?) = io { dao.setAccountPillar(id, pillar?.takeIf { it in Pillars.LEAVE_OUT..3 }) }
+
+    /** Puts a holding in a pillar, 1 to 4, leaves it out (0), or lets it sort itself (null). */
+    fun setHoldingPillar(id: Long, pillar: Int?) = io { dao.setHoldingPillar(id, pillar?.takeIf { it in Pillars.LEAVE_OUT..4 }) }
+
+    /** Whether the fund [symbol] counts as cash in the pillars, for every account holding it; null to go by its fund data. */
+    fun setCashLike(symbol: String, cashLike: Boolean?) = io { ledger.setCashLike(symbol, cashLike) }
+
+    /** Every account, holding and fund back to sorting itself, and the monthly spending back to the expenses'. */
+    fun resetPillarChoices() {
+        setPillarSpending(null)
+        io { ledger.resetPillarChoices() }
+    }
+
+    private val _pillarAlerts = MutableStateFlow(stored.pillarAlerts)
+    /** Whether the daily reminder also says when a pillar is out of its range. */
+    val pillarAlerts = _pillarAlerts.asStateFlow()
+
+    fun setPillarAlerts(on: Boolean) {
+        save { it.copy(pillarAlerts = on) }
+        _pillarAlerts.value = on
+    }
+
+    val pillarsKnown = Known()
+    /**
+     * The four pillars, worked out only while the Pillars page, its settings or the goals show them, and again when what
+     * they read changes.
+     * Null, until [pillarsKnown], only means they aren't known yet.
+     */
+    val pillars: StateFlow<PillarsResult?> = pillarsKnown.track(
+        combine(recapDay, combine(_rentChoice, _defaultAccounts, _pillarTargets, _pillarSpending) { rent, defaults, targets, spending ->
+            PillarPrefs(rent, defaults.expense, targets, spending)
+        }, ::Pair).flatMapLatest { (day, prefs) -> dao.pillars(day, prefs) }.flowOn(Dispatchers.Default),
+    ).state(null)
 
     /** How many complete months the Stats averages look back over. */
     val statsRange = MutableStateFlow(StatsRange.last(6))
@@ -482,8 +582,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     suspend fun searchSymbols(query: String): List<SymbolHit> = withContext(Dispatchers.IO) { ledger.yahoo.search(query) }
 
+    /** Saves [h] as edited; where the user put it in the pillars is set apart ([setHoldingPillar]), so it stays. */
     fun saveHolding(h: Holding) {
-        io { dao.upsertHolding(h) }.invokeOnCompletion { refreshQuotes() }
+        io { dao.upsertHolding(h.copy(pillar = dao.holding(h.id)?.pillar)) }.invokeOnCompletion { refreshQuotes() }
     }
     fun deleteHolding(id: Long) = io { dao.deleteHolding(id) }
 
@@ -659,6 +760,17 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         if (cents == null || cents <= 0) dao.deleteBudget(categoryId) else dao.upsertBudget(Budget(categoryId, cents))
     }
 
+    fun saveGoal(g: Goal) = io { if (!ledger.saveGoal(g)) say("A goal called ${g.name.trim()} already exists") }
+
+    /** Puts the goals not done in the order of [ids]; done goals keep their places among them. */
+    fun moveGoals(ids: List<Long>) = io { ledger.moveGoals(ids) }
+
+    /** Deletes [g], offering Undo, which puts it back in its place unless another goal has taken its name meanwhile. */
+    fun deleteGoal(g: Goal) = io {
+        dao.deleteGoal(g.id)
+        messages.tryEmit(Message("Deleted", "Undo") { saveGoal(g) })
+    }
+
     fun eraseAll() = io {
         ledger.eraseAll()
         ledger.ensureSeeded()
@@ -679,9 +791,16 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         val settings = mapOf(
             "currency" to _currency.value, "theme" to _theme.value.name, "colors" to _colors.value.name, "taxRate" to taxRatePct.toString(),
             "reminder" to _reminder.value.toString(), "reminderMinutes" to _reminderMinutes.value.toString(),
+            "pillars" to _pillarsOn.value.toString(),
+            "pillarSpending" to _pillarSpending.value?.toString().orEmpty(),
+            "pillarTargetLiquidity" to _pillarTargets.value.liquidity.encode(),
+            "pillarTargetEmergency" to _pillarTargets.value.emergency.encode(),
+            "pillarTargetPlanned" to _pillarTargets.value.planned.encode(),
+            "pillarMargins" to PillarTargets.TARGETED.joinToString(",") { _pillarTargets.value.margin(it).toString() },
+            "pillarAlerts" to _pillarAlerts.value.toString(),
         )
         val book = ledger.exportBook(_currency.value, settings)
-        if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets and settings")
+        if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets, goals and settings")
     }
 
     /** Settings restored from a backup onto a phone that had no data yet; unknown or broken values are skipped. */
@@ -692,6 +811,22 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         settings["taxRate"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }?.let { taxRatePct = it }
         settings["reminder"]?.toBooleanStrictOrNull()?.let(::setReminder)
         settings["reminderMinutes"]?.toIntOrNull()?.takeIf { it in 0 until 24 * 60 }?.let(::setReminderMinutes)
+        settings["pillars"]?.toBooleanStrictOrNull()?.let(::setPillars)
+        settings["pillarSpending"]?.toLongOrNull()?.let(::setPillarSpending)
+        // Each target and margin on its own, as Settings reads them: one a pillar can't take keeps its default.
+        val margins = settings["pillarMargins"]?.split(',').orEmpty()
+        val current = _pillarTargets.value
+        fun target(p: Pillar, key: String) = settings[key]?.let(Target::decode)?.takeIf { PillarTargets.allows(p, it) } ?: current.of(p)!!
+        setPillarTargets(
+            PillarTargets(
+                target(Pillar.LIQUIDITY, "pillarTargetLiquidity"), target(Pillar.EMERGENCY, "pillarTargetEmergency"),
+                target(Pillar.PLANNED, "pillarTargetPlanned"),
+                PillarTargets.TARGETED.withIndex().associate { (i, p) ->
+                    p to (margins.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 0..PillarTargets.MAX_MARGIN } ?: current.margin(p))
+                },
+            ),
+        )
+        settings["pillarAlerts"]?.toBooleanStrictOrNull()?.let(::setPillarAlerts)
     }
 
     fun exportFileName(): String = "tasca_${today()}.xlsx"
@@ -722,7 +857,11 @@ internal fun importMessage(r: ImportResult, unreadable: Int): String {
         .mapIndexed { i, (n, what) -> if (i == 0) "$n ${if (n == 1) "day" else "days"} $what" else "$n $what" }
         .joinToString(", ")
         .let { if (it.isEmpty()) "" else ". Net worth: $it" }
-    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points"
+    val goals = listOf(r.newGoals to "added", r.replacedGoals to "replaced")
+        .filter { (n, _) -> n > 0 }
+        .joinToString(", ") { (n, what) -> "$n $what" }
+        .let { if (it.isEmpty()) "" else ". Goals: $it" }
+    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points$goals"
 }
 
 /**
@@ -767,10 +906,6 @@ internal fun fundRefreshMessage(r: FundRefresh, funds: List<Fund>, now: Long, da
         if (r.unknownIsin.isNotEmpty()) add("extraETF has no data for the ISIN of ${r.unknownIsin.joinToString()}.")
     }.joinToString(" ")
 }
-
-/** "a", "a and b", "a, b and c". */
-private fun andList(items: List<String>): String =
-    if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
 /** A snackbar line, shown longer when [long]; [action] runs when its [actionLabel] is tapped. */
 class Message(val text: String, val actionLabel: String? = null, val long: Boolean = false, val action: (() -> Unit)? = null) {

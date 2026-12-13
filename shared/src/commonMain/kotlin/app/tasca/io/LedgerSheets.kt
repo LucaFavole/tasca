@@ -9,6 +9,7 @@ import app.tasca.domain.Isin
 import app.tasca.domain.Money
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 
 /** One transaction as it appears in a spreadsheet: accounts and categories by name. */
@@ -24,11 +25,13 @@ data class SheetRow(
     val toAccountCode: String? = null,
 )
 
-/** An account's opening balance, which no transaction carries. */
-data class AccountSheetRow(val name: String, val openingCents: Long, val deleted: Boolean, val code: String? = null)
+/** An account's opening balance, which no transaction carries, its state, and where the user put its cash in the pillars ([pillar], as `Account.pillar`). */
+data class AccountSheetRow(val name: String, val openingCents: Long, val deleted: Boolean, val code: String? = null, val pillar: Int? = null)
 
 data class HoldingSheetRow(
     val account: String, val symbol: String, val name: String, val quantity: Double, val investedCents: Long, val accountCode: String? = null,
+    /** Where the user put it in the pillars, as `Holding.pillar`. */
+    val pillar: Int? = null,
 )
 
 /** A regular payment with accounts and category by name; [posted] keeps a restore from posting past occurrences again. */
@@ -60,6 +63,9 @@ data class BudgetSheetRow(val category: String, val monthlyCents: Long)
 /** One day's net worth point. */
 data class PointSheetRow(val day: LocalDate, val figures: NetWorth)
 
+/** A planned expense; [order] counts from 1, the most important first. */
+data class GoalSheetRow(val name: String, val amountCents: Long, val due: YearMonth, val order: Int, val done: Boolean)
+
 /** Everything a backup holds besides the transactions; empty in files from the previous app. */
 data class Config(
     val accounts: List<AccountSheetRow> = emptyList(),
@@ -71,6 +77,7 @@ data class Config(
     val settings: Map<String, String> = emptyMap(),
     val funds: List<FundSheetRow> = emptyList(),
     val points: List<PointSheetRow> = emptyList(),
+    val goals: List<GoalSheetRow> = emptyList(),
 )
 
 data class ParsedWorkbook(val rows: List<SheetRow>, val problems: List<String>, val config: Config = Config())
@@ -108,8 +115,36 @@ object LedgerSheets {
         TO_CODE("incoming code"),
     }
 
-    private val ACCOUNTS_HEADER = listOf("Account", "Opening balance", "Deleted", "Code")
-    private val HOLDINGS_HEADER = listOf("Account", "Symbol", "Name", "Shares", "Total paid", "Account code")
+    private val ACCOUNTS_HEADER = listOf("Account", "Opening balance", "Deleted", "Code", "Pillar")
+    private val HOLDINGS_HEADER = listOf("Account", "Symbol", "Name", "Shares", "Total paid", "Account code", "Pillar")
+
+    /**
+     * A Pillar column's words, in English only, by the number stored: blank sorts itself, then "Leave out",
+     * "Liquidity", "Emergency fund", "Planned expenses" and "Long-term", read in any case.
+     */
+    private val PILLAR_WORDS = listOf("Leave out", "Liquidity", "Emergency fund", "Planned expenses", "Long-term")
+
+    private fun pillarCell(pillar: Int?): Cell = text(pillar?.let { PILLAR_WORDS.getOrNull(it) })
+
+    /**
+     * A Pillar column's [cell] as stored: null when blank, else the number of its word up to [highest] (3 for an
+     * account, whose cash is never long-term), or [NOT_A_PILLAR] for anything else.
+     */
+    private fun pillarOf(cell: Cell?, highest: Int): Int? {
+        val word = cell?.text().orEmpty()
+        if (word.isEmpty()) return null
+        return PILLAR_WORDS.indexOfFirst { it.equals(word, ignoreCase = true) }.takeIf { it in 0..highest } ?: NOT_A_PILLAR
+    }
+
+    private const val NOT_A_PILLAR = -1
+
+    /** A Cash-like cell: yes or true, no or false, in any case; null when blank, and [unreadable] for anything else. */
+    private fun cashLikeOf(cell: Cell?, unreadable: () -> Unit): Boolean? = when (cell?.text().orEmpty().lowercase()) {
+        "" -> null
+        "yes", "true" -> true
+        "no", "false" -> false
+        else -> null.also { unreadable() }
+    }
 
     private val RECURRING_HEADER = listOf(
         "Name", "Type", "Amount", "Account", "Account code", "To account", "To account code", "Category",
@@ -122,7 +157,7 @@ object LedgerSheets {
      * Read by header: files from before the ISIN have only Symbol and TER %, some with region columns after them,
      * which reading ignores.
      */
-    private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %", "Rejected ISIN")
+    private val FUNDS_HEADER = listOf("Symbol", "ISIN", "TER %", "Rejected ISIN", "Cash-like")
 
     /**
      * The daily net worth points, read by position. The first column is "Day", not "Date", so that versions of the
@@ -130,9 +165,12 @@ object LedgerSheets {
      */
     private val POINTS_HEADER = listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss", "Net worth")
 
+    /** Read by position. "By" is the month, written as 2027-09. */
+    private val GOALS_HEADER = listOf("Name", "Amount", "By", "Order", "Done")
+
     /** Sheets that hold configuration, never transactions, whatever their cells say. */
     private val CONFIG_SHEETS = setOf(
-        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details", "net worth by day",
+        "accounts", "investments", "regular payments", "categories", "budgets", "settings", "fund details", "net worth by day", "goals",
     )
 
     private fun table(name: String, header: List<String>, rows: List<List<Cell>>) =
@@ -171,9 +209,14 @@ object LedgerSheets {
             txnSheet("Expenses", "expenses list", TxnKind.EXPENSE),
             txnSheet("Income", "income list", TxnKind.INCOME),
             transfers,
-            table("Accounts", ACCOUNTS_HEADER, config.accounts.map { listOf(text(it.name), money(it.openingCents), yes(it.deleted), text(it.code)) }),
+            table("Accounts", ACCOUNTS_HEADER, config.accounts.map {
+                listOf(text(it.name), money(it.openingCents), yes(it.deleted), text(it.code), pillarCell(it.pillar))
+            }),
             table("Investments", HOLDINGS_HEADER, config.holdings.map {
-                listOf(text(it.account), text(it.symbol), text(it.name), Cell.Num(it.quantity), money(it.investedCents), text(it.accountCode))
+                listOf(
+                    text(it.account), text(it.symbol), text(it.name), Cell.Num(it.quantity), money(it.investedCents), text(it.accountCode),
+                    pillarCell(it.pillar),
+                )
             }),
             table("Regular payments", RECURRING_HEADER, config.recurring.map {
                 listOf(
@@ -188,11 +231,14 @@ object LedgerSheets {
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
             table("Fund details", FUNDS_HEADER, config.funds.map { f ->
-                listOf(text(f.symbol), text(f.typed.isin), f.typed.terPct.cell(), text(f.typed.rejectedIsin))
+                listOf(text(f.symbol), text(f.typed.isin), f.typed.terPct.cell(), text(f.typed.rejectedIsin), text(f.typed.cashLike?.let { if (it) "yes" else "no" }))
             }),
             table("Net worth by day", POINTS_HEADER, config.points.map {
                 val f = it.figures
                 listOf(Cell.Date(it.day), money(f.cashCents), money(f.investedCents), money(f.gainCents), money(f.netWorthCents))
+            }),
+            table("Goals", GOALS_HEADER, config.goals.map {
+                listOf(text(it.name), money(it.amountCents), text(it.due.toString()), Cell.Num(it.order.toDouble()), yes(it.done))
             }),
         )
     }
@@ -256,15 +302,25 @@ object LedgerSheets {
                 rows += row
             }
         }
-        // A file of net worth days alone has nothing missing.
-        if (rows.isEmpty() && problems.isEmpty() && body(sheets, "Net worth by day", "Day").isEmpty()) problems += "No sheet with a Date column was found"
-        val accounts = body(sheets, "Accounts", "Account").mapNotNull { r ->
+        // A file of net worth days or goals alone has nothing missing.
+        val configOnly = body(sheets, "Net worth by day", "Day").isNotEmpty() || body(sheets, "Goals", "Name").isNotEmpty()
+        if (rows.isEmpty() && problems.isEmpty() && !configOnly) problems += "No sheet with a Date column was found"
+        // A Pillar word that can't be read is reported, and the row is kept, sorting itself.
+        fun pillarAt(sheet: String, i: Int, cell: Cell?, highest: Int): Int? {
+            val pillar = pillarOf(cell, highest)
+            if (pillar == NOT_A_PILLAR) problems += "$sheet row ${i + 3}: pillar unreadable"
+            return pillar.takeUnless { it == NOT_A_PILLAR }
+        }
+        val accounts = body(sheets, "Accounts", "Account").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
             val opening = r.getOrNull(1)?.num()
             if (name.isEmpty() || opening == null) null
-            else AccountSheetRow(name, Money.fromDouble(opening), r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null })
+            else AccountSheetRow(
+                name, Money.fromDouble(opening), r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null },
+                pillarAt("Accounts", i, r.getOrNull(4), 3),
+            )
         }
-        val holdings = body(sheets, "Investments", "Account").mapNotNull { r ->
+        val holdings = body(sheets, "Investments", "Account").mapIndexedNotNull { i, r ->
             val qty = r.getOrNull(3)?.num()
             val paid = r.getOrNull(4)?.num()
             val account = r.getOrNull(0)?.text().orEmpty()
@@ -272,7 +328,7 @@ object LedgerSheets {
             if (account.isEmpty() || symbol.isEmpty() || qty == null || paid == null) null
             else HoldingSheetRow(
                 account, symbol, r.getOrNull(2)?.text().orEmpty().ifEmpty { symbol }, qty, Money.fromDouble(paid),
-                r.getOrNull(5)?.text()?.ifEmpty { null },
+                r.getOrNull(5)?.text()?.ifEmpty { null }, pillarAt("Investments", i, r.getOrNull(6), 4),
             )
         }
         val recurring = body(sheets, "Regular payments", "Name").mapIndexedNotNull { i, r ->
@@ -319,11 +375,15 @@ object LedgerSheets {
         val isinColumn = fundColumns.indexOf("isin")
         val terColumn = fundColumns.indexOf("ter%")
         val rejectedColumn = fundColumns.indexOf("rejectedisin")
+        // Files from before the pillars have no Cash-like column.
+        val cashLikeColumn = fundColumns.indexOfFirst { it == "cash-like" || it == "cashlike" }
         val funds = body(sheets, "Fund details", "Symbol").mapIndexedNotNull { i, r ->
             val symbol = r.getOrNull(0)?.text().orEmpty()
             fun isinAt(column: Int) = r.getOrNull(column)?.text().orEmpty().ifEmpty { null }?.let { Isin.parse(it) ?: it }
             val terCell = r.getOrNull(terColumn) ?: Cell.Empty
-            val typed = TypedDetails(terCell.num(), isinAt(isinColumn), isinAt(rejectedColumn))
+            // An answer that can't be read is reported, and the fund's other details kept.
+            val cashLike = cashLikeOf(r.getOrNull(cashLikeColumn)) { problems += "Fund details row ${i + 3}: cash-like unreadable" }
+            val typed = TypedDetails(terCell.num(), isinAt(isinColumn), isinAt(rejectedColumn), cashLike)
             val valid = symbol.isNotEmpty() && typed.isValid && (typed.terPct != null || terCell.text().isEmpty())
             if (!valid) problems += "Fund details row ${i + 3}: unreadable"
             FundSheetRow(symbol, typed).takeIf { valid }
@@ -337,7 +397,20 @@ object LedgerSheets {
             }
             PointSheetRow(day, NetWorth(Money.fromDouble(cash), Money.fromDouble(invested), Money.fromDouble(gain)))
         }
-        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points))
+        // A row without an order goes where it is in the sheet.
+        val goals = body(sheets, "Goals", "Name").mapIndexedNotNull { i, r ->
+            val name = r.getOrNull(0)?.text().orEmpty()
+            // Read as the Goals screen reads a typed amount: "1.200,50" and "€ 6000" too.
+            val amount = r.getOrNull(1)?.let(::amountOf)
+            val due = monthOf(r.getOrNull(2) ?: Cell.Empty)
+            if (name.isEmpty() || amount == null || amount <= 0 || due == null) {
+                problems += "Goals row ${i + 3}: unreadable"
+                return@mapIndexedNotNull null
+            }
+            val done = r.getOrNull(4)?.text().orEmpty().let { it.equals("yes", ignoreCase = true) || it.equals("true", ignoreCase = true) }
+            GoalSheetRow(name, amount, due, r.getOrNull(3)?.num()?.toInt() ?: (i + 1), done)
+        }
+        return ParsedWorkbook(rows, problems, Config(accounts, holdings, recurring, categories, budgets, settings, funds, points, goals))
     }
 
     private fun Field.matches(s: String) = names.contains(s.trim().lowercase())
@@ -357,6 +430,20 @@ object LedgerSheets {
         is Cell.Text -> parseDate(c.value.trim().split(' ', 'T').first())
         Cell.Empty -> null
     }
+
+    /**
+     * "2027-09" as written, or any date in the month: a spreadsheet turns a retyped "2027-09" into a date. A number is
+     * a date serial only from 2000 on ([FIRST_SERIAL]), so that a year typed alone, such as 2027, is unreadable rather
+     * than a month of 1905.
+     */
+    private fun monthOf(c: Cell): YearMonth? = when (c) {
+        is Cell.Text -> runCatching { YearMonth.parse(c.value.trim()) }.getOrNull() ?: dateOf(c)?.yearMonth
+        is Cell.Num -> c.takeIf { it.value >= FIRST_SERIAL }?.let(::dateOf)?.yearMonth
+        else -> dateOf(c)?.yearMonth
+    }
+
+    /** 1 January 2000 as a spreadsheet's date serial. */
+    private const val FIRST_SERIAL = 36_526.0
 
     private fun amountOf(c: Cell): Long? = when (c) {
         is Cell.Num -> Money.fromDouble(c.value)

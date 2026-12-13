@@ -185,6 +185,7 @@ class MonthRecapTest {
     @Test fun theLossCategoryIsTheExpenseOneTheSalesRecordInto() {
         assertEquals(losses, lossCategory(listOf(expense(2, "Alimentari"), losses)))
         assertEquals("minusvalenze", lossCategory(listOf(losses.copy(name = "minusvalenze")))?.name)
+        assertEquals("Minusvalenze ", lossCategory(listOf(losses.copy(name = "Minusvalenze ")))?.name, "a space typed after the name")
         assertNull(lossCategory(listOf(Category(9, "Minusvalenze", CategoryKind.INCOME, 0, "invest"), expense(2, "Alimentari"))))
     }
 }

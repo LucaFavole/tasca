@@ -1,6 +1,7 @@
 package app.tasca
 
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -8,9 +9,11 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.DEFAULT_REMINDER_MINUTES
@@ -22,6 +25,7 @@ import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,7 +57,7 @@ class ReminderTimeTest {
     @Test fun settingsShowsTheTimeAndOpensItsPicker() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}, onPillars = {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Daily reminder"))
         waitFor("23:00", substring = true)
@@ -73,7 +77,7 @@ class ReminderTimeTest {
     @Test fun theSwitchTurnsTheReminderOffAndItStaysOff() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
-        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}) } } }
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}, onPillars = {}) } } }
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
         onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Daily reminder"))
         val switch = isToggleable() and hasContentDescription("Daily reminder")
@@ -104,6 +108,26 @@ class ReminderTimeTest {
         waitFor("08:00", substring = true)
         onNode(switch).assertIsOn()
         settings.awaitStored { it.reminder }
+    }
+
+    @Test fun thePillarsLineHasASwitchOfItsOwnWhileThePillarsAreOn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val settings = tempSettings()
+        val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
+        setContent { TascaTheme(ThemeMode.LIGHT, vm.colors.value) { Surface { SettingsScreen(vm, NoPlatform, {}, {}, {}, onPillars = {}) } } }
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Four pillars"))
+        assertEquals(0, onAllNodesWithText("Pillars in the daily reminder").fetchSemanticsNodes().size, "only while the pillars are on")
+
+        vm.setPillars(true)
+        waitFor("Pillars in the daily reminder")
+        waitFor("Adds a line when a pillar is out of its range. Needs the daily reminder.")
+        // Its switch: the one whose middle is nearest the row's name.
+        val name = onNodeWithText("Pillars in the daily reminder").fetchSemanticsNode().boundsInRoot.center.y
+        val switches = onAllNodes(isToggleable())
+        val switch = switches[switches.fetchSemanticsNodes().withIndex().minBy { abs(it.value.boundsInRoot.center.y - name) }.index]
+        switch.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 5_000) { vm.pillarAlerts.value }
+        settings.awaitStored { it.pillarAlerts }
     }
 
     /** What the file holds once [done] is true of it: the screens save in the background. */

@@ -250,7 +250,7 @@ class EmptyStatesTest {
         val vm = app()
         val lists = listOf(
             vm.homeTotalsKnown to vm.homeTotals, vm.homeRowsKnown to vm.homeRows, vm.holdingsKnown to vm.holdings,
-            vm.recurringKnown to vm.recurring, vm.budgetsKnown to vm.budgets,
+            vm.recurringKnown to vm.recurring, vm.budgetsKnown to vm.budgets, vm.pillarsKnown to vm.pillars,
         )
         for ((known, _) in lists) assertFalse(known.state.value, "known before any screen watches it")
         for ((known, list) in lists) {

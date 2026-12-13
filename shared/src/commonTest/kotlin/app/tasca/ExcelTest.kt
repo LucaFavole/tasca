@@ -10,6 +10,7 @@ import app.tasca.io.CategorySheetRow
 import app.tasca.io.Cell
 import app.tasca.io.Config
 import app.tasca.io.FundSheetRow
+import app.tasca.io.GoalSheetRow
 import app.tasca.io.HoldingSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.RecurringSheetRow
@@ -17,6 +18,7 @@ import app.tasca.io.Sheet
 import app.tasca.io.SheetRow
 import app.tasca.io.Xlsx
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -41,6 +43,44 @@ class ExcelTest {
         assertEquals(accounts, parsed.config.accounts)
         assertEquals(holdings, parsed.config.holdings)
         assertEquals(rows.size, parsed.rows.size)
+    }
+
+    @Test fun backupKeepsWhereEachAccountAndHoldingCountsInThePillars() {
+        val accounts = listOf(
+            AccountSheetRow("Main", 0, false, "A1"), AccountSheetRow("Savings", 0, false, "A2", 2), AccountSheetRow("Card", 0, false, "A3", 0),
+        )
+        val holdings = listOf(
+            HoldingSheetRow("Broker", "XEON.DE", "Xeon", 1.0, 15_000, "A4", 1),
+            HoldingSheetRow("Broker", "SWDA.MI", "World", 1.0, 15_000, "A4", 4),
+            HoldingSheetRow("Broker", "VWCE.DE", "All-World", 1.0, 15_000, "A4"),
+        )
+        val sheets = LedgerSheets.write(rows, "EUR", Config(accounts, holdings))
+        val accountSheet = sheets.single { it.name == "Accounts" }
+        assertEquals(listOf("Account", "Opening balance", "Deleted", "Code", "Pillar"), accountSheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf("", "Emergency fund", "Leave out"), accountSheet.rows.drop(2).map { (it[4] as Cell.Text).value })
+        assertEquals(listOf("Liquidity", "Long-term", ""), sheets.single { it.name == "Investments" }.rows.drop(2).map { (it[6] as Cell.Text).value })
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(sheets)))
+        assertEquals(accounts, parsed.config.accounts)
+        assertEquals(holdings, parsed.config.holdings)
+    }
+
+    @Test fun aPillarAnAccountCantTakeOrAWordNotKnownIsReportedAndReadsAsAutomatic() {
+        val sheet = Sheet(
+            "Accounts",
+            listOf(
+                listOf(Cell.Text("accounts")),
+                listOf("Account", "Opening balance", "Deleted", "Code", "Pillar").map { Cell.Text(it) },
+                listOf(Cell.Text("Main"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A1"), Cell.Text("Long-term")),
+                listOf(Cell.Text("Savings"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A2"), Cell.Text(" planned EXPENSES ")),
+                listOf(Cell.Text("Card"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A3"), Cell.Text("Pillar 2")),
+                // A row as files from before the pillars have it, four cells long.
+                listOf(Cell.Text("Old"), Cell.Num(0.0), Cell.Text(""), Cell.Text("A4")),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Accounts" } + sheet)))
+        assertEquals(listOf("Accounts row 3: pillar unreadable", "Accounts row 5: pillar unreadable"), parsed.problems)
+        assertEquals(listOf(null, 3, null, null), parsed.config.accounts.map { it.pillar }, "account cash is never long-term")
+        assertEquals(listOf("Main", "Savings", "Card", "Old"), parsed.config.accounts.map { it.name }, "the rows are kept")
     }
 
     @Test fun accountCodesKeepSameNamedAccountsApart() {
@@ -80,13 +120,16 @@ class ExcelTest {
         FundSheetRow("VWCE.DE", TypedDetails(0.19)),
         FundSheetRow("XDWD.DE", TypedDetails(isin = "IE00BJ0KDQ92")),
         FundSheetRow("MWRD.MI", TypedDetails(rejectedIsin = "IE000H7PE775")),
+        FundSheetRow("XEON.DE", TypedDetails(cashLike = true)),
+        FundSheetRow("IBGS.DE", TypedDetails(0.07, cashLike = false)),
     )
 
     @Test fun theFundDetailsSheetHasALiteralHeader() {
         val sheet = LedgerSheets.write(rows, "EUR", Config(funds = funds)).single { it.name == "Fund details" }
-        assertEquals(listOf("Symbol", "ISIN", "TER %", "Rejected ISIN"), sheet.rows[1].map { (it as Cell.Text).value })
-        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2), Cell.Text("")), sheet.rows[2])
-        assertEquals(listOf(Cell.Text("MWRD.MI"), Cell.Text(""), Cell.Empty, Cell.Text("IE000H7PE775")), sheet.rows[5])
+        assertEquals(listOf("Symbol", "ISIN", "TER %", "Rejected ISIN", "Cash-like"), sheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf(Cell.Text("SWDA.MI"), Cell.Text("IE00B4L5Y983"), Cell.Num(0.2), Cell.Text(""), Cell.Text("")), sheet.rows[2])
+        assertEquals(listOf(Cell.Text("MWRD.MI"), Cell.Text(""), Cell.Empty, Cell.Text("IE000H7PE775"), Cell.Text("")), sheet.rows[5])
+        assertEquals(listOf("yes", "no"), sheet.rows.drop(6).map { (it[4] as Cell.Text).value })
     }
 
     @Test fun backupKeepsFundDetails() {
@@ -117,6 +160,29 @@ class ExcelTest {
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + old)))
         assertEquals(emptyList(), parsed.problems)
         assertEquals(listOf(FundSheetRow("SWDA.MI", TypedDetails(0.2, "IE00B4L5Y983"))), parsed.config.funds)
+    }
+
+    @Test fun theCashLikeColumnTakesTrueAndFalseAndReportsAWordItDoesntKnow() {
+        val sheet = Sheet(
+            "Fund details",
+            listOf(
+                listOf(Cell.Text("fund details")),
+                listOf("Symbol", "ISIN", "TER %", "Rejected ISIN", "Cash like").map { Cell.Text(it) },
+                listOf(Cell.Text("XEON.DE"), Cell.Text(""), Cell.Empty, Cell.Text(""), Cell.Text("TRUE")),
+                listOf(Cell.Text("IBGS.DE"), Cell.Text(""), Cell.Num(0.07), Cell.Text(""), Cell.Text("false")),
+                listOf(Cell.Text("SWDA.MI"), Cell.Text(""), Cell.Num(0.2), Cell.Text(""), Cell.Text("maybe")),
+            ),
+        )
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR").filterNot { it.name == "Fund details" } + sheet)))
+        assertEquals(listOf("Fund details row 5: cash-like unreadable"), parsed.problems)
+        assertEquals(
+            listOf(
+                FundSheetRow("XEON.DE", TypedDetails(cashLike = true)), FundSheetRow("IBGS.DE", TypedDetails(0.07, cashLike = false)),
+                FundSheetRow("SWDA.MI", TypedDetails(0.2)),
+            ),
+            parsed.config.funds,
+            "the fund's other details are kept",
+        )
     }
 
     @Test fun aFileWithTheOldRegionColumnsReadsItsTer() {
@@ -187,5 +253,75 @@ class ExcelTest {
         val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(funds = bad)))))
         assertEquals(listOf("Fund details row 3: unreadable"), parsed.problems)
         assertEquals(listOf(funds[1]), parsed.config.funds)
+    }
+
+    @Test fun theGoalsSheetHasALiteralHeaderAndItsMonthAsText() {
+        val goals = listOf(GoalSheetRow("Wedding", 1_200_000, YearMonth(2027, 9), 1, false), GoalSheetRow("Sofa", 80_050, YearMonth(2026, 3), 2, true))
+        val sheet = LedgerSheets.write(rows, "EUR", Config(goals = goals)).single { it.name == "Goals" }
+        assertEquals(listOf("Name", "Amount", "By", "Order", "Done"), sheet.rows[1].map { (it as Cell.Text).value })
+        assertEquals(listOf(Cell.Text("Sofa"), Cell.Num(800.5), Cell.Text("2026-03"), Cell.Num(2.0), Cell.Text("yes")), sheet.rows[3])
+    }
+
+    @Test fun backupKeepsGoalsAndAGoalNamedDateIsNoTransaction() {
+        val goals = listOf(GoalSheetRow("Date", 1_200_000, YearMonth(2027, 9), 1, false), GoalSheetRow("Sofa", 80_050, YearMonth(2026, 3), 2, true))
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR", Config(goals = goals)))))
+        assertEquals(emptyList(), parsed.problems)
+        assertEquals(goals, parsed.config.goals)
+        assertEquals(rows.size, parsed.rows.size)
+    }
+
+    @Test fun aGoalsMonthIsReadFromADateAndARowWithoutAnOrderGoesWhereItIs() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(Sheet(
+            "Goals",
+            listOf(
+                listOf(Cell.Text("Name"), Cell.Text("Amount"), Cell.Text("By"), Cell.Text("Order"), Cell.Text("Done")),
+                listOf(Cell.Text("Car"), Cell.Num(9_000.0), Cell.Date(LocalDate(2028, 6, 1)), Cell.Num(2.0)),
+                listOf(Cell.Text("Bike"), Cell.Text("1200,50"), Cell.Text("15/03/2029")),
+            ),
+        )))))
+        assertEquals(emptyList(), parsed.problems, "a file of goals alone has nothing missing")
+        assertEquals(
+            listOf(GoalSheetRow("Car", 900_000, YearMonth(2028, 6), 2, false), GoalSheetRow("Bike", 120_050, YearMonth(2029, 3), 2, false)),
+            parsed.config.goals,
+        )
+    }
+
+    @Test fun aGoalWithoutANameAnAmountAboveZeroOrAMonthIsReported() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(Sheet(
+            "Goals",
+            listOf(
+                listOf(Cell.Text("goals")),
+                listOf(Cell.Text("Name"), Cell.Text("Amount"), Cell.Text("By"), Cell.Text("Order"), Cell.Text("Done")),
+                listOf(Cell.Text(""), Cell.Num(100.0), Cell.Text("2027-01")),
+                listOf(Cell.Text("Zero"), Cell.Num(0.0), Cell.Text("2027-01")),
+                listOf(Cell.Text("Soon"), Cell.Num(100.0), Cell.Text("soon")),
+                listOf(Cell.Text("Fine"), Cell.Num(100.0), Cell.Text("2027-01"), Cell.Num(1.0), Cell.Text("yes")),
+            ),
+        )))))
+        assertEquals(listOf("Goals row 3: unreadable", "Goals row 4: unreadable", "Goals row 5: unreadable"), parsed.problems)
+        assertEquals(listOf(GoalSheetRow("Fine", 10_000, YearMonth(2027, 1), 1, true)), parsed.config.goals)
+    }
+
+    @Test fun aYearTypedAloneIsUnreadableAndAnAmountAndDoneReadAsTyped() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(Sheet(
+            "Goals",
+            listOf(
+                listOf(Cell.Text("goals")),
+                listOf(Cell.Text("Name"), Cell.Text("Amount"), Cell.Text("By"), Cell.Text("Order"), Cell.Text("Done")),
+                listOf(Cell.Text("Year"), Cell.Num(100.0), Cell.Num(2027.0)),
+                listOf(Cell.Text("Italian"), Cell.Text("1.200,50"), Cell.Text("2027-01"), Cell.Num(1.0), Cell.Text("TRUE")),
+                listOf(Cell.Text("Euro"), Cell.Text("€ 6000"), Cell.Text("2027-02"), Cell.Num(2.0), Cell.Text("Yes")),
+                listOf(Cell.Text("Serial"), Cell.Num(500.0), Cell.Num(46_388.0), Cell.Num(3.0), Cell.Text("no")),
+            ),
+        )))))
+        assertEquals(listOf("Goals row 3: unreadable"), parsed.problems)
+        assertEquals(
+            listOf(
+                GoalSheetRow("Italian", 120_050, YearMonth(2027, 1), 1, true),
+                GoalSheetRow("Euro", 600_000, YearMonth(2027, 2), 2, true),
+                GoalSheetRow("Serial", 50_000, YearMonth(2027, 1), 3, false),
+            ),
+            parsed.config.goals,
+        )
     }
 }

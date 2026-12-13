@@ -38,8 +38,9 @@ const val MASK = "****"
 
 /**
  * Whether what you have and what you earn is hidden: the Net worth, the Total, the balances on Accounts, the month's
- * expenses and income, the investments and the net worth chart in Stats. The default expense account's balance, single
- * transactions, budgets, regular payments and the rest of Stats always show. [TascaUi] provides it from Settings, and [ShowAmounts] turns it off for an edit screen.
+ * expenses and income, the investments, and in Stats the net worth chart and the Pillars page. The default expense
+ * account's balance, single transactions, budgets, regular payments and the rest of Stats always show. [TascaUi]
+ * provides it from Settings, and [ShowAmounts] turns it off for an edit screen.
  */
 val LocalAmountsHidden = staticCompositionLocalOf { false }
 

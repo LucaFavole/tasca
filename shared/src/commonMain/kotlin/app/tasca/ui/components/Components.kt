@@ -22,7 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +40,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -380,4 +384,25 @@ fun LegendRow(icon: String?, color: Color, name: String, pct: Int?, amount: Long
         if (pct != null) Text("$pct%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         MoneyText(amount, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/**
+ * The word on a segmented button. At large text a word too wide for its button shrinks instead of breaking across two
+ * lines, down to 9 dp at any text scale. Material puts the check mark and an 8 dp gap beside the [selected] word but
+ * offers the word the whole width, so the selected word is given only what they leave.
+ */
+@Composable
+fun SegmentLabel(label: String, selected: Boolean) {
+    val smallest = with(LocalDensity.current) { 9.dp.toSp() }
+    Text(
+        label,
+        Modifier.layout { measurable, constraints ->
+            val beside = if (selected && constraints.hasBoundedWidth) (SegmentedButtonDefaults.IconSize + 8.dp).roundToPx() else 0
+            val room = (constraints.maxWidth - beside).coerceAtLeast(0)
+            val placeable = measurable.measure(constraints.copy(minWidth = minOf(constraints.minWidth, room), maxWidth = room))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        },
+        maxLines = 1, softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = LocalTextStyle.current.fontSize),
+    )
 }

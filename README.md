@@ -19,8 +19,10 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - Expenses and income with a category and a note. The keypad also works as a calculator, so it takes `12,50+3×2`.
 - Home shows the expenses and income of a month, or of a week, a year or all time, by category or as a list of transactions. You can search notes, categories and accounts. Swipe a transaction away to delete it, and Undo brings it back.
 - Plan holds your regular payments and monthly budgets. A regular payment is recorded when it falls due: when you open the app, and on Android also at 23:00.
-- Stats covers a range of months: income and expenses, saving rate, how long your cash would last, what each category cost in the month you tap, and a category's history month by month.
-- At the end of Stats, a chart of your net worth over time from the daily record: net worth, cash, invested and gain or loss, each turned on or off, over the last year, 5 or 10 years or all of it. A finger along the chart shows each day's figures.
+- Stats has two pages, picked at its top, and opens on the one you used last. A third, Pillars, comes with Settings › Four pillars.
+- Spending covers a range of months, for all accounts or one: income and expenses, saving rate, how long your cash would last, what each category cost in the month you tap, and a category's history month by month.
+- Net worth is a chart of your net worth over time from the daily record: net worth, cash, invested and gain or loss, each turned on or off, over the last year, 5 or 10 years or all of it. A finger along the chart shows each day's figures.
+- Pillars sorts your money into Paolo Coletti's four pillars by itself: liquidity, an emergency fund, planned expenses and long-term investments. It starts from your default account for expenses, keeps investment accounts' cash for last, reads what each fund holds, and says why for each one.
 
 **Quick entry**
 - Voice entry in Italian, through the phone's speech recognizer.
@@ -38,7 +40,7 @@ Tasca is written in Kotlin Multiplatform. Android and iPhone share the data, the
 - iPhone: quick add, balance, recent activity, investment breakdown and net worth widgets, an Add expense control, and Siri shortcuts for a new expense and for voice entry.
 
 **Your data**
-- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
+- Export everything to Excel as a backup: transactions, accounts with their opening balances, categories, regular payments, budgets, goals, investments, the daily net worth record and settings. Import brings back a Tasca backup, or reads expenses, income and transfers from another spreadsheet.
 - Edit categories: names, icons and colours.
 - Colour themes: Violet, Tasca, Professional, Forest, Graphite, Wallpaper (Android only) and Midnight.
 - The app currency sets how amounts are shown. Holdings priced in another currency are converted into it at Yahoo's exchange rate.
@@ -65,7 +67,9 @@ You need JDK 17 or newer and the Android SDK with platform 37. Point Gradle at t
 ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk, minified
 ```
 
-Release builds are signed with the debug key for now. A published release needs its own signing key.
+Release builds are signed with Tasca's own key, which only the project owner holds. Without it, they are signed with your machine's debug key, and the build warns. "The signing key" in `docs/release.md` explains the key and its rotation from the debug key.
+
+Once a phone runs a release signed with Tasca's key, a debug build no longer installs over it on Android 9 and later: the install fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. It installs only after Tasca is uninstalled, and uninstalling deletes Tasca's data, so export to Excel before any uninstall.
 
 To run the tests:
 

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tasca.Features
 import app.tasca.data.TxnKind
 import androidx.compose.material.icons.outlined.Check
 import app.tasca.data.Account
@@ -104,7 +105,7 @@ fun SubScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onCategories: () -> Unit, onRecap: () -> Unit, onPillars: () -> Unit) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()
@@ -122,6 +123,8 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
     val vibration by vm.vibration.collectAsStateWithLifecycle()
     val recapOn by vm.monthRecap.collectAsStateWithLifecycle()
+    val pillarsOn by vm.pillarsOn.collectAsStateWithLifecycle()
+    val pillarAlerts by vm.pillarAlerts.collectAsStateWithLifecycle()
     val rent by vm.rentCategory.collectAsStateWithLifecycle()
     val rentKnown by vm.rentCategoryKnown.state.collectAsStateWithLifecycle()
     val lastRecap by vm.lastRecap.collectAsStateWithLifecycle()
@@ -182,7 +185,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                 SectionCard(title = "Privacy") {
                     ListItem(
                         headlineContent = { Text("Hide amounts") },
-                        supportingContent = { Text("Shows asterisks in place of your total, your balances, the month's totals and your investments. Your default expense account's balance, single transactions, budgets and Stats stay visible.") },
+                        supportingContent = { Text("Shows asterisks in place of your total, your balances, the month's totals and your investments. Your default expense account's balance, single transactions, budgets and Stats stay visible, except the net worth chart, the pillars and the pillars line in the daily reminder.") },
                         trailingContent = { Switch(amountsHidden, vm::setAmountsHidden) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
@@ -212,6 +215,28 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                             ),
                         )
                     }
+                }
+            }
+            if (Features.pillars) item {
+                SectionCard(title = "Pillars") {
+                    ListItem(
+                        headlineContent = { Text("Four pillars") },
+                        supportingContent = {
+                            Text(
+                                "Sort your money into liquidity, an emergency fund, planned expenses and long-term investments, " +
+                                    "as Paolo Coletti suggests. Off: Stats has no Pillars page.",
+                            )
+                        },
+                        trailingContent = { Switch(pillarsOn, vm::setPillars) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    if (pillarsOn) ListItem(
+                        headlineContent = { Text("Pillars in the daily reminder") },
+                        supportingContent = { Text("Adds a line when a pillar is out of its range. Needs the daily reminder.") },
+                        trailingContent = { Switch(pillarAlerts, vm::setPillarAlerts) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    if (pillarsOn) NavRow("Targets and choices", "Monthly spending, targets and margins", onPillars)
                 }
             }
             item {
@@ -392,7 +417,7 @@ private fun ThemePicker(selected: ColorTheme, onPick: (ColorTheme) -> Unit) {
 }
 
 @Composable
-private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
+internal fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },

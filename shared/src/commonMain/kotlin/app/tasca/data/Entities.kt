@@ -13,6 +13,7 @@ import app.tasca.domain.Frequency
 import app.tasca.domain.Isin
 import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,6 +35,11 @@ data class Account(
     val deleted: Boolean = false,
     /** Short id like "A3" that never changes, written to backups so two accounts with the same name never mix. */
     @ColumnInfo(defaultValue = "") val code: String = "",
+    /**
+     * Where the user put this account's cash in the pillars: null to sort it automatically, 0 to leave it out, or a
+     * pillar's number, 1 to 3. Never 4: account cash is never long-term.
+     */
+    val pillar: Int? = null,
 )
 
 @Entity(tableName = "category", indices = [Index(value = ["kind", "name"], unique = true)])
@@ -123,6 +129,21 @@ data class Budget(
     val monthlyCents: Long,
 )
 
+/**
+ * A planned expense: [amountCents] to have by [due]. Goals come in [position] order, the most important first. A [done]
+ * goal keeps its position, so marking it not done puts it back where it was. Backups find a goal by its name, so no two
+ * goals share one in any case.
+ */
+@Entity(tableName = "goal")
+data class Goal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amountCents: Long,
+    val due: YearMonth,
+    val position: Int = 0,
+    val done: Boolean = false,
+)
+
 /** Shares of one instrument held in an account. [investedCents] is what was paid in total, in the app currency. */
 @Entity(
     tableName = "holding",
@@ -136,6 +157,8 @@ data class Holding(
     val name: String,
     val quantity: Double,
     val investedCents: Long,
+    /** Where the user put this holding in the pillars: null to sort it automatically, 0 to leave it out, or 1 to 4. */
+    val pillar: Int? = null,
 ) {
     /** The market value in the app currency at [quote], or the cost while there is no price. */
     fun valueCents(quote: Quote?): Long = quote?.valueCents(quantity) ?: investedCents
@@ -277,15 +300,22 @@ data class TopHolding(val name: String, val isin: String?, val weight: Double)
  * What the user typed or picked for an instrument: the TER from its factsheet and its ISIN. [rejectedIsin] is a
  * matched ISIN the user said is another fund; no update matches it again.
  */
-data class TypedDetails(val terPct: Double? = null, val isin: String? = null, val rejectedIsin: String? = null) {
+data class TypedDetails(
+    val terPct: Double? = null,
+    val isin: String? = null,
+    val rejectedIsin: String? = null,
+    /** Whether the user counts this fund as cash for the pillars: null to go by its fund data. Once per fund. */
+    val cashLike: Boolean? = null,
+) {
     /** No TER, or a [isTer] one; each ISIN absent or valid in capitals. */
     val isValid: Boolean get() =
         (terPct == null || isTer(terPct)) && (isin == null || Isin.isValid(isin)) && (rejectedIsin == null || Isin.isValid(rejectedIsin))
 
-    val isEmpty: Boolean get() = terPct == null && isin == null && rejectedIsin == null
+    val isEmpty: Boolean get() = terPct == null && isin == null && rejectedIsin == null && cashLike == null
 
     /** These details, with each one left blank here taken from [other]. */
-    fun orElse(other: TypedDetails) = TypedDetails(terPct ?: other.terPct, isin ?: other.isin, rejectedIsin ?: other.rejectedIsin)
+    fun orElse(other: TypedDetails) =
+        TypedDetails(terPct ?: other.terPct, isin ?: other.isin, rejectedIsin ?: other.rejectedIsin, cashLike ?: other.cashLike)
 
     companion object {
         /** A yearly cost in percent a fund can have: 0 to 20. Anything else is a typo or a broken answer. */
@@ -302,8 +332,10 @@ data class AccountBalance(
     val deleted: Boolean,
     val code: String,
     @ColumnInfo(name = "balance") val balanceCents: Long,
+    /** As [Account.pillar]. */
+    val pillar: Int? = null,
 ) {
-    fun toAccount() = Account(id, name, color, icon, initialCents, deleted, code)
+    fun toAccount() = Account(id, name, color, icon, initialCents, deleted, code, pillar)
 }
 
 data class CategoryTotal(
@@ -340,6 +372,9 @@ data class TxnRow(
 class Converters {
     @TypeConverter fun dateToLong(d: LocalDate?): Long? = d?.toEpochDays()
     @TypeConverter fun longToDate(v: Long?): LocalDate? = v?.let { LocalDate.fromEpochDays(it) }
+    /** "2027-09", which sorts as the months do. */
+    @TypeConverter fun monthToString(m: YearMonth): String = m.toString()
+    @TypeConverter fun stringToMonth(s: String): YearMonth = YearMonth.parse(s)
     @TypeConverter fun freqToString(f: Frequency): String = f.name
     @TypeConverter fun stringToFreq(s: String): Frequency = Frequency.valueOf(s)
     @TypeConverter fun assetsToString(m: Map<AssetClass, Double>): String = encode(m)

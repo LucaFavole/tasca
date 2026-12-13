@@ -21,7 +21,7 @@ private const val BALANCE = """
       FROM txn t WHERE t.accountId = a.id OR t.toAccountId = a.id), 0)
 """
 
-private const val BALANCES = "SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance FROM account a ORDER BY a.deleted, a.id"
+private const val BALANCES = "SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance, a.pillar FROM account a ORDER BY a.deleted, a.id"
 
 @Dao
 interface LedgerDao {
@@ -182,7 +182,22 @@ interface LedgerDao {
     @Upsert suspend fun upsertBudget(b: Budget)
     @Query("DELETE FROM budget WHERE categoryId = :categoryId") suspend fun deleteBudget(categoryId: Long)
 
+    /** Every goal, done ones too, the most important first. */
+    @Query("SELECT * FROM goal ORDER BY position, id") fun goalsFlow(): Flow<List<Goal>>
+    @Query("SELECT * FROM goal ORDER BY position, id") suspend fun goals(): List<Goal>
+    @Upsert suspend fun upsertGoal(g: Goal): Long
+    @Query("UPDATE goal SET position = :position WHERE id = :id") suspend fun setGoalPosition(id: Long, position: Int)
+    @Query("DELETE FROM goal WHERE id = :id") suspend fun deleteGoal(id: Long)
+
     @Query("SELECT * FROM holding ORDER BY accountId, name COLLATE NOCASE") fun holdingsFlow(): Flow<List<Holding>>
+
+    /** Where the user put an account's cash in the pillars, or null to sort it automatically. */
+    @Query("UPDATE account SET pillar = :pillar WHERE id = :id") suspend fun setAccountPillar(id: Long, pillar: Int?)
+    /** Where the user put a holding in the pillars, or null to sort it automatically. */
+    @Query("UPDATE holding SET pillar = :pillar WHERE id = :id") suspend fun setHoldingPillar(id: Long, pillar: Int?)
+    @Query("UPDATE account SET pillar = NULL") suspend fun clearAccountPillars()
+    @Query("UPDATE holding SET pillar = NULL") suspend fun clearHoldingPillars()
+    @Query("UPDATE fund SET user_cashLike = NULL") suspend fun clearCashLike()
     @Query("SELECT DISTINCT symbol FROM holding") suspend fun heldSymbols(): List<String>
     @Query("SELECT COUNT(*) FROM holding WHERE accountId = :id") suspend fun holdingCount(id: Long): Int
     @Upsert suspend fun upsertHolding(h: Holding)
@@ -217,4 +232,5 @@ interface LedgerDao {
     @Query("DELETE FROM category") suspend fun clearCategories()
     @Query("DELETE FROM fund") suspend fun clearFunds()
     @Query("DELETE FROM net_worth_point") suspend fun clearPoints()
+    @Query("DELETE FROM goal") suspend fun clearGoals()
 }
