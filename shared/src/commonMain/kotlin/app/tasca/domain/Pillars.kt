@@ -65,7 +65,7 @@ data class HoldingKind(
     val dataKind: Kind = kind,
 ) {
     enum class Kind {
-        /** A money market fund: counted as cash, and the emergency fund takes it first. */
+        /** A money market fund: counted as cash, in the emergency fund first, then planned expenses, never Liquidity. */
         CASH_LIKE,
 
         /** A bond fund: long-term, since nothing says when it matures. */
@@ -155,8 +155,8 @@ data class CoveredGoal(val goal: Goal, val coveredCents: Long)
 
 /**
  * Where the money is, pillar by pillar, and what each source puts in each. Without [spending] a target in months has
- * nothing to count, so only targets typed as an amount, and the goals, are filled; the rest of the account cash and
- * cash-like holdings is idle, and every other holding is long-term. [months] says how many months of
+ * nothing to count, so only targets typed as an amount, and the goals, are filled; the rest of the account cash is
+ * idle, cash-like holdings are in the emergency fund, and every other holding is long-term. [months] says how many months of
  * spending a target is, for those set in months, and [margins] how far from its target, in percent either way, each
  * pillar is still in range.
  */
@@ -218,12 +218,15 @@ data class PillarsResult(
 
     /**
      * The holdings that may be money market funds, which nothing confirms yet: until then they count as long-term,
-     * and as cash they would fill the first pillars. One the user put in a pillar isn't: whether it is cash changes
+     * and as cash they would fill the emergency fund. One the user put in a pillar isn't: whether it is cash changes
      * nothing there.
      */
     val pending: List<PillarSource.Held>
         get() = sources.map { it.source }.filterIsInstance<PillarSource.Held>()
             .filter { it.pinned == null && it.kind.suggestion is HoldingKind.Suggestion.CashLike }
+
+    /** The [pending] holdings, one per fund: whether it is cash is asked once, for every account holding it. */
+    val pendingFunds: List<PillarSource.Held> get() = pending.distinctBy { it.symbol }
 
     private val shortWhileInvested: Boolean
         get() = amount(Pillar.LONG_TERM) > 0 && (status(Pillar.LIQUIDITY) is PillarStatus.Under || status(Pillar.EMERGENCY) is PillarStatus.Under)
@@ -236,13 +239,14 @@ data class PillarsResult(
     val investedWhileShort: Boolean get() = shortWhileInvested && !investedWhileShortWaits
 
     /**
-     * [investedWhileShort] would be said, but the [pending] holdings that fund data could still settle are enough to
-     * bring Liquidity and the emergency fund back into range, were they cash. One extraETF already calls something
-     * else doesn't count: extraETF is sure, and only a choice by hand could make it cash.
+     * [investedWhileShort] would be said, but only the emergency fund is short, and the [pending] holdings that fund
+     * data could still settle are enough to bring it back into range, were they cash. A money market fund never fills
+     * Liquidity and fills the emergency fund first, so only its gap counts. One extraETF already calls something else
+     * doesn't count: extraETF is sure, and only a choice by hand could make it cash.
      */
     val investedWhileShortWaits: Boolean
-        get() = shortWhileInvested &&
-            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= underRange(Pillar.LIQUIDITY) + underRange(Pillar.EMERGENCY)
+        get() = shortWhileInvested && status(Pillar.LIQUIDITY) !is PillarStatus.Under &&
+            pending.filter { it.kind.clue != HoldingKind.Clue.EXTRA_ETF }.sumOf { it.cents } >= underRange(Pillar.EMERGENCY)
 
     /** How much more than everything counted the first three pillars need; 0 when there is enough. */
     val beyondCents: Long get() = (targets.values.sum() - totalCents).coerceAtLeast(0)
@@ -409,13 +413,13 @@ object Pillars {
      *    then from the other holdings, so that what the pillars hold adds up to the net worth while it is above zero.
      *    An account below zero that holds investments is covered by them first, long-term ones before cash-like ones,
      *    so that the emergency fund keeps its money market fund: its balance is short of what they cost;
-     * 2. Liquidity, from account cash, the everyday account first, then from cash-like holdings;
+     * 2. Liquidity, from account cash only, the everyday account first: a money market fund never covers it;
      * 3. the emergency fund, from cash-like holdings first, then account cash, the everyday account last;
      * 4. Planned expenses, from the account cash left, then the cash-like holdings left.
      * A pillar fills only while every pillar before it has a target: months without a monthly spending have none.
-     * Accounts come in the order of the list, investment accounts' after every other's. What is left of the cash is
-     * idle, never long-term;
-     * what is left of every other holding is long-term. One source can end up in several pillars.
+     * Accounts come in the order of the list, investment accounts' after every other's. What is left of the account
+     * cash is idle, never long-term; what is left of the cash-like holdings stays in the emergency fund, beyond its
+     * target if need be; what is left of every other holding is long-term. One source can end up in several pillars.
      */
     fun of(input: PillarsInput): PillarsResult {
         val invested = input.holdings.groupBy { it.accountId }.mapValues { (_, hs) -> hs.sumOf { it.investedCents } }
@@ -499,12 +503,18 @@ object Pillars {
         // In Coletti's order, a pillar fills only once every pillar before it has a target ([PillarsResult.filling]):
         // planned expenses never take the cash Liquidity and the emergency fund may need, before their months can be
         // counted or amounts are typed.
+        // A money market fund never covers Liquidity: the emergency fund takes it first, planned expenses after the cash.
         val from = mapOf(
-            Pillar.LIQUIDITY to everydayFirst + cashLike,
+            Pillar.LIQUIDITY to everydayFirst,
             Pillar.EMERGENCY to cashLike + everydayLast,
             Pillar.PLANNED to everydayLast + cashLike,
         )
         for (pillar in PillarTargets.TARGETED.takeWhile { it in targets }) fill(pillar, from.getValue(pillar))
+        // What money market funds hold beyond those targets, or while the cascade waits, stays in the emergency fund.
+        for (i in cashLike) {
+            if (left[i] > 0) inPillar[i][Pillar.EMERGENCY] = (inPillar[i][Pillar.EMERGENCY] ?: 0) + left[i]
+            left[i] = 0
+        }
         for (i in longTerm) {
             if (left[i] > 0) inPillar[i][Pillar.LONG_TERM] = (inPillar[i][Pillar.LONG_TERM] ?: 0) + left[i]
             left[i] = 0
