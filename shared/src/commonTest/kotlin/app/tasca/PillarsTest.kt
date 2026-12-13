@@ -250,7 +250,6 @@ class PillarsTest {
         assertEquals(0, r.of("Main").debtCents, "the other accounts' cash stays theirs")
         assertEquals(listOf(5_850_00L, 11_700_00L, 0L, 0L), r.amounts())
         assertEquals(1_450_00, r.idleCents)
-        assertFalse(r.investedWhileShort)
         assertEquals(19_000_00, r.totalCents, "the net worth")
 
         // Worth 8.000 € after a loss: the other 2.000 € come out of the other accounts' cash, the everyday one first.
@@ -307,10 +306,7 @@ class PillarsTest {
         assertEquals(mapOf(Pillar.PLANNED to 0L), r.targets, "months have nothing to count")
         assertEquals(listOf(0L, 6_000_00L, 0L, 22_800_00L), r.amounts(), "the money market fund in the emergency fund, the rest long-term still")
         assertEquals(19_000_00, r.idleCents, "account cash")
-        assertNull(r.next)
         assertFalse(r.idleNotable)
-        assertFalse(r.investedWhileShort)
-        assertEquals(0, r.beyondCents)
     }
 
     // Holdings
@@ -397,22 +393,18 @@ class PillarsTest {
         assertEquals(0, r.idleCents)
         assertEquals(47_800_00, r.totalCents, "the net worth")
         assertEquals(listOf(0L, 0L, 13_550_00L, 0L), Pillar.entries.map { r.short(it) })
-        assertEquals(Pillar.PLANNED, r.next)
-        assertFalse(r.investedWhileShort)
-        assertEquals(0, r.beyondCents)
         assertEquals(listOf(12, 24, 16, 48, 0), r.percents())
     }
 
     /** [input] with the money market ETF called [name]. */
     private fun mmCalled(input: PillarsInput, name: String) = input.copy(holdings = input.holdings.map { if (it.symbol == "MM") it.copy(name = name) else it })
 
-    @Test fun aShortEmergencyFundWhileMoneyIsInvestedIsCalledOut() {
+    @Test fun anEmergencyFundShortWhileMoneyIsInvestedIsUnderItsRange() {
         // The money market ETF is an equity fund by name and by its fund data.
         val r = pillars(mmCalled(worked(savings = 6_300_00, mm = equity, goals = emptyList()), "Dividend ETF"))
         assertEquals(listOf(5_850_00L, 4_650_00L, 0L, 28_800_00L), r.amounts())
-        assertEquals(7_050_00, r.short(Pillar.EMERGENCY))
-        assertTrue(r.investedWhileShort)
-        assertEquals(Pillar.EMERGENCY, r.next)
+        assertEquals(PillarStatus.Under(7_050_00), r.status(Pillar.EMERGENCY))
+        assertFalse(r.investedWhileShortWaits, "nothing that may be cash to wait for")
     }
 
     @Test fun aMoneyMarketFundWithoutFundDataIsLongTermUntilTheSuggestionIsAnswered() {
@@ -425,12 +417,11 @@ class PillarsTest {
         assertEquals(listOf(mm.source), r.pending)
     }
 
-    @Test fun aHoldingThatMayBeCashHoldsTheWarningOnlyWhenItWouldFillTheShortfall() {
+    @Test fun aHoldingThatMayBeCashWaitsOnlyWhenItWouldFillTheShortfall() {
         // Savings at 7.500 €: the emergency fund is 5.850 € short, and the 6.000 € money market fund has no fund data.
         val r = pillars(mmCalled(worked(savings = 7_500_00, mm = null, goals = emptyList()), "EUR Overnight Rate Swap"))
         assertEquals(5_850_00, r.short(Pillar.EMERGENCY))
-        assertFalse(r.investedWhileShort, "counted as cash, it would fill the emergency fund")
-        assertTrue(r.investedWhileShortWaits)
+        assertTrue(r.investedWhileShortWaits, "counted as cash, it would fill the emergency fund")
         // Savings at 6.300 €: 7.050 € short of the target but 5.880 € under the range's 10.530 €, which the 6.000 € covers.
         val edge = pillars(mmCalled(worked(savings = 6_300_00, mm = null, goals = emptyList()), "EUR Overnight Rate Swap"))
         assertEquals(PillarStatus.Under(7_050_00), edge.status(Pillar.EMERGENCY))
@@ -438,16 +429,15 @@ class PillarsTest {
         // Savings at 6.000 €: 6.180 € under the range, which the 6.000 € wouldn't fill.
         val more = pillars(mmCalled(worked(savings = 6_000_00, mm = null, goals = emptyList()), "EUR Overnight Rate Swap"))
         assertEquals(1, more.pending.size)
-        assertTrue(more.investedWhileShort)
         assertFalse(more.investedWhileShortWaits)
-        // extraETF says it holds stocks: listed, as its name says money market, but extraETF is sure, so nothing waits.
+        // extraETF says it holds stocks: its name says money market, but extraETF is sure, so it isn't asked about and nothing waits.
         val against = pillars(worked(savings = 7_500_00, mm = equity, goals = emptyList()))
-        assertEquals(1, against.pending.size)
-        assertTrue(against.investedWhileShort)
+        assertTrue(against.pending.isEmpty(), "extraETF is sure, so the page doesn't ask")
+        assertEquals(HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME), (against.of("Money market ETF").source as PillarSource.Held).kind.suggestion)
+        assertFalse(against.investedWhileShortWaits)
         val equity = pillars(mmCalled(worked(savings = 6_300_00, mm = equity, goals = emptyList()), "Dividend ETF"))
         assertTrue(equity.pending.isEmpty())
-        assertTrue(equity.investedWhileShort, "nothing to wait for")
-        assertFalse(equity.investedWhileShortWaits)
+        assertFalse(equity.investedWhileShortWaits, "nothing to wait for")
     }
 
     @Test fun cashLeftAfterTheFirstThreeIsIdleAndPointedOutFromAMonthOfSpending() {
@@ -455,7 +445,6 @@ class PillarsTest {
         assertEquals(mapOf(Pillar.LIQUIDITY to 1_650_00L, Pillar.EMERGENCY to 5_700_00L), r.of("Savings").inPillar)
         assertEquals(7_450_00, r.of("Savings").idleCents)
         assertTrue(r.idleNotable)
-        assertEquals(Pillar.LONG_TERM, r.next, "nothing is short")
         assertEquals(listOf(12, 24, 0, 48, 16), r.percents())
 
         val month = pillars(worked(savings = 9_300_00, goals = emptyList()))
@@ -511,7 +500,6 @@ class PillarsTest {
         assertEquals(listOf(0L, 0L, 0L, 0L), r.amounts())
         assertEquals(-400_00, r.totalCents)
         assertEquals(listOf(0, 0, 0, 0, 0), r.percents())
-        assertEquals(5_850_00 + 11_700_00 + 21_000_00 + 400_00L, r.beyondCents)
     }
 
     @Test fun debtsBeyondTheAccountCashComeOutOfTheHoldings() {
@@ -549,16 +537,6 @@ class PillarsTest {
         assertEquals(500_00, r.short(Pillar.LIQUIDITY))
         assertEquals(PillarStatus.Over(3_000_00), r.status(Pillar.EMERGENCY))
         assertEquals(0, r.idleCents)
-        assertEquals(Pillar.LIQUIDITY, r.next)
-    }
-
-    @Test fun targetsBeyondEverythingCountedAreCalledOut() {
-        val input = worked(goals = emptyList()).copy(accounts = listOf(account(1, "Main", 3_000_00)), holdings = emptyList())
-        val r = pillars(input)
-        assertEquals(14_550_00, r.beyondCents, "the first three need 17.550 €")
-        assertEquals(2_850_00, r.short(Pillar.LIQUIDITY))
-        assertEquals(Pillar.LIQUIDITY, r.next)
-        assertFalse(r.investedWhileShort, "nothing invested")
     }
 
     @Test fun withoutSpendingATypedAmountAndTheGoalsStillHaveTargets() {
@@ -631,15 +609,14 @@ class PillarsTest {
         assertEquals(PillarTargets(), PillarTargets().valid())
     }
 
-    @Test fun aPillarShortByLessThanItsMarginIsNoReasonToWarn() {
+    @Test fun aPillarShortByLessThanItsMarginIsInRange() {
         // Savings at 12.650 €: the emergency fund holds 11.000 € of 11.700 €, 700 € short, within its 10%.
         val input = mmCalled(worked(savings = 12_650_00, mm = equity, goals = emptyList()), "Dividend ETF")
         val r = pillars(input)
         assertEquals(700_00, r.short(Pillar.EMERGENCY))
         assertEquals(PillarStatus.InRange, r.status(Pillar.EMERGENCY))
-        assertFalse(r.investedWhileShort)
-        assertEquals(Pillar.EMERGENCY, r.next, "the next savings still go where the target isn't reached")
-        assertTrue(pillars(input.copy(targets = PillarTargets(margins = PillarTargets.TARGETED.associateWith { 0 }))).investedWhileShort, "with no margin")
+        val noMargin = pillars(input.copy(targets = PillarTargets(margins = PillarTargets.TARGETED.associateWith { 0 })))
+        assertEquals(PillarStatus.Under(700_00), noMargin.status(Pillar.EMERGENCY), "with no margin")
     }
 
     @Test fun aTargetIsKeptAsShortTextAndEachPillarAllowsItsOwnKinds() {
@@ -756,14 +733,12 @@ class PillarsTest {
         val r = pillars(short)
         assertEquals(PillarStatus.Under(5_850_00 - 2_000_00), r.status(Pillar.LIQUIDITY))
         assertEquals(mapOf(Pillar.EMERGENCY to 6_000_00L), r.of("Money market ETF").inPillar)
-        assertTrue(r.investedWhileShort)
         // A fund that may be cash, worth 15.000 €, would cover the emergency fund's 10.530 € gap, but never Liquidity's:
-        // only Liquidity being short keeps the warning from waiting.
+        // only Liquidity being short keeps the evening reminder from waiting for the answer.
         val big = short.copy(funds = short.funds - "MM", quotes = short.quotes + ("MM" to quote("MM", 15_000_00)))
         val pending = pillars(mmCalled(big, "EUR Overnight Rate Swap"))
         assertEquals(1, pending.pending.size)
         assertFalse(pending.investedWhileShortWaits)
-        assertTrue(pending.investedWhileShort)
     }
 
     @Test fun aMoneyMarketFundFillsTheEmergencyFundThenPlannedExpensesAfterTheCash() {
