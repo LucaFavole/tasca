@@ -25,6 +25,8 @@ Run one Gradle build at a time. On a machine with little memory, add `-Pkotlin.c
 
 The iPhone app is checked on GitHub's macOS runners by `.github/workflows/ios.yml`: one job runs the Kotlin tests in the iOS simulator, another builds the app and runs its widget and UI checks in the simulator. It runs on pull requests and on pushes to `main` that touch `shared/`, `iosApp/`, the build files or the workflow's own files, and it can be started by hand.
 
+`.github/workflows/ios-device.yml` runs only when started by hand. It builds an unsigned `Tasca.ipa` for a real iPhone, which Sideloadly signs and installs from Windows (see `docs/ios-testing.md`). It relies on the app's product name `Tasca`, the `TascaWidgets` extension and the two `.entitlements` files.
+
 ## Code
 
 - Amounts of money are `Long` cents (`amountCents`, `investedCents`). Write them with `Money.format` or `Money.signed`, which always use the Italian format ("1.234,56 €") whatever the phone's language. Dates and quantities follow the phone's language through `ui/Format.kt`; percents always use a decimal comma.

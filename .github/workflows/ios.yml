@@ -3,12 +3,14 @@
 # widget.json files, rendered widgets and logs in the artifact "ios-results".
 name: iOS
 
+# Every Gradle script counts, app/build.gradle.kts too: Gradle configures every project of the build, so a change to
+# any of them can break the shared module's iPhone build.
 on:
   push:
     branches: [main]
-    paths: [shared/**, iosApp/**, .github/workflows/ios.yml, .github/ios/**, gradle/**, "*.gradle.kts", gradle.properties]
+    paths: [shared/**, iosApp/**, .github/workflows/ios.yml, .github/ios/**, gradle/**, "**/*.gradle.kts", gradle.properties, gradlew]
   pull_request:
-    paths: [shared/**, iosApp/**, .github/workflows/ios.yml, .github/ios/**, gradle/**, "*.gradle.kts", gradle.properties]
+    paths: [shared/**, iosApp/**, .github/workflows/ios.yml, .github/ios/**, gradle/**, "**/*.gradle.kts", gradle.properties, gradlew]
   workflow_dispatch:
 
 defaults:

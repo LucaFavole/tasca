@@ -6,7 +6,7 @@ This guide covers both sides of the iPhone app:
 - the Swift side, under `iosApp/`: the Xcode project, the app shell, the widgets, the control and the Siri shortcuts;
 - the Kotlin side, in `shared/src/iosMain`, plus the shared code it runs: the Compose screens, the database, the receipt scanner, voice entry, the reminder and `widget.json`.
 
-To put a build on TestFlight, see `docs/release.md`.
+To put a build on TestFlight, see `docs/release.md`. To install it on an iPhone from Windows, without a Mac, see "Install on an iPhone without a Mac".
 
 ## What runs on iPhone
 
@@ -90,7 +90,58 @@ The workflow covers the build, the launch, the links, the tabs and the widgets' 
 8. iPhone: connect the phone by USB, trust the Mac, pick the phone as the destination, and press Run. On the phone, allow the developer profile in Settings > General > VPN & Device Management if iOS asks.
 9. With a free account, the app stops opening after 7 days. Run it again from Xcode to renew it.
 
-If step 6 fails with an error that App Groups need a paid team, the widgets cannot read `widget.json` on a free account. Note it, remove the App Groups capability from both targets to get the app running, and keep the widget checks for when you join the Developer Program.
+Apple lists App Groups among the capabilities of a free account. If step 6 still fails to register `group.app.tasca`, another team probably holds it already. Note it, and remove the App Groups capability from both targets to get the app running; the balance, recent activity and investment breakdown widgets then show "Open Tasca once".
+
+## Install on an iPhone without a Mac
+
+The workflow `.github/workflows/ios-device.yml` builds Tasca for a real iPhone on GitHub's macOS runners and saves it, unsigned, as `Tasca.ipa`. On a Windows PC, [Sideloadly](https://sideloadly.io) signs it with a free Apple Account and installs it over USB. You need neither a Mac nor the paid Apple Developer Program. A free account's signature lasts 7 days, and then you sign the app again.
+
+### What works this way
+
+- **Expected to work:** the app and its data, the receipt camera, voice entry, the daily reminder and its Add expense action, the `tasca://` links, Excel import and export, prices and fund data.
+- **Likely to work, still to try:** Siri and the Shortcuts actions; the quick add and Type an expense widgets and the Add expense and Type an expense controls, which only open Tasca.
+- **Not expected to work:** the balance, recent activity and investment breakdown widgets keep showing "Open Tasca once". They read `widget.json` from the App Group `group.app.tasca`. Apple allows App Groups on a free account, but reports from other apps installed this way say Sideloadly registers none with a free account, so the app and its widgets share no folder.
+
+### What you need
+
+- A Windows 10 or 11 PC, the iPhone on iOS 18 or later, its USB cable and its passcode.
+- iTunes and iCloud from Apple's website, not from the Microsoft Store. If you have the Microsoft Store versions, uninstall them, install the ones linked under "Before you install" on sideloadly.io, and restart the PC.
+- Sideloadly, from sideloadly.io.
+- An Apple Account to sign with. Use a second, free Apple Account rather than your main one: Sideloadly asks for its password, and the account's signing certificate and weekly App IDs then serve only this. Always use the same account. Another account gives Tasca another bundle ID, which installs a second Tasca with no data.
+- To run the workflow, write access to the repository. On a fork, turn on Actions and run it there.
+
+### 1. Build Tasca.ipa
+
+1. On GitHub, open Actions › iOS .ipa, then Run workflow on `main`. The run takes about 20 minutes.
+2. Open the finished run and download `Tasca.ipa` under Artifacts. It downloads as the .ipa itself, not in a zip. GitHub keeps it for 14 days. Keep a copy on the PC: you sign the same file again every 7 days.
+
+### 2. Install it with Sideloadly
+
+1. Connect the iPhone by USB and unlock it. When it asks, tap Trust and enter the passcode. Open iTunes once and check that it shows the iPhone.
+2. Open Sideloadly, pick the iPhone, type the Apple Account's email, and drag `Tasca.ipa` onto the window. Click Start, then enter the password and the two-factor code.
+3. Leave the Advanced options as they are: keep the automatic bundle ID, and don't remove the app's extensions, because the widgets and the controls are in one.
+
+### 3. Allow it on the iPhone
+
+1. Turn on Developer Mode in Settings › Privacy & Security › Developer Mode. If it isn't listed yet, it appears after the first install. Tap Restart, and after the restart tap Turn On and enter the passcode.
+2. Trust the account in Settings › General › VPN & Device Management: under Developer App, tap the Apple Account, then Trust.
+3. Open Tasca. To bring your data over from Android, use Settings › Excel › Export to Excel there, put the file in Files on the iPhone, and use Settings › Excel › Import from Excel in Tasca.
+
+### Every 7 days
+
+After 7 days Tasca stops opening, and its data stays on the iPhone. To renew it, sideload the same `Tasca.ipa`, or a newer one, with the same Apple Account and the same Advanced options: Sideloadly replaces the app and keeps its data. Sideloadly's automatic refresh can do it for you. Tick it when you install, and keep the PC on with the iPhone connected by USB or on the same Wi-Fi. For Wi-Fi, connect by USB once and turn on "Sync with this iPhone over Wi-Fi" in iTunes, under the iPhone's Summary.
+
+To install a newer build, run the workflow again and sideload its `Tasca.ipa` the same way.
+
+Use Export to Excel now and then. A different Apple Account or bundle ID installs a separate, empty Tasca, and the export is how the data moves across.
+
+### Limits and errors
+
+- A free Apple Account can have 3 sideloaded apps on the iPhone at once. Tasca counts as one: since iOS 13.5 its widget extension does not take a slot of its own. "This device has reached the maximum number of installed apps" means another sideloaded app has to go first.
+- It can create 10 App IDs every 7 days, and Tasca needs 2: one for the app and one for its widgets. "Your maximum App ID limit has been reached" means waiting a few days.
+- "An App ID with Identifier 'app.tasca' is not available" means the automatic bundle ID was turned off and another team holds `app.tasca`. Turn it back on.
+- If Sideloadly doesn't see the iPhone, reinstall the web iTunes and iCloud, restart the PC, open iTunes with the iPhone connected and tap Trust on the iPhone.
+- A Tasca installed from Xcode and one installed with Sideloadly are two apps with separate data, and both answer `tasca://` links. Keep only one.
 
 ## Feature checks
 
@@ -101,7 +152,7 @@ Each item is **to verify on an iPhone**: tick it only after you see the expected
 - [ ] **Launch.** The app opens full screen on Home, with no white bars at the top or bottom, and scrolls smoothly. The tab bar floats on a rounded pill above the home indicator, clear of the screen's sides, and shows Home, Accounts, Stats and Investments; the orange + button sits above it. In landscape the pill stays clear of the notch and of the home indicator. Plan opens from Home. A fresh install shows the account "Main" under Accounts, and the default categories on the keypad.
 - [ ] **Data location.** In the simulator, run `xcrun simctl get_app_container booted app.tasca data`. The folder `Documents` holds `tasca.db` and `settings.preferences_pb`.
 - [ ] **Stats pages.** Stats has Spending and Net worth at its top, with the gear beside them. Spending is selected the first time, and the account picker and 3M, 6M, 1Y and Custom show on Spending only. A tap on Net worth shows the chart alone, with a light tap; a sideways swipe doesn't change page, and the swipe from the left edge goes back, as on the other tabs. Scroll Spending down, open Net worth and come back: Spending is where it was. Leave Stats for another tab, then force-quit and reopen the app: Stats opens on the page last used. At the largest text, Spending and Net worth stay whole, smaller if they must. VoiceOver reads each with its selected state.
-- [ ] **Net worth chart.** With a few days of points (or a "Net worth by day" sheet imported), Stats' Net worth page shows the chart. Only the Net worth line is on; the chips under the chart turn Cash, Invested and Gain or loss on and off, and the last one on stays on. A finger dragged sideways along the chart shows each day's date and figures with a light tap at each new month, and lifting it goes back to today; a tap holds a day until the next tap; a vertical drag still scrolls Stats. Close and reopen the app: the same lines and range are on. 1Y, 5Y, 10Y and All are always there; with less history than the range, the line starts partway across, with nothing before it. Over two years, the dates under the chart are years alone, evenly spaced and never crowded, also at the largest text. With Hide amounts on, the lines stay and the figures are `**** €`; VoiceOver reads the chart's dates and a percent, never an amount. Turning a line on eases it in; with Reduce Motion on, it appears at once. At the largest text, the chips wrap whole. Import a "Net worth by day" sheet with a different figure for a day already recorded: the chart shows the file's figure, the other days stay, and the message ends with "Net worth: … replaced". Importing the app's own export again says "… unchanged".
+- [ ] **Net worth chart.** With a few days of points (or a "Net worth by day" sheet imported), Stats' Net worth page shows the chart, on a card with no title. Only the Net worth line is on; the chips under the chart turn Cash, Invested and Gain or loss on and off, and the last one on stays on. A finger dragged sideways along the chart shows each day's date and figures with a light tap at each new month, and lifting it goes back to today; a tap holds a day until the next tap; a vertical drag still scrolls Stats. Close and reopen the app: the same lines and range are on. 1Y, 5Y, 10Y and All are always there; with less history than the range, the line starts partway across, with nothing before it. Over two years, the dates under the chart are years alone, evenly spaced and never crowded, also at the largest text. With Hide amounts on, the lines stay and the figures are `**** €`; VoiceOver reads the chart's dates and a percent, never an amount. Turning a line on eases it in; with Reduce Motion on, it appears at once. At the largest text, the chips wrap whole. Import a "Net worth by day" sheet with a different figure for a day already recorded: the chart shows the file's figure, the other days stay, and the message ends with "Net worth: … replaced". Importing the app's own export again says "… unchanged".
 - [ ] **Pillars.** Settings > Pillars > Four pillars is off at first, and Stats has two pages. Turn it on: Stats has Spending, Net worth and Pillars, and at the largest text the three names stay whole, smaller if they must. With 3 months of expenses, an account with money and a holding, the Pillars page shows the total split into the four pillars with a legend and a Targets and choices button, a card per pillar with its amount, its target, a bar and where it stands, and Where each one counts as one closed row at the bottom. VoiceOver reads that row as a button that is collapsed; a double tap opens it, VoiceOver says expanded, and the list says why each account and holding is where it is. A holding called "… Overnight Rate Swap" with no fund data shows as "… Overnight Rate Swap may be cash" with It's cash and It isn't, and VoiceOver names the fund on each button. Pick a default account for expenses in Settings: Where each one counts names it as your everyday account, and Liquidity takes its cash first. A tap on a pillar opens what fills it from the bottom, and a swipe down closes it. VoiceOver reads each pillar card as one element, and the bar as the four shares. With Hide amounts on, the page and what fills a pillar show percents and no amount, and VoiceOver reads none. Turn the switch off: Stats is back to two pages, and if Pillars was showing, Stats shows Spending. "Targets and choices", from the page's summary and from Settings under Four pillars, lists the monthly spending and each target, its months with what they come to in euros. Set Liquidity to an amount such as "4.000": its card reads "of 4.000 €". VoiceOver reads the margin slider as "Margin" with its value in percent, and says the new number of months on − and +. Each pillar reads Full, In range, or how much under or over it is; with Hide amounts on, Under or Over with no amount.
 - [ ] **Goals.** On the Pillars page with no goals, Planned expenses says what it is for and offers Add a goal, which opens Planned expenses on a new goal. Add two goals: the card lists them in order with how much of each it holds, and a tap on the card opens the goals with the same amounts under each, on a bar. Drag the second goal above the first by its handle: it follows the finger, the first slides down, a light tap marks the swap, and the order is kept after reopening the app. With VoiceOver, a goal offers Move up or Move down in the Actions rotor, and either one moves it. A goal due more than 10 years ahead says it counts as long-term. Mark a goal done: it moves under Done, and Not done yet puts it back in its place. Delete one, then tap Undo: it is back in its place.
 - [ ] **Daily net worth point.** With an account that has money and a holding, open the app and wait five seconds. Export to Excel: the sheet "Net worth by day" has one row for today, and its Net worth is the figure on top of Accounts. Change the price by tapping Refresh, send the app to the background, open it again and export once more: today's row has not changed. In Airplane mode on a new day, no row is added; turn Airplane mode off and come back more than an hour later: the row appears. With Airplane mode on all day, the third open at least an hour after the second adds the row with the last prices.
@@ -206,7 +257,7 @@ The first runs on GitHub's Mac settled the build itself. The `reloadWidgets` clo
 1. **Italian App Shortcut phrases.** They are in `iosApp/iosApp/it.lproj/AppShortcuts.strings`, keyed by the English phrases with `${applicationName}`. If Xcode reports a phrase mismatch, or Italian Siri does not respond, convert the file to a String Catalog: in Xcode, right-click it and choose "Migrate to String Catalog". Check that `it` appears under Project > Info > Localizations.
 2. **Two links in the small quick add widget.** Apple's documentation says `systemSmall` supports several `Link` views next to one `widgetURL`. If both buttons open the keypad, the links were ignored. Then make the widget medium-only, or move the microphone to the control.
 3. **The control opening the app.** Apple requires the `OpenIntent` to be built into both the app and the extension. `Common/` is in both targets' source lists. If the control does nothing, check that `TascaLink.swift` shows both targets under Target Membership in Xcode.
-4. **App Groups on a free account.** Apple's documentation does not say whether a free account can use App Groups. If signing refuses it, the balance widget shows "Open Tasca once" until you join the Developer Program.
+4. **App Groups on a free account.** Apple lists App Groups among the capabilities of a free account. If Xcode still refuses `group.app.tasca`, another team probably holds it, and the balance widget shows "Open Tasca once". For an app installed with Sideloadly, see "Install on an iPhone without a Mac".
 5. **The balance widget's picker.** `BalanceFigureQuery` reads `widget.json` each time the picker opens. If "Show" lists only Total and Net worth, the extension cannot read the App Group, or the app has not written the file yet. If the widget keeps an old pick after the app deletes that account, check that `BalanceSnapshot.shown` gets the stored id and falls back to `defaultId`.
 
 ### Kotlin
