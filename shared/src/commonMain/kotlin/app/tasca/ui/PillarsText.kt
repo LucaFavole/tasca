@@ -30,8 +30,8 @@ import app.tasca.ui.screens.format
  *     the goals, only over: being under while saving towards goals is how it is meant to be, and would come up every
  *     night.
  *   The amount is how far from the target, as [PillarStatus] measures it. While funds that may be cash could fill
- *   what the emergency fund lacks ([PillarsResult.investedWhileShortWaits]), its being under isn't said: the answer
- *   to "May be cash" on the page may settle it.
+ *   what the emergency fund lacks ([PillarsResult.investedWhileShortWaits]), its being under isn't said: the answer on
+ *   the Pillars page may settle it.
  * - While idle cash is worth pointing out ([PillarsResult.idleNotable], as on the page), a line such as "7.450 € of
  *   cash is idle": account cash beyond what the pillars take. Money market funds over the targets make the
  *   emergency fund over instead, and a choice by hand can make any pillar over.
@@ -107,11 +107,14 @@ internal val PillarSource.what: String
 /** [part] as a whole percent of [whole], rounded down so that a pillar short of its target never reads 100%. */
 internal fun percentOf(part: Long, whole: Long): Int = if (whole <= 0) 0 else (part.coerceAtLeast(0) * 100 / whole).toInt()
 
-/** What the idle cash card says: with a month of spending or more idle, what to do with it; a smaller leftover doesn't nag. */
-internal fun idleLine(r: PillarsResult): String = when {
+/**
+ * What the idle cash card says under its figure: why it is all idle while the pillars have no targets, what to do
+ * with a month of spending or more; nothing for a smaller leftover, which doesn't nag.
+ */
+internal fun idleLine(r: PillarsResult): String? = when {
     r.filling.none { (r.targets[it] ?: 0) > 0 } -> "Your cash, until the pillars have targets to fill."
-    r.idleNotable -> "Cash beyond what the first pillars need: invest it, or keep it for a goal."
-    else -> "Cash beyond what the first pillars need."
+    r.idleNotable -> "Invest it, or keep it for a goal."
+    else -> null
 }
 
 /**
@@ -143,8 +146,13 @@ internal fun sharesSpoken(r: PillarsResult): String {
 internal fun goalsWait(r: PillarsResult): String? = if (Pillar.PLANNED !in r.targets || Pillar.PLANNED in r.filling) null
 else "Covered once Liquidity and the emergency fund have targets: ${MonthRecap.MIN_USUAL_MONTHS} months of expenses, or amounts you type in Targets and choices."
 
-/** What Planned expenses are for, while they have no goal to cover. */
-internal val PLANNED_HINT = "Known costs within ${Pillars.PLANNED_YEARS} years, such as a car or a wedding."
+/**
+ * What Planned expenses say with no goal to cover: what they are for, or, while every goal not done lies further than
+ * [Pillars.PLANNED_YEARS] years out, that none is within them yet.
+ */
+internal fun plannedHint(r: PillarsResult): String =
+    if (r.otherGoals.any { !it.done }) "No goals within ${Pillars.PLANNED_YEARS} years yet. Such as a car or a wedding."
+    else "Known costs within ${Pillars.PLANNED_YEARS} years, such as a car or a wedding."
 
 /**
  * A goal on the Planned expenses card: its place, name and month, such as "1. Wedding · Sep 2027". The month stays

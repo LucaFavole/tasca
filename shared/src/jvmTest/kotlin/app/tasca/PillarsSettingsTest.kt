@@ -217,7 +217,7 @@ class PillarsSettingsTest {
         pillarsPage(vm)
         waitFor("of ${eur(4_000_00)}")
         assertEquals(1, count("Full"), "Liquidity")
-        waitFor("Needs 3 full months of expenses")
+        waitFor("Needs 3 full months of expenses, or a monthly spending in Targets and choices")
     }
 
     @Test fun aTargetCanBeAnAmountWithAMarginOfItsOwn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

@@ -430,9 +430,10 @@ class PillarsTest {
         val more = pillars(mmCalled(worked(savings = 6_000_00, mm = null, goals = emptyList()), "EUR Overnight Rate Swap"))
         assertEquals(1, more.pending.size)
         assertFalse(more.investedWhileShortWaits)
-        // extraETF says it holds stocks: listed, as its name says money market, but extraETF is sure, so nothing waits.
+        // extraETF says it holds stocks: its name says money market, but extraETF is sure, so it isn't asked about and nothing waits.
         val against = pillars(worked(savings = 7_500_00, mm = equity, goals = emptyList()))
-        assertEquals(1, against.pending.size)
+        assertTrue(against.pending.isEmpty(), "extraETF is sure, so the page doesn't ask")
+        assertEquals(HoldingKind.Suggestion.CashLike(HoldingKind.Clue.NAME), (against.of("Money market ETF").source as PillarSource.Held).kind.suggestion)
         assertFalse(against.investedWhileShortWaits)
         val equity = pillars(mmCalled(worked(savings = 6_300_00, mm = equity, goals = emptyList()), "Dividend ETF"))
         assertTrue(equity.pending.isEmpty())
@@ -733,7 +734,7 @@ class PillarsTest {
         assertEquals(PillarStatus.Under(5_850_00 - 2_000_00), r.status(Pillar.LIQUIDITY))
         assertEquals(mapOf(Pillar.EMERGENCY to 6_000_00L), r.of("Money market ETF").inPillar)
         // A fund that may be cash, worth 15.000 €, would cover the emergency fund's 10.530 € gap, but never Liquidity's:
-        // only Liquidity being short keeps the warning from waiting.
+        // only Liquidity being short keeps the evening reminder from waiting for the answer.
         val big = short.copy(funds = short.funds - "MM", quotes = short.quotes + ("MM" to quote("MM", 15_000_00)))
         val pending = pillars(mmCalled(big, "EUR Overnight Rate Swap"))
         assertEquals(1, pending.pending.size)

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,7 +63,7 @@ import app.tasca.domain.SourceShare
 import app.tasca.domain.Target
 import app.tasca.ui.AmountsText
 import app.tasca.ui.AppViewModel
-import app.tasca.ui.PLANNED_HINT
+import app.tasca.ui.plannedHint
 import app.tasca.ui.coveredLine
 import app.tasca.ui.goalLine
 import app.tasca.ui.LocalAmountsHidden
@@ -271,8 +272,11 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoal
                     },
                     color,
                 )
-                Spacer(Modifier.height(8.dp))
-                Status(r, pillar, amount, target, hidden)
+                // Long-term is what is left, as its figure says: nothing to be in range of.
+                if (pillar != Pillar.LONG_TERM) {
+                    Spacer(Modifier.height(8.dp))
+                    Status(r, pillar, target, hidden)
+                }
                 if (planned) PlannedGoals(r, hidden, onAdd = { onGoals(true) }, onFills = onOpen)
             }
         }
@@ -281,15 +285,13 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoal
 
 /**
  * Under Planned expenses: each goal it covers, in order, with how much of it it holds, and What fills it while it holds
- * anything. With no goals to cover, while they are its target, what it is for, saying so when the goals there are fall
- * beyond [Pillars.PLANNED_YEARS] years, and a button to add one.
+ * anything. With no goals to cover, while they are its target, what it is for ([plannedHint]) and a button to add one.
  */
 @Composable
 private fun PlannedGoals(r: PillarsResult, hidden: Boolean, onAdd: () -> Unit, onFills: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     if (r.goals.isEmpty() && r.chosen.planned is Target.Goals) {
-        val far = if (r.otherGoals.any { !it.done }) "No goals within ${Pillars.PLANNED_YEARS} years. " else ""
-        Text(far + PLANNED_HINT, style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text(plannedHint(r), style = MaterialTheme.typography.bodyMedium, color = quiet)
         TextButton(onClick = onAdd) { Text("Add a goal") }
     }
     r.goals.forEachIndexed { i, c ->
@@ -318,20 +320,19 @@ private fun Number(n: Int, color: Color) {
 }
 
 /**
- * Where a pillar stands: full or in range within its margin, else how far under or over its target; for a pillar
- * without a target to fill, what it is for.
+ * Where one of the first three pillars stands: full or in range within its margin, else how far under or over its
+ * target; without a target in months to fill, what it needs.
  */
 @Composable
-private fun Status(r: PillarsResult, pillar: Pillar, amount: Long, target: Long?, hidden: Boolean) {
+private fun Status(r: PillarsResult, pillar: Pillar, target: Long?, hidden: Boolean) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     when {
         // With no goals, what it is for comes with the button to add one.
         pillar == Pillar.PLANNED && target == null -> Unit
-        pillar == Pillar.LONG_TERM -> Text(
-            if (amount > 0) "Not needed for 10 years or more" else "Nothing invested yet",
+        target == null -> Text(
+            "Needs ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses, or a monthly spending in Targets and choices",
             style = MaterialTheme.typography.bodyMedium, color = quiet,
         )
-        target == null -> Text("Needs ${MonthRecap.MIN_USUAL_MONTHS} full months of expenses", style = MaterialTheme.typography.bodyMedium, color = quiet)
         else -> {
             val line = statusLine(r, pillar, hidden).orEmpty()
             when (r.status(pillar)) {
@@ -365,25 +366,25 @@ private fun IdleCard(r: PillarsResult, hidden: Boolean, onOpen: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            idleLine(r),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        idleLine(r)?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 /**
  * Every account and holding, where it counts and why, so that no choice made by itself is hidden: one closed row at
- * the foot of the page, opened with a tap. A screen reader hears it as a button, collapsed or expanded. It closes
- * again the next time the app opens.
+ * the foot of the page, opened with a tap. A screen reader hears it as a button, collapsed or expanded. It opens
+ * closed, unless Android restores the app as it was, with the list open.
  */
 @Composable
 private fun WhereEachCounts(r: PillarsResult) {
     var open by rememberSaveable { mutableStateOf(false) }
     SectionCard {
         Row(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+            // Only the row opens and closes the list, at least the 48 dp a finger needs.
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
                 .clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }
                 .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
                 .padding(vertical = 4.dp),

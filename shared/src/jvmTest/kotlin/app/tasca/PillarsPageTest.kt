@@ -146,7 +146,7 @@ class PillarsPageTest {
             "Emergency fund", eur(11_700_00), "of ${eur(11_700_00)} · 6 months",
             "Planned expenses", "Known costs within 10 years, such as a car or a wedding.",
             "Long-term", eur(22_800_00), "what is left",
-            "Idle cash", eur(7_450_00), "Cash beyond what the first pillars need: invest it, or keep it for a goal.",
+            "Idle cash", eur(7_450_00), "Invest it, or keep it for a goal.",
             "Where each one counts", "Targets and choices", "Full",
         )) assertTrue(text in seen, "\"$text\" is on the page")
         // The summary keeps the total, the bar and its legend; a card, its figures; where each one counts stays closed.
@@ -212,7 +212,7 @@ class PillarsPageTest {
         onNode(hasText("Savings · account") and hasText("42%")).assertExists()
     }
 
-    /** A fund known only by a name that says money market: why it may be cash, what would settle it, and the warning waiting. */
+    /** A fund known only by a name that says money market, which the page asks about. */
     private fun ledgerWithASwap(): Ledger = ledger(savings = 6_000_00).also { ledger ->
         runBlocking {
             val broker = ledger.dao.accounts().single { it.name == "Broker" }
@@ -347,14 +347,26 @@ class PillarsPageTest {
         runBlocking { withTimeout(5_000) { settings.prefs.first { it.pillars } } }
     }
 
-    /** On a 360 dp phone at 200 % text, the three pages' names shrink rather than break, and no word of the page or of what fills a pillar breaks. */
+    /**
+     * On a 360 dp phone at 200 % text, the three pages' names shrink rather than break, and no word of the page, of
+     * Where each one counts opened, or of what fills a pillar breaks.
+     */
     @Test fun thePageKeepsItsWordsWholeOnANarrowPhoneAtLargeText() = runDesktopComposeUiTest((360 * PX_PER_DP).toInt(), (640 * PX_PER_DP).toInt()) {
         stats(pillarsOn(ledger(savings = 6_000_00)), fontScale = 2f)
         waitFor("Your money in pillars")
         for (label in listOf("Spending", "Net worth", "Pillars")) assertWhole(hasText(label), "the $label page's name")
         eachRow { assertEquals(emptyList(), brokenWords()) }
-        // The summary, the warning, Liquidity, then the emergency fund.
-        onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+        // Where each one counts, opened and read a screen at a time: it is taller than one at this size.
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Where each one counts"))
+        onNode(hasText("Where each one counts") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Account · Liquidity, Emergency fund")
+        repeat(12) {
+            assertEquals(emptyList(), brokenWords(), "where each one counts")
+            onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+            waitForIdle()
+        }
+        // The summary, Liquidity, then the emergency fund.
+        onNode(hasScrollToIndexAction()).performScrollToIndex(2)
         waitForIdle()
         onNodeWithText("Emergency fund").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("What fills it")

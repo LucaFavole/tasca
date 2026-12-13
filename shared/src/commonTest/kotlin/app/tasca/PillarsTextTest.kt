@@ -32,6 +32,7 @@ import app.tasca.ui.leftOutLine
 import app.tasca.ui.whereEachCounts
 import app.tasca.ui.name
 import app.tasca.ui.pillarAlert
+import app.tasca.ui.plannedHint
 import app.tasca.ui.places
 import app.tasca.ui.reason
 import app.tasca.ui.sharesSpoken
@@ -113,7 +114,7 @@ class PillarsTextTest {
         )
         assertEquals("Full", statusLine(r, Pillar.LIQUIDITY, hidden = false))
         assertNull(statusLine(r, Pillar.EMERGENCY, hidden = false), "its months need the spending")
-        assertEquals("Cash beyond what the first pillars need.", idleLine(r))
+        assertNull(idleLine(r), "a leftover under a month says nothing")
     }
 
     @Test fun eachPillarSaysWhetherItIsFullInRangeUnderOrOver() {
@@ -133,9 +134,9 @@ class PillarsTextTest {
 
     @Test fun idleCashOfAMonthOrMoreGetsAdviceOnItsCard() {
         val r = worked()
-        assertEquals("Cash beyond what the first pillars need: invest it, or keep it for a goal.", idleLine(r))
+        assertEquals("Invest it, or keep it for a goal.", idleLine(r))
         // Savings at 9.000 € leaves 1.650 € idle, less than a month's 1.950 €.
-        assertEquals("Cash beyond what the first pillars need.", idleLine(worked(savings = 9_000_00)))
+        assertNull(idleLine(worked(savings = 9_000_00)))
     }
 
     @Test fun aSplitAccountSaysWhereTheRestIs() {
@@ -261,6 +262,35 @@ class PillarsTextTest {
         )
         assertEquals(2, r.pending.size, "both count towards what could fill the emergency fund")
         assertEquals(listOf("EUR Overnight Rate Swap"), r.pendingFunds.map { it.name })
+        // Main's 10.000 € leave the emergency fund 6.380 € under its range; the two holdings' 8.000 € together could cover it.
+        assertTrue(r.investedWhileShortWaits)
+        assertNull(pillarAlert(r, hidden = false), "the evening waits for the answer")
+    }
+
+    @Test fun twoFundsThatMayBeCashWaitTogether() {
+        // 3.000 € each, against the emergency fund's 4.680 € gap to its range: neither alone, both together.
+        fun swaps(vararg symbols: String) = Pillars.of(
+            PillarsInput(
+                listOf(account(1, "Main", 4_200_00), account(2, "Savings", 7_500_00), account(3, "Broker", symbols.size * 3_000_00L)),
+                symbols.mapIndexed { i, s -> Holding(10L + i, 3, s, "$s Overnight Rate Swap", 10.0, 3_000_00) },
+                emptyMap(), emptyMap(), Spending(1_950_00, 6), today,
+            ),
+        )
+        val two = swaps("SWAP", "MMF")
+        assertEquals(2, two.pendingFunds.size)
+        assertTrue(two.investedWhileShortWaits)
+        assertNull(pillarAlert(two, hidden = false))
+        val one = swaps("SWAP")
+        assertFalse(one.investedWhileShortWaits)
+        assertEquals("Your emergency fund is ${eur("5.850")} under its target", pillarAlert(one, hidden = false))
+    }
+
+    @Test fun plannedExpensesWithNoGoalSayWhatTheyAreForOrThatNoneIsWithinTenYearsYet() {
+        val none = PillarsResult(null, emptyMap(), emptyList())
+        val far = Goal(1, "House", 300_000_00, YearMonth(2040, 1))
+        assertEquals("Known costs within 10 years, such as a car or a wedding.", plannedHint(none))
+        assertEquals("No goals within 10 years yet. Such as a car or a wedding.", plannedHint(none.copy(otherGoals = listOf(far))))
+        assertEquals("Known costs within 10 years, such as a car or a wedding.", plannedHint(none.copy(otherGoals = listOf(far.copy(done = true)))), "a finished goal is no goal to wait for")
     }
 
     @Test fun theSheetListsEveryFundLargestFirst() {
@@ -406,11 +436,11 @@ class PillarsTextTest {
         ),
     )
 
-    @Test fun theEveningLineWaitsAsThePageDoesWhileAFundThatMayBeCashCouldFillTheShortfall() {
+    @Test fun theEveningLineWaitsWhileAFundThatMayBeCashCouldFillTheShortfall() {
         // 3.000 € short, 2.400 € to come back into range: a swap fund of 5.000 € could do it, one of 2.000 € couldn't.
         val covered = mayBeCash(5_000_00)
         assertTrue(covered.investedWhileShortWaits)
-        assertNull(pillarAlert(covered, hidden = false), "the page holds back its warning, and so does the evening")
+        assertNull(pillarAlert(covered, hidden = false), "the answer on the page may settle it")
         val short = mayBeCash(2_000_00)
         assertFalse(short.investedWhileShortWaits)
         assertEquals("Your emergency fund is ${eur("3.000")} under its target", pillarAlert(short, hidden = false))
