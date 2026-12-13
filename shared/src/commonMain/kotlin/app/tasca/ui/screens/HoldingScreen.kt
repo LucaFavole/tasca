@@ -53,10 +53,10 @@ import app.tasca.data.TypedDetails
 import app.tasca.domain.CapSize
 import app.tasca.domain.Countries
 import app.tasca.domain.Isin
+import app.tasca.domain.Money
 import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
-import app.tasca.io.LedgerSheets
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.AmountsText
@@ -401,6 +401,8 @@ private fun TradeDialog(
     var taxRate by remember { mutableStateOf(plainDecimal(defaultTaxRate, 2)) }
     var error by remember { mutableStateOf<String?>(null) }
     val buy = side == TradeSide.BUY
+    // Blank is no fee; one written is zero or more.
+    val feeCents = Money.parseSigned(fee.ifBlank { "0" })?.takeIf { it >= 0 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (buy) "Buy more" else "Sell", maxLines = 1) },
@@ -417,7 +419,8 @@ private fun TradeDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        fee, { fee = it }, Modifier.weight(1f), label = { Text("Fee") }, singleLine = true,
+                        fee, { fee = it }, Modifier.weight(1f), label = { Text("Fee") }, singleLine = true, isError = feeCents == null,
+                        supportingText = if (feeCents == null) { { Text("An amount, or 0") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     if (!buy) OutlinedTextField(
@@ -427,7 +430,7 @@ private fun TradeDialog(
                 }
                 val s = number(shares)
                 val p = number(price)
-                val f = LedgerSheets.parseAmount(fee.ifBlank { "0" }) ?: 0
+                val f = feeCents ?: 0
                 val r = number(taxRate) ?: 0.0
                 if (!buy && s != null && p != null && s > 0 && s <= h.quantity + 1e-6) {
                     val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, f, r)
@@ -446,10 +449,10 @@ private fun TradeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = feeCents != null, onClick = {
                 val s = number(shares)
                 val p = number(price)
-                val f = LedgerSheets.parseAmount(fee.ifBlank { "0" })
+                val f = feeCents
                 error = when {
                     s == null || s <= 0 -> "Enter the shares"
                     !buy && s > h.quantity + 1e-6 -> "You only have ${plainDecimal(h.quantity)}"

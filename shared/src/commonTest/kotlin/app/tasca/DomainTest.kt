@@ -76,6 +76,29 @@ class DomainTest {
         assertEquals(123456L, LedgerSheets.parseAmount("1,234.56"))
         assertEquals(1250L, LedgerSheets.parseAmount("€ 12,5"))
         assertEquals(-700L, LedgerSheets.parseAmount("-7"))
+        // A text cell groups thousands as a typed amount does: "1.200" is 1.200 €, not 1,20 €.
+        assertEquals(120_000L, LedgerSheets.parseAmount("1.200"))
+        assertEquals(500_000L, LedgerSheets.parseAmount("5.000 €"))
+        assertEquals(-123_456L, LedgerSheets.parseAmount("€ -1.234,56"))
+        assertEquals(-5_000L, LedgerSheets.parseAmount("−50"))
+        assertEquals(0L, LedgerSheets.parseAmount("0"))
+        assertNull(LedgerSheets.parseAmount("1234.5678"), "money has two decimals at most")
+        assertNull(LedgerSheets.parseAmount("123456789012345678"), "no crash past a billion")
+        assertNull(LedgerSheets.parseAmount("€"))
+    }
+
+    @Test fun aSignedAmountMayBeZeroOrBelowItAndReadsAsATypedOne() {
+        assertEquals(500_000L, Money.parseSigned("5.000"))
+        assertEquals(123_456L, Money.parseSigned("1.234,56"))
+        assertEquals(1_250L, Money.parseSigned("12,5"))
+        assertEquals(100_000L, Money.parseSigned("1000"))
+        assertEquals(-123_456L, Money.parseSigned("-1.234,56"))
+        assertEquals(-5_000L, Money.parseSigned("−50"))
+        assertEquals(-5_000L, Money.parseSigned(" - 50 "))
+        assertEquals(0L, Money.parseSigned("0"))
+        assertEquals(0L, Money.parseSigned("-0"))
+        assertEquals(99_999_999_999L, Money.parseSigned("999.999.999,99"))
+        for (bad in listOf("", "-", "abc", "1.000.000.000", "123456789012345678", "--5", "5-")) assertNull(Money.parseSigned(bad), bad)
     }
 
     @Test fun typedAmountsTakeACommaOrAPointForCents() {
@@ -92,5 +115,10 @@ class DomainTest {
         assertNull(Money.parse("1.2.3"))
         assertNull(Money.parse("1,2x"))
         assertNull(Money.parse("1234567890"))
+        assertEquals(500_000L, Money.parse("5.000"))
+        assertEquals(100_000L, Money.parse("1000"))
+        assertNull(Money.parse("123456789012345678"))
+        assertNull(Money.parse("-5"), "a typed amount above zero")
+        assertNull(Money.parse(""))
     }
 }

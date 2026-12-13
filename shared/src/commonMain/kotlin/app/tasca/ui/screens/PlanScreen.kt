@@ -63,7 +63,6 @@ import app.tasca.domain.Frequency
 import app.tasca.domain.Money
 import app.tasca.domain.alreadyPosted
 import app.tasca.domain.today
-import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Illustration
 import app.tasca.ui.components.EmptyHint
@@ -182,17 +181,21 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
     budgetFor?.let { c ->
         val current = budgets.firstOrNull { it.categoryId == c.id }
         var text by remember(c.id) { mutableStateOf(current?.let { Money.plain(it.monthlyCents) } ?: "") }
+        // Saved empty, the budget goes, as Remove does.
+        val cents = Money.parse(text.trim())
+        val unreadable = text.isNotBlank() && cents == null
         AlertDialog(
             onDismissRequest = { budgetFor = null },
             title = { Text("Monthly budget · ${c.name}") },
             text = {
                 OutlinedTextField(
-                    text, { text = it }, singleLine = true, placeholder = { Text("Amount") },
+                    text, { text = it }, singleLine = true, placeholder = { Text("Amount") }, isError = unreadable,
+                    supportingText = if (unreadable) { { Text("Write an amount above zero, such as 1.200") } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { vm.setBudget(c.id, LedgerSheets.parseAmount(text)); budgetFor = null }) { Text("Save") }
+                TextButton(enabled = !unreadable, onClick = { vm.setBudget(c.id, cents); budgetFor = null }) { Text("Save") }
             },
             dismissButton = {
                 if (current != null) TextButton(onClick = { vm.setBudget(c.id, null); budgetFor = null }) { Text("Remove") }

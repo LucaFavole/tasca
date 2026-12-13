@@ -62,7 +62,6 @@ import app.tasca.domain.CoveredGoal
 import app.tasca.domain.Pillar
 import app.tasca.domain.Money
 import app.tasca.domain.today
-import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Illustration
 import app.tasca.ui.LONG_TERM_GOAL
@@ -328,7 +327,8 @@ private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSa
     var name by remember { mutableStateOf(goal.name) }
     var amount by remember { mutableStateOf(if (saved) Money.plain(goal.amountCents) else "") }
     var due by remember { mutableStateOf(goal.due) }
-    val cents = LedgerSheets.parseAmount(amount)?.takeIf { it > 0 }
+    val cents = Money.parse(amount.trim())
+    val unreadable = amount.isNotBlank() && cents == null
     val taken = goals.any { it.id != goal.id && it.name.equals(name.trim(), ignoreCase = true) }
     val ready = name.isNotBlank() && !taken && cents != null
     fun edited(done: Boolean) = goal.copy(name = name.trim(), amountCents = cents!!, due = due, done = done)
@@ -342,6 +342,7 @@ private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSa
         )
         OutlinedTextField(
             amount, { amount = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Amount") }, singleLine = true,
+            isError = unreadable, supportingText = if (unreadable) { { Text("Write an amount above zero, such as 12.000") } } else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
         Text("By", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))

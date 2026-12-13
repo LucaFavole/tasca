@@ -34,11 +34,27 @@ object Money {
      * or two digits after it, at the end, is the decimal point; any other one groups thousands. Null unless it is a
      * positive amount under a billion.
      */
-    fun parse(text: String): Long? {
+    fun parse(text: String): Long? = cents(text)?.takeIf { it > 0 }
+
+    /**
+     * [parse] for an amount that may be zero or below it, such as an account's balance: a leading "-" or "−" makes it
+     * negative. Null for anything else, and for a billion or more either way.
+     */
+    fun parseSigned(text: String): Long? {
+        val trimmed = text.trim()
+        val negative = trimmed.startsWith('-') || trimmed.startsWith('−')
+        val body = if (negative) trimmed.drop(1).trimStart() else trimmed
+        if (body.none { it.isDigit() }) return null
+        val cents = cents(body) ?: return null
+        return if (negative) -cents else cents
+    }
+
+    /** [text] as a whole number of cents, zero included, grouped as [parse] says; null past nine digits of units. */
+    private fun cents(text: String): Long? {
         val m = AMOUNT.matchEntire(text.trimEnd('.', ',')) ?: return null
         val units = m.groupValues[1].filter { it.isDigit() }.trimStart('0').ifEmpty { "0" }
         if (units.length > 9) return null
-        return (units.toLong() * 100 + m.groupValues[2].padEnd(2, '0').toLong()).takeIf { it > 0 }
+        return units.toLong() * 100 + m.groupValues[2].padEnd(2, '0').toLong()
     }
 
     /** Whether [text] writes cents, as "12,00" or "3.5" do. */

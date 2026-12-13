@@ -57,7 +57,6 @@ import app.tasca.data.Palette
 import app.tasca.data.Portfolio
 import app.tasca.data.TxnKind
 import app.tasca.domain.Money
-import app.tasca.io.LedgerSheets
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.HideAmountsButton
 import app.tasca.ui.LocalAmountsHidden
@@ -329,6 +328,9 @@ private fun AccountDialog(
     val cashOnly = investedCents > 0
     var balance by remember { mutableStateOf(current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: "") }
     var styling by remember { mutableStateOf(current == null) }
+    // Below zero for a card that owes money; empty keeps the balance, or starts a new account at zero.
+    val entered = Money.parseSigned(balance)
+    val unreadable = balance.isNotBlank() && entered == null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -347,10 +349,11 @@ private fun AccountDialog(
                 OutlinedTextField(
                     balance, { balance = it },
                     label = { Text(if (current == null) "Starting balance" else if (cashOnly) "Cash, not invested" else "Current balance") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = unreadable,
                     supportingText = {
                         val plus = "Plus ${money(investedCents)} invested. Changing it corrects the balance without adding a transaction"
-                        if (cashOnly) AmountsText(plus)
+                        if (unreadable) Text("Write an amount, such as 1.234,56 or -50")
+                        else if (cashOnly) AmountsText(plus)
                         else if (current != null) Text("Changing it corrects the balance without adding a transaction")
                     },
                 )
@@ -360,9 +363,9 @@ private fun AccountDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            TextButton(enabled = name.isNotBlank() && !unreadable, onClick = {
                 val base = current?.toAccount() ?: Account(name = "", color = color)
-                onSave(base.copy(name = name.trim(), color = color, icon = icon), LedgerSheets.parseAmount(balance))
+                onSave(base.copy(name = name.trim(), color = color, icon = icon), entered)
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

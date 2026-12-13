@@ -324,4 +324,38 @@ class ExcelTest {
             parsed.config.goals,
         )
     }
+
+    /** [name] with a title row, [header], then [rows], as a person might type them, amounts as text. */
+    private fun sheet(name: String, header: List<String>, vararg rows: List<Cell>) =
+        Sheet(name, listOf(listOf(Cell.Text(name.lowercase())), header.map { Cell.Text(it) }) + rows)
+
+    private fun text(vararg cells: String) = cells.map { Cell.Text(it) }
+
+    @Test fun amountsWrittenAsTextGroupThousandsAsATypedAmountDoes() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"), text("09/10/2026", "Casa", "Main", "1.200"), text("10/10/2026", "Casa", "Main", "12,5")),
+            sheet("Accounts", listOf("Account", "Opening balance"), text("Main", "-1.234,56")),
+            sheet("Investments", listOf("Account", "Symbol", "Name", "Shares", "Total paid"), text("Main", "VWCE.DE", "All-World", "1,5", "5.000")),
+            sheet("Budgets", listOf("Category", "Monthly budget"), text("Casa", "1.200")),
+            sheet("Net worth by day", listOf("Day", "Cash not invested", "Invested at cost", "Gain or loss"), text("2026-12-10", "1.200", "5.000", "-50")),
+        ))))
+        assertEquals(emptyList(), parsed.problems)
+        assertEquals(listOf(120_000L, 1_250L), parsed.rows.map { it.amountCents })
+        assertEquals(listOf(-123_456L), parsed.config.accounts.map { it.openingCents })
+        assertEquals(listOf(1.5 to 500_000L), parsed.config.holdings.map { it.quantity to it.investedCents }, "shares stay a plain number")
+        assertEquals(listOf(120_000L), parsed.config.budgets.map { it.monthlyCents })
+        assertEquals(listOf(listOf(120_000L, 500_000L, -5_000L)), parsed.config.points.map { listOf(it.figures.cashCents, it.figures.investedCents, it.figures.gainCents) })
+    }
+
+    @Test fun anAmountOfABillionOrMoreIsUnreadableRatherThanACrash() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"),
+                listOf(Cell.Text("09/10/2026"), Cell.Text("Casa"), Cell.Text("Main"), Cell.Num(1e18)),
+                text("09/10/2026", "Casa", "Main", "123456789012345678"),
+                text("09/10/2026", "Casa", "Main", "5"),
+            ),
+        ))))
+        assertEquals(listOf(500L), parsed.rows.map { it.amountCents })
+        assertEquals(2, parsed.problems.count { "unreadable amount" in it }, parsed.problems.toString())
+    }
 }
