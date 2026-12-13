@@ -313,21 +313,23 @@ object LedgerSheets {
         }
         val accounts = body(sheets, "Accounts", "Account").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
-            val opening = r.getOrNull(1)?.num()
+            val opening = r.getOrNull(1)?.let(::amountOf)
+            if (name.isNotEmpty() && opening == null) problems += "Accounts row ${i + 3}: unreadable amount"
             if (name.isEmpty() || opening == null) null
             else AccountSheetRow(
-                name, Money.fromDouble(opening), r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null },
+                name, opening, r.getOrNull(2)?.text() == "yes", r.getOrNull(3)?.text()?.ifEmpty { null },
                 pillarAt("Accounts", i, r.getOrNull(4), 3),
             )
         }
         val holdings = body(sheets, "Investments", "Account").mapIndexedNotNull { i, r ->
             val qty = r.getOrNull(3)?.num()
-            val paid = r.getOrNull(4)?.num()
+            val paid = r.getOrNull(4)?.let(::amountOf)
             val account = r.getOrNull(0)?.text().orEmpty()
             val symbol = r.getOrNull(1)?.text().orEmpty()
+            if (account.isNotEmpty() && symbol.isNotEmpty() && paid == null) problems += "Investments row ${i + 3}: unreadable amount"
             if (account.isEmpty() || symbol.isEmpty() || qty == null || paid == null) null
             else HoldingSheetRow(
-                account, symbol, r.getOrNull(2)?.text().orEmpty().ifEmpty { symbol }, qty, Money.fromDouble(paid),
+                account, symbol, r.getOrNull(2)?.text().orEmpty().ifEmpty { symbol }, qty, paid,
                 r.getOrNull(5)?.text()?.ifEmpty { null }, pillarAt("Investments", i, r.getOrNull(6), 4),
             )
         }
@@ -338,7 +340,7 @@ object LedgerSheets {
                 RecurringSheetRow(
                     name = at(0).text(),
                     kind = TxnKind.valueOf(at(1).text()),
-                    amountCents = Money.fromDouble(at(2).num()!!),
+                    amountCents = amountOf(at(2))!!,
                     account = opt(3)!!,
                     accountCode = opt(4), toAccount = opt(5), toAccountCode = opt(6), category = opt(7),
                     frequency = Frequency.valueOf(at(8).text()),
@@ -361,10 +363,11 @@ object LedgerSheets {
             val icon = r.getOrNull(3)?.text().orEmpty()
             if (name.isEmpty() || kind == null || color == null || icon.isEmpty()) null else CategorySheetRow(name, kind, color, icon)
         }
-        val budgets = body(sheets, "Budgets", "Category").mapNotNull { r ->
+        val budgets = body(sheets, "Budgets", "Category").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
-            val limit = r.getOrNull(1)?.num()
-            if (name.isEmpty() || limit == null || limit <= 0) null else BudgetSheetRow(name, Money.fromDouble(limit))
+            val limit = r.getOrNull(1)?.let(::amountOf)
+            if (name.isNotEmpty() && limit == null) problems += "Budgets row ${i + 3}: unreadable amount"
+            if (name.isEmpty() || limit == null || limit <= 0) null else BudgetSheetRow(name, limit)
         }
         val settings = body(sheets, "Settings", "Setting").mapNotNull { r ->
             r.getOrNull(0)?.text()?.ifEmpty { null }?.let { it to r.getOrNull(1)?.text().orEmpty() }
@@ -390,17 +393,17 @@ object LedgerSheets {
         }
         val points = body(sheets, "Net worth by day", "Day").mapIndexedNotNull { i, r ->
             val day = dateOf(r.getOrNull(0) ?: Cell.Empty)
-            val (cash, invested, gain) = (1..3).map { r.getOrNull(it)?.num() }
+            val (cash, invested, gain) = (1..3).map { r.getOrNull(it)?.let(::amountOf) }
             if (day == null || cash == null || invested == null || gain == null) {
                 problems += "Net worth by day row ${i + 3}: unreadable"
                 return@mapIndexedNotNull null
             }
-            PointSheetRow(day, NetWorth(Money.fromDouble(cash), Money.fromDouble(invested), Money.fromDouble(gain)))
+            PointSheetRow(day, NetWorth(cash, invested, gain))
         }
         // A row without an order goes where it is in the sheet.
         val goals = body(sheets, "Goals", "Name").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
-            // Read as the Goals screen reads a typed amount: "1.200,50" and "€ 6000" too.
+            // Read as parseAmount reads text: "1.200,50" and "€ 6000" too.
             val amount = r.getOrNull(1)?.let(::amountOf)
             val due = monthOf(r.getOrNull(2) ?: Cell.Empty)
             if (name.isEmpty() || amount == null || amount <= 0 || due == null) {
@@ -445,21 +448,18 @@ object LedgerSheets {
     /** 1 January 2000 as a spreadsheet's date serial. */
     private const val FIRST_SERIAL = 36_526.0
 
+    /** A money amount in a cell, under a billion either way, as [parseAmount] reads text; null for anything else. */
     private fun amountOf(c: Cell): Long? = when (c) {
-        is Cell.Num -> Money.fromDouble(c.value)
+        is Cell.Num -> c.value.takeIf { it.isFinite() && abs(it) < 1e9 }?.let(Money::fromDouble)
         is Cell.Text -> parseAmount(c.value)
         else -> null
     }
 
-    /** Accepts "1.234,56", "1,234.56", "12,5", "-7" and a currency sign. */
-    fun parseAmount(raw: String): Long? {
-        var s = raw.filter { it.isDigit() || it == ',' || it == '.' || it == '-' }
-        if (s.isEmpty()) return null
-        val lastComma = s.lastIndexOf(',')
-        val lastDot = s.lastIndexOf('.')
-        s = if (lastComma > lastDot) s.replace(".", "").replace(',', '.') else s.replace(",", "")
-        return s.toDoubleOrNull()?.let(Money::fromDouble)
-    }
+    /**
+     * A money amount written in a text cell: "1.234,56", "1,234.56", "1.200", "12,5" and "-7", with a currency sign or
+     * spaces around it, read as [Money.parseSigned] reads them. Null for anything else.
+     */
+    fun parseAmount(raw: String): Long? = Money.parseSigned(raw.filter { it.isDigit() || it == ',' || it == '.' || it == '-' || it == '−' })
 }
 
 /**

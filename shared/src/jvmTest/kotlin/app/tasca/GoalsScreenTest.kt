@@ -106,6 +106,8 @@ class GoalsScreenTest {
         val inAYear = today().yearMonth.plus(1, DateTimeUnit.YEAR)
         type("Name", "  Wedding ")
         type("Amount", "0")
+        onNodeWithText("Save").performClick()
+        waitFor("Write an amount above zero, such as 12.000")
         onNodeWithText("Save").assertIsNotEnabled()
         type("Amount", "12000")
         onNodeWithText("Save").assertIsEnabled().performClick()
