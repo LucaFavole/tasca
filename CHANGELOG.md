@@ -68,6 +68,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 
 ### Docs, CI and code
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
+- A workflow started by hand, iOS .ipa, builds an unsigned `Tasca.ipa` for a real iPhone, and `docs/ios-testing.md` explains how to install it from Windows with Sideloadly and a free Apple Account, without a Mac. ([#47](https://github.com/LucaFavole/tasca/pull/47))
 
 ## 1.2.4 - 2026-12-07
 
