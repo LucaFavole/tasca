@@ -112,8 +112,8 @@ The workflow `.github/workflows/ios-device.yml` builds Tasca for a real iPhone o
 
 ### 1. Build Tasca.ipa
 
-1. On GitHub, open Actions › iOS .ipa, then Run workflow on `main`. The run takes about 30 to 45 minutes.
-2. Open the finished run and download `Tasca.ipa` under Artifacts. GitHub keeps it for 14 days. Keep a copy on the PC: you sign the same file again every 7 days.
+1. On GitHub, open Actions › iOS .ipa, then Run workflow on `main`. The run takes about 20 minutes.
+2. Open the finished run and download `Tasca.ipa` under Artifacts. It downloads as the .ipa itself, not in a zip. GitHub keeps it for 14 days. Keep a copy on the PC: you sign the same file again every 7 days.
 
 ### 2. Install it with Sideloadly
 
