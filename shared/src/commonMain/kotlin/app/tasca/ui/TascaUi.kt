@@ -174,7 +174,8 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
             }
         }
     }
-    val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
+    // A refusal leaves the reminder on: Settings then says that notifications are off, and where to turn them on.
+    val notifications = platform.rememberNotificationAsk(onAnswer = {})
     LaunchedEffect(Unit) {
         if (vm.reminder.value && !notifications.allowed() && vm.firstNotificationPrompt()) notifications.ask()
     }

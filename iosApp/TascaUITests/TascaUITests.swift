@@ -1,7 +1,7 @@
 import XCTest
 
-/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, opens each tab, then
-/// hides the amounts.
+/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses
+/// notifications, opens each tab, then hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 final class TascaUITests: XCTestCase {
@@ -82,6 +82,35 @@ final class TascaUITests: XCTestCase {
         shot("14-settings")
     }
 
+    /// Daily reminder with notifications refused: the switch stays on, Settings says they are off, and Open Settings
+    /// opens the Settings app. It needs a simulator where Tasca's notifications were never allowed or refused, as the
+    /// workflow's fresh one: only then does turning the reminder on ask.
+    func testNotificationsRefused() {
+        app.launch()
+        refuse()
+        open("Settings", showing: "Default accounts")
+        let toggle = reminderSwitch()
+        let hint = app.descendants(matching: .any)["Notifications are off for Tasca in the iPhone's Settings."]
+        // Compose may put the row's supporting text in its label or in its value.
+        let on = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Asks every day' OR value CONTAINS 'Asks every day'")).firstMatch
+        if on.exists {
+            toggle.tap()
+            XCTAssertTrue(hint.waitForNonExistence(timeout: 5), "with the reminder off, Settings doesn't say notifications are off")
+        }
+        toggle.tap()
+        XCTAssertTrue(refuse(within: 10), "turning the reminder on asks for notifications")
+        expect("Notifications are off for Tasca in the iPhone's Settings.", "a refusal")
+        XCTAssertTrue(on.waitForExistence(timeout: 5), "after a refusal the reminder is still on")
+        shot("16-reminder-refused")
+
+        app.descendants(matching: .any)["Open Settings"].firstMatch.tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Open Settings opens the Settings app")
+        shot("17-notification-settings")
+        app.activate()
+    }
+
     /// The typing widget's link: the sheet opens with the field focused, reads a line and suggests categories. Nothing is
     /// saved, so the widget.json checks keep their one expense.
     func testTypingSheet() {
@@ -122,6 +151,28 @@ final class TascaUITests: XCTestCase {
     private func allow() {
         let allow = springboard.buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap() }
+    }
+
+    /// Answers a permission alert with Don't Allow, when one shows within [timeout] seconds, and says whether one did.
+    @discardableResult
+    private func refuse(within timeout: TimeInterval = 4) -> Bool {
+        let refuse = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        guard refuse.waitForExistence(timeout: timeout) else { return false }
+        refuse.tap()
+        return true
+    }
+
+    /// The Daily reminder switch, scrolled into view in Settings: of the elements named "Daily reminder", the one
+    /// furthest right, as the row around the switch may carry the name too.
+    private func reminderSwitch() -> XCUIElement {
+        let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Daily reminder'"))
+        var swipes = 0
+        while !(named.firstMatch.exists && named.firstMatch.isHittable) && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(named.firstMatch.exists, "Settings shows Daily reminder")
+        return named.allElementsBoundByIndex.max { $0.frame.midX < $1.frame.midX } ?? named.firstMatch
     }
 
     private func found(_ label: String) -> Bool {

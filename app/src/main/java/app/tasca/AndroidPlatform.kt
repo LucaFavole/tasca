@@ -1,6 +1,7 @@
 package app.tasca
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -37,11 +38,17 @@ object AndroidPlatform : Platform {
     }
 
     @Composable
-    override fun rememberNotificationAsk(onDenied: () -> Unit): NotificationAsk {
+    override fun rememberNotificationAsk(onAnswer: () -> Unit): NotificationAsk {
         val context = LocalContext.current
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) onDenied()
-        }
-        return NotificationAsk(allowed = { Reminder.allowed(context) }, ask = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) })
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswer() }
+        return NotificationAsk(
+            allowed = { Reminder.allowed(context) },
+            // Before Android 13 there is no permission to ask for: only the phone's settings can block notifications.
+            ask = { if (Build.VERSION.SDK_INT < 33) onAnswer() else launcher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            blocked = "Notifications are off for Tasca in the phone's settings.",
+            openSettings = { Reminder.openSettings(context) },
+        )
     }
+
+    override val version: String = BuildConfig.VERSION_NAME
 }
