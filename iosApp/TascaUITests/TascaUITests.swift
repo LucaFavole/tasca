@@ -83,20 +83,23 @@ final class TascaUITests: XCTestCase {
     }
 
     /// Daily reminder with notifications refused: the switch stays on, Settings says they are off, and Open Settings
-    /// opens the Settings app. The workflow's simulator has never answered the question, so turning the reminder on
-    /// asks; on one that already refused, iOS doesn't ask again and the rest still holds.
+    /// opens the Settings app. It needs a simulator where Tasca's notifications were never allowed or refused, as the
+    /// workflow's fresh one: only then does turning the reminder on ask.
     func testNotificationsRefused() {
         app.launch()
         refuse()
         open("Settings", showing: "Default accounts")
         let toggle = reminderSwitch()
-        let on = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Asks every day'")).firstMatch
+        let hint = app.descendants(matching: .any)["Notifications are off for Tasca in the iPhone's Settings."]
+        // Compose may put the row's supporting text in its label or in its value.
+        let on = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Asks every day' OR value CONTAINS 'Asks every day'")).firstMatch
         if on.exists {
             toggle.tap()
-            sleep(1)
+            XCTAssertTrue(hint.waitForNonExistence(timeout: 5), "with the reminder off, Settings doesn't say notifications are off")
         }
         toggle.tap()
-        refuse()
+        XCTAssertTrue(refuse(within: 10), "turning the reminder on asks for notifications")
         expect("Notifications are off for Tasca in the iPhone's Settings.", "a refusal")
         XCTAssertTrue(on.waitForExistence(timeout: 5), "after a refusal the reminder is still on")
         shot("16-reminder-refused")
@@ -150,10 +153,13 @@ final class TascaUITests: XCTestCase {
         if allow.waitForExistence(timeout: 4) { allow.tap() }
     }
 
-    /// Answers a permission alert with Don't Allow, when one shows.
-    private func refuse() {
+    /// Answers a permission alert with Don't Allow, when one shows within [timeout] seconds, and says whether one did.
+    @discardableResult
+    private func refuse(within timeout: TimeInterval = 4) -> Bool {
         let refuse = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
-        if refuse.waitForExistence(timeout: 4) { refuse.tap() }
+        guard refuse.waitForExistence(timeout: timeout) else { return false }
+        refuse.tap()
+        return true
     }
 
     /// The Daily reminder switch, scrolled into view in Settings: of the elements named "Daily reminder", the one

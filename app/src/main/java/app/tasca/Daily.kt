@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings as SystemSettings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -129,7 +132,7 @@ object Daily {
 
 object Reminder {
     const val ID = 1
-    private const val CHANNEL = "reminder"
+    internal const val CHANNEL = "reminder"
     /** The name of the job that shows the reminder. */
     const val WORK = "reminder"
 
@@ -157,12 +160,32 @@ object Reminder {
      * Whether the reminder can show: from Android 13 the permission is granted, and on every version Tasca's
      * notifications are on in the phone's settings and the reminder's own channel isn't blocked there.
      */
-    fun allowed(context: Context): Boolean {
-        val manager = NotificationManagerCompat.from(context)
+    fun allowed(context: Context): Boolean = appAllowed(context) && !channelBlocked(context)
+
+    /** Whether Tasca may show notifications at all: the permission from Android 13, and its switch in the phone's settings. */
+    private fun appAllowed(context: Context): Boolean {
         val granted = android.os.Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        // A channel not yet made, before the first reminder, isn't blocked.
-        return granted && manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        return granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    /** Whether the user blocked the reminder's channel; one not yet made, before the first reminder, isn't blocked. */
+    private fun channelBlocked(context: Context) =
+        NotificationManagerCompat.from(context).getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+
+    /**
+     * Opens where the reminder can be let through: the page of its channel while only that is blocked, otherwise
+     * Tasca's notification settings, or Tasca's page in the phone's settings should that fail to open.
+     */
+    fun openSettings(context: Context) {
+        val page = if (appAllowed(context) && channelBlocked(context)) {
+            Intent(SystemSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(SystemSettings.EXTRA_CHANNEL_ID, CHANNEL)
+        } else {
+            Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+        }
+        runCatching { context.startActivity(page.putExtra(SystemSettings.EXTRA_APP_PACKAGE, context.packageName)) }.onFailure {
+            context.startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
     }
 
     /** Shows the reminder; the pillars' [alert], while there is one, is its first line, the one shown while it is folded. */

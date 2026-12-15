@@ -1,8 +1,7 @@
 package app.tasca
 
 import android.Manifest
-import android.content.Intent
-import android.provider.Settings
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -44,11 +43,10 @@ object AndroidPlatform : Platform {
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswer() }
         return NotificationAsk(
             allowed = { Reminder.allowed(context) },
-            ask = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            // Before Android 13 there is no permission to ask for: only the phone's settings can block notifications.
+            ask = { if (Build.VERSION.SDK_INT < 33) onAnswer() else launcher.launch(Manifest.permission.POST_NOTIFICATIONS) },
             blocked = "Notifications are off for Tasca in the phone's settings.",
-            openSettings = {
-                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-            },
+            openSettings = { Reminder.openSettings(context) },
         )
     }
 

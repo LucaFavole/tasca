@@ -3,6 +3,8 @@ package app.tasca
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -38,6 +40,7 @@ import app.tasca.ui.TascaUi
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -56,22 +59,44 @@ internal const val FAKE_VERSION = "9.8.7"
 
 /**
  * A phone with no camera and no files, whose settings allow notifications while [notificationsAllowed] is true. It
- * counts the questions about notifications, which the user answers at once without changing the setting, and the
- * visits to its notification settings.
+ * counts the questions about notifications and the visits to its notification settings. The user refuses each
+ * question at once, or, when the phone [grantsWhenAsked], allows notifications a moment later, as from a dialog.
  */
-internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true) : Platform {
+internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, private val grantsWhenAsked: Boolean = false) : Platform {
     @Volatile var asked = 0
     @Volatile var settingsOpened = 0
+    /** How many times the app read notifications as blocked while a question was open, before its answer. */
+    @Volatile var blockedWhileAsking = 0
+    @Volatile private var asking = false
 
     @Composable override fun rememberReceiptScanner(onStart: () -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit = {}
     @Composable override fun rememberImportPicker(onPicked: (read: () -> ByteArray) -> Unit): () -> Unit = {}
     @Composable override fun rememberExportPicker(onPicked: (write: suspend (ByteArray) -> Boolean) -> Unit): (String) -> Unit = {}
-    @Composable override fun rememberNotificationAsk(onAnswer: () -> Unit) = NotificationAsk(
-        allowed = { notificationsAllowed },
-        ask = { asked++; onAnswer() },
-        blocked = "Notifications are off for Tasca in the phone's settings.",
-        openSettings = { settingsOpened++ },
-    )
+    @Composable override fun rememberNotificationAsk(onAnswer: () -> Unit): NotificationAsk {
+        val scope = rememberCoroutineScope()
+        return NotificationAsk(
+            allowed = {
+                if (asking && !notificationsAllowed) blockedWhileAsking++
+                notificationsAllowed
+            },
+            ask = {
+                asked++
+                if (!grantsWhenAsked) onAnswer()
+                // A few frames later, so the screen first reads notifications as blocked while the question is open.
+                else {
+                    asking = true
+                    scope.launch {
+                        repeat(5) { withFrameNanos { } }
+                        notificationsAllowed = true
+                        asking = false
+                        onAnswer()
+                    }
+                }
+            },
+            blocked = "Notifications are off for Tasca in the phone's settings.",
+            openSettings = { settingsOpened++ },
+        )
+    }
     override val version = FAKE_VERSION
 }
 

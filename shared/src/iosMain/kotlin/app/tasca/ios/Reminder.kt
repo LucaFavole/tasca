@@ -9,8 +9,10 @@ import platform.Foundation.NSDateComponents
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
+import platform.UserNotifications.UNAuthorizationStatus
 import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusEphemeral
+import platform.UserNotifications.UNAuthorizationStatusNotDetermined
 import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNCalendarNotificationTrigger
 import platform.UserNotifications.UNMutableNotificationContent
@@ -95,11 +97,15 @@ internal object Reminder {
 
     // To verify on a Mac: the first time the reminder needs it, iOS asks; refusing leaves the reminder on, and Settings
     // says that notifications are off. Allowed later in the Settings app, the reminder is booked as the app comes back.
-    suspend fun allowed(): Boolean = suspendCancellableCoroutine { done ->
-        center.getNotificationSettingsWithCompletionHandler { settings ->
-            val status = settings?.authorizationStatus
-            done.resume(status == UNAuthorizationStatusAuthorized || status == UNAuthorizationStatusProvisional || status == UNAuthorizationStatusEphemeral)
-        }
+    suspend fun allowed(): Boolean = status().let {
+        it == UNAuthorizationStatusAuthorized || it == UNAuthorizationStatusProvisional || it == UNAuthorizationStatusEphemeral
+    }
+
+    /** Whether iOS has yet to ask about notifications: until it has, Tasca's page in Settings has no switch for them. */
+    suspend fun notAskedYet(): Boolean = status() == UNAuthorizationStatusNotDetermined
+
+    private suspend fun status(): UNAuthorizationStatus? = suspendCancellableCoroutine { done ->
+        center.getNotificationSettingsWithCompletionHandler { settings -> done.resume(settings?.authorizationStatus) }
     }
 
     fun ask(onAnswer: (Boolean) -> Unit) {

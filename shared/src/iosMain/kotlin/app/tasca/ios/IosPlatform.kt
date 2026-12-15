@@ -3,6 +3,7 @@ package app.tasca.ios
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import app.tasca.domain.OcrLine
 import app.tasca.domain.ReceiptParser
@@ -16,6 +17,7 @@ import app.tasca.ui.Platform
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import platform.CoreGraphics.CGImageGetHeight
@@ -94,17 +96,21 @@ internal object IosPlatform : Platform {
     @Composable
     override fun rememberNotificationAsk(onAnswer: () -> Unit): NotificationAsk {
         val answered by rememberUpdatedState(onAnswer)
+        val scope = rememberCoroutineScope()
         return remember {
+            val ask = { Reminder.ask { answered() } }
             NotificationAsk(
                 allowed = Reminder::allowed,
-                ask = { Reminder.ask { answered() } },
+                ask = ask,
                 blocked = "Notifications are off for Tasca in the iPhone's Settings.",
-                openSettings = ::openNotificationSettings,
+                // Until iOS has asked, Tasca's page in Settings has no switch for notifications, so this asks instead.
+                openSettings = { scope.launch { if (Reminder.notAskedYet()) ask() else openNotificationSettings() } },
             )
         }
     }
 
-    // To verify on a Mac: Open Settings, under the daily reminder, opens Tasca's Notifications page in the Settings app.
+    // To verify on a Mac: Open Settings, under the daily reminder, opens Tasca's Notifications page in the Settings app;
+    // after a question dismissed with no answer, it asks again instead.
     /** Tasca's own page in the Settings app's Notifications, or Tasca's page in Settings should that fail to open. */
     private fun openNotificationSettings() {
         val app = UIApplication.sharedApplication

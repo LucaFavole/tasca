@@ -103,6 +103,25 @@ class ReminderBlockedTest {
         onNode(reminderSwitch).assertIsOn()
     }
 
+    @Test fun allowedFromTheQuestionTheLineGoesWithoutLeavingTheApp() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val settings = tempSettings()
+        val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
+        val phone = FakePhone(notificationsAllowed = false, grantsWhenAsked = true)
+        settings(vm, phone, AppLifecycle())
+        waitFor(blocked)
+
+        // Off and on again: the phone asks, and the user allows notifications a moment later. The screen read them as
+        // blocked while the question was open, and the app never leaves, so only the answer can clear the line.
+        onNode(reminderSwitch).performClick()
+        waitForNo(blocked)
+        onNode(reminderSwitch).performClick()
+        waitUntil(timeoutMillis = 10_000) { phone.notificationsAllowed }
+        waitForNo(blocked)
+        assertEquals(1, phone.asked)
+        assertTrue(phone.blockedWhileAsking > 0, "the screen read notifications as blocked while the question was open")
+        onNode(reminderSwitch).assertIsOn()
+    }
+
     @Test fun refusingAtTheFirstLaunchLeavesTheReminderOn() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val settings = tempSettings()
         val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
