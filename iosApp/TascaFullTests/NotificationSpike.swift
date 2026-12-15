@@ -28,7 +28,8 @@ final class NotificationSpike: TascaTestCase {
         if hittable("Add expense", in: springboard, timeout: 3) == nil {
             let pulled = containing(reminder, in: springboard)
             if pulled.exists {
-                pulled.press(forDuration: 0.2, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+                pulled.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 0.2, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
             }
             sleep(1)
             shot("action-pulled")
@@ -64,8 +65,8 @@ final class NotificationSpike: TascaTestCase {
         shot("center-opened")
     }
 
-    /// With the simulator locked, through XCUIDevice's private pressLockButton.
-    func test4LockScreen() {
+    /// With the simulator locked, through XCUIDevice's private pressLockButton. Last, in case it stays locked.
+    func test9LockScreen() {
         let fire = book(step: "locked")
         let lock = NSSelectorFromString("pressLockButton")
         guard XCUIDevice.shared.responds(to: lock) else {
@@ -123,13 +124,13 @@ final class NotificationSpike: TascaTestCase {
             return fire
         }
         let time = Calendar.current.dateComponents([.hour, .minute], from: fire)
-        let hour = String(format: "%02d", time.hour!), minute = String(format: "%02d", time.minute!)
-        retype(hour, into: fields[0])
-        retype(minute, into: fields[1])
+        let hh = String(format: "%02d", time.hour!), mm = String(format: "%02d", time.minute!)
+        retype(hh, into: fields[0])
+        retype(mm, into: fields[1])
         shot("\(step)-time-typed")
         tapFirst(["Save"], in: app, step: "\(step)-save")
-        let booked = containing("Asks every day at \(hour):\(minute)", in: app).waitForExistence(timeout: 5)
-        XCTAssertTrue(booked, "\(step): the reminder is set to \(hour):\(minute)")
+        let booked = containing("Asks every day at \(hh):\(mm)", in: app).waitForExistence(timeout: 5)
+        XCTAssertTrue(booked, "\(step): the reminder is set to \(hh):\(mm)")
         shot("\(step)-booked")
         return fire
     }

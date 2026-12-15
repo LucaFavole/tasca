@@ -47,7 +47,7 @@ def outcome(item, results):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    items = list(csv.DictReader(open(sys.argv[1], encoding="utf-8"), delimiter="\t"))
+    items = list(csv.DictReader(open(sys.argv[1], encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE))
     results = {}
     for path in sorted(pathlib.Path(sys.argv[2]).glob("*.json")):
         try:

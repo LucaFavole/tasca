@@ -10,7 +10,11 @@ extension TascaTestCase {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["it-IT", "en-US"]
-        try? VNImageRequestHandler(cgImage: picture).perform([request])
+        do {
+            try VNImageRequestHandler(cgImage: picture).perform([request])
+        } catch {
+            note("vision-error", "\(error)")
+        }
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs some of the UI tests on the simulator $UDID from the build in $XCTESTRUN, and keeps what they saved under
 # $OUT/<name>/, one folder per test, with the log in $OUT/logs/ and the results for the summary in $OUT/results/.
-# Usage: run-tests.sh <name> <strict|advisory> <test>...
-# Each test is an -only-testing filter, such as TascaFullTests/AppSpike. With ONLY set, only the tests inside it run.
-# "strict" runs a failed test once more and fails the step when a test still fails; "advisory" never fails the step.
+# Usage: run-tests.sh <name> <strict|retry|advisory> <test>...
+# Each test is an -only-testing filter: a target, a target/class, or a target/class/method, such as
+# TascaFullTests/AppSpike. With ONLY set, only the tests inside it run. "strict" fails the step when a test fails;
+# "retry" runs a failed test once more first, for tests that leave nothing behind; "advisory" never fails the step.
 set -o pipefail
 name=$1 mode=$2
 shift 2
@@ -24,7 +25,7 @@ fi
 
 args=()
 for test in "$@"; do args+=("-only-testing:$test"); done
-if [ "$mode" = strict ]; then args+=(-retry-tests-on-failure -test-iterations 2); fi
+if [ "$mode" = retry ]; then args+=(-retry-tests-on-failure -test-iterations 2); fi
 
 mkdir -p "$OUT/logs" "$OUT/results"
 result="$RUNNER_TEMP/$name.xcresult"

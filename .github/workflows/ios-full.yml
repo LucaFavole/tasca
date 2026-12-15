@@ -1,6 +1,6 @@
 # The full iPhone check: in the iOS simulator, all that a simulator can do of the checklist one would follow on an
 # iPhone. Started by hand, before a release; ios.yml stays the light check that runs on every pull request. For now it
-# builds once, runs step 1's spike, which tries what the simulator allows, and the light check's UI tests, and writes a
+# builds once, runs the light check's UI tests and step 1's spike, which tries what the simulator allows, and writes a
 # summary of every item on the run's page. Standard macos-26 runners only: the larger ones are billed even here.
 name: iOS full check
 
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Only the tests inside this -only-testing filter, such as TascaFullTests/AppSpike. Empty: all."
+        description: "Only the tests inside this -only-testing filter, such as TascaFullTests/AppSpike or TascaUITests/TascaUITests/testTabs. Empty: all."
         required: false
         default: ""
   # TEMPORARY, removed before merging: a new workflow can only be started by hand once it is on main.
@@ -29,6 +29,7 @@ concurrency:
 
 env:
   ONLY: ${{ inputs.only }}
+  HOMEBREW_NO_AUTO_UPDATE: 1
 
 jobs:
   build:
@@ -58,6 +59,7 @@ jobs:
           xcodebuild build-for-testing -project iosApp/iosApp.xcodeproj -scheme iosFull -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/ios ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             < /dev/null 2>&1 | tee build.log | grep -E "error:|warning:|\*\* TEST BUILD"
+          basename "$(dirname "$(dirname "$(xcode-select -p)")")" > build/ios/Build/Products/xcode-app.txt
           tar -czf products.tgz -C build/ios/Build Products
       - uses: actions/upload-artifact@v5
         with:
@@ -71,13 +73,14 @@ jobs:
           path: build.log
           retention-days: 14
 
-  # Each spike step goes on when one before it failed, and none fails the job: what failed, and the screenshots and
-  # trees of how far it got, are the spike's result. Only the light check's tests can fail it.
+  # The light check's UI tests run first, on a clean simulator, as in ios.yml. Each spike step after them restarts the
+  # simulator, goes on when a step before it failed, and never fails the job: what failed, and the screenshots and trees
+  # of how far it got, are the spike's result. Only the light check's tests, items 6.1 to 6.3, can fail it.
   spike:
-    name: Spike, then the light check's UI tests
+    name: The light check's UI tests, then the spike
     needs: build
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 120
     env:
       OUT: ${{ github.workspace }}/ci-out
     steps:
@@ -99,11 +102,15 @@ jobs:
           sleep 5
           SwitchAudioSource -t input -s "BlackHole 2ch"
 
-      - name: Pick the newest Xcode 26 and iPhone simulator, and unpack the build
+      - name: Unpack the build, pick its Xcode and the newest iPhone simulator
         id: ready
         run: |
           mkdir -p "$OUT"
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -1)"
+          tar -xzf products.tgz
+          # The Xcode that built the tests, in case the runners' newest one changed in between.
+          xcode="/Applications/$(cat Products/xcode-app.txt)"
+          [ -d "$xcode" ] || xcode=$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
           xcodebuild -version | tee "$OUT/xcode-version.txt"
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -113,9 +120,9 @@ jobs:
           ')
           xcrun simctl list devices | grep "$udid" | tee "$OUT/simulator.txt"
           echo "UDID=$udid" >> "$GITHUB_ENV"
-          tar -xzf products.tgz
           echo "XCTESTRUN=$(ls "$PWD"/Products/*.xctestrun | head -1)" >> "$GITHUB_ENV"
           echo "APP=$PWD/Products/Debug-iphonesimulator/Tasca.app" >> "$GITHUB_ENV"
+          xcrun simctl shutdown "$udid" 2> /dev/null || true
           xcrun simctl erase "$udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
@@ -126,18 +133,19 @@ jobs:
           set +e
           {
             echo "# Simulator runtimes"; xcrun simctl list runtimes
-            echo; echo "# Italian voices for say"; say -v '?' | grep -i 'it_it' || echo "none"
+            echo; echo "# Italian voices for say"; say -v '?' | grep 'it_IT' || echo "none"
             echo; echo "# Audio devices"; SwitchAudioSource -a; echo "input: $(SwitchAudioSource -c -t input)"
             echo; echo "# Tasca's App Intents metadata"
             find "$APP" -path '*Metadata.appintents*' -type f | while read -r file; do echo "## $file"; head -c 20000 "$file"; echo; done
             echo; echo "# Tasca's Italian App Shortcuts phrases"; plutil -p "$APP/it.lproj/AppShortcuts.strings"
           } > "$OUT/facts.txt" 2>&1
-          echo "VOICE=$(say -v '?' | awk '/it_IT/ { print $1; exit }')" >> "$GITHUB_ENV"
+          # A voice's name can hold spaces, as in "Eddy (Italian (Italy))": all of it before the locale.
+          echo "VOICE=$(say -v '?' | grep 'it_IT' | head -1 | sed -E 's/[[:space:]]+it_IT[[:space:]]+#.*$//')" >> "$GITHUB_ENV"
           head -60 "$OUT/facts.txt"
 
       - name: Spike, the Home Screen before Tasca's first launch
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 18
         run: bash .github/ios/full/run-tests.sh springboard advisory TascaFullTests/SpringBoardSpike
 
       # A clean simulator for the rest, with one made-up expense, transaction 1, which the light check's tests open,
@@ -176,21 +184,35 @@ jobs:
           ditto "$RUNNER_TEMP/spike.xlsx" "$storage/spike.xlsx"
           ls -la "$storage" | tee -a "$OUT/facts.txt"
 
+      # As in ios.yml: these tests are items 6.1 to 6.3. The last one leaves Hide amounts on, so it cannot run twice.
+      - name: The light check's UI tests
+        id: light
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh light-check strict TascaUITests
+
       - name: Spike, the reminder, each way into it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 25
-        run: bash .github/ios/full/run-tests.sh notifications advisory TascaFullTests/NotificationSpike
+        timeout-minutes: 20
+        run: |
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh notifications advisory TascaFullTests/NotificationSpike
 
       - name: Spike, inside Tasca and around it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 25
-        run: bash .github/ios/full/run-tests.sh app advisory TascaFullTests/AppSpike
+        timeout-minutes: 18
+        run: |
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh app advisory TascaFullTests/AppSpike
 
       - name: Spike, voice through the virtual microphone
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: |
-          (while true; do say ${VOICE:+-v "$VOICE"} -a "BlackHole 2ch" "3 euro e 50 caffè"; sleep 2; done) &
+          bash .github/ios/full/restart.sh
+          ( set +e; while true; do say ${VOICE:+-v "$VOICE"} -a "BlackHole 2ch" "3 euro e 50 caffè" 2>> "$OUT/say.log"; sleep 2; done ) &
           speaker=$!
           bash .github/ios/full/run-tests.sh voice advisory TascaFullTests/VoiceSpike
           kill "$speaker" || true
@@ -199,9 +221,10 @@ jobs:
       # frames that change after each tap.
       - name: Spike, motion on video, and Reduce Motion two ways
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 15
         run: |
           set +e
+          bash .github/ios/full/restart.sh
           mkdir -p "$OUT/motion"
           record() {
             xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/motion/$1.mp4" 2> "$RUNNER_TEMP/$1-recording.log" &
@@ -210,7 +233,10 @@ jobs:
             local start
             start=$(python3 -c 'import time; print(time.time())')
             bash .github/ios/full/run-tests.sh "$1" advisory TascaFullTests/MotionSpike
+            # An interrupt lets simctl finish the file; after 10 seconds without it, it is stopped.
             kill -INT "$recorder"
+            for _ in $(seq 50); do kill -0 "$recorder" 2> /dev/null || break; sleep 0.2; done
+            kill -TERM "$recorder" 2> /dev/null
             wait "$recorder"
             local marks
             marks=$(find "$OUT/$1" -name 'motion-marks*' | head -1)
@@ -226,9 +252,10 @@ jobs:
 
       - name: Spike, dark mode and the largest text
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 10
         run: |
           set +e
+          bash .github/ios/full/restart.sh
           xcrun simctl ui "$UDID" appearance dark
           bash .github/ios/full/run-tests.sh variant-dark advisory TascaFullTests/VariantSpike
           xcrun simctl ui "$UDID" appearance light
@@ -236,21 +263,12 @@ jobs:
           bash .github/ios/full/run-tests.sh variant-largest advisory TascaFullTests/VariantSpike
           xcrun simctl ui "$UDID" content_size large
 
-      # As in ios.yml, the simulator restarts first, so no alert is left over. These tests are items 6.1 to 6.3.
-      - name: The light check's UI tests
-        id: light
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 20
-        run: |
-          xcrun simctl shutdown "$UDID" || true
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          bash .github/ios/full/run-tests.sh light-check strict TascaUITests
-
       - name: Spike, the Action button
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 10
-        run: bash .github/ios/full/run-tests.sh action-button advisory TascaFullTests/ZActionButtonSpike
+        timeout-minutes: 5
+        run: |
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh action-button advisory TascaFullTests/ZActionButtonSpike
 
       - uses: actions/upload-artifact@v5
         if: always()

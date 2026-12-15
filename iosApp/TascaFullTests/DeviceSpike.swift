@@ -125,7 +125,7 @@ final class ZActionButtonSpike: TascaTestCase {
         tree("action-button-page-tree", of: settings)
     }
 
-    /// XCUIDevice.Button's public cases are home and the two volume buttons; 4 is a guess at the Action button.
+    /// XCUIDevice.Button has home, and the volume buttons on a device only; 4 is a guess at the Action button.
     func test2PressTheActionButton() {
         XCUIDevice.shared.press(.home)
         guard let action = XCUIDevice.Button(rawValue: 4) else {
