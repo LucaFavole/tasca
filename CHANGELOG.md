@@ -69,6 +69,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, at the accessibility text sizes, a long balance in the small balance widget no longer ends in "…": it shrinks to fit, also on an iPhone SE, while a short one still grows with the text. ([#45](https://github.com/LucaFavole/tasca/pull/45))
 
 ### Docs, CI and code
+- A second iPhone workflow, the full check, started by hand: it builds once, then tries in the simulator what a simulator allows of the checks made on a real iPhone, and lists every item on the run's page. Its first part is a spike of the widget gallery, Control Center, the reminder's notification, a virtual microphone, Spotlight, Siri, Reduce Motion and the Files app. The light check's UI tests now share their helpers with it.
 - The iPhone workflow also runs when any Gradle script changes, `app/build.gradle.kts` among them, or the `gradlew` script, as each of them is part of the build that compiles the iPhone's Kotlin. ([#69](https://github.com/LucaFavole/tasca/pull/69))
 - The iPhone workflow waits for the app to write `widget.json`, up to 90 seconds, before checking it, instead of a fixed 12 seconds that a slow macOS runner could miss.
 - A workflow started by hand, iOS .ipa, builds an unsigned `Tasca.ipa` for a real iPhone, and `docs/ios-testing.md` explains how to install it from Windows with Sideloadly and a free Apple Account, without a Mac. ([#47](https://github.com/LucaFavole/tasca/pull/47))

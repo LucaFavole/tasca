@@ -66,11 +66,27 @@ targets:
     platform: iOS
     sources:
       - path: TascaUITests
+      - path: UITestSupport
     dependencies:
       - target: iosApp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.tasca.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: iosApp
+  # The full check's tests, which only .github/workflows/ios-full.yml runs, through the scheme iosFull.
+  TascaFullTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TascaFullTests
+      - path: UITestSupport
+    dependencies:
+      - target: iosApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.tasca.fulltests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         TEST_TARGET_NAME: iosApp
@@ -82,3 +98,12 @@ schemes:
     test:
       targets:
         - TascaUITests
+  # The light check's UI tests and the full check's, for ios-full.yml. The scheme iosApp keeps only the light ones.
+  iosFull:
+    build:
+      targets:
+        iosApp: all
+    test:
+      targets:
+        - TascaUITests
+        - TascaFullTests

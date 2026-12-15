@@ -4,14 +4,8 @@ import XCTest
 /// hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
-final class TascaUITests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "app.tasca")
-    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-
-    override func setUp() {
-        continueAfterFailure = true
-    }
-
+/// The helpers they use are in UITestSupport/TascaTestCase.swift, shared with the full check's tests.
+final class TascaUITests: TascaTestCase {
     func testLinksWhileOpen() {
         app.launch()
         allow()
@@ -110,28 +104,6 @@ final class TascaUITests: XCTestCase {
         sleep(4)
     }
 
-    /// Opens [link] as another app would, and confirms iOS's "Open in Tasca?".
-    private func follow(_ link: String) {
-        XCUIDevice.shared.system.open(URL(string: link)!)
-        let open = springboard.buttons["Open"]
-        if open.waitForExistence(timeout: 5) { open.tap() }
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "\(link) brings Tasca to the front")
-    }
-
-    /// Answers a permission alert with Allow, when one shows.
-    private func allow() {
-        let allow = springboard.buttons["Allow"]
-        if allow.waitForExistence(timeout: 4) { allow.tap() }
-    }
-
-    private func found(_ label: String) -> Bool {
-        app.descendants(matching: .any)[label].waitForExistence(timeout: 10)
-    }
-
-    private func expect(_ label: String, _ step: String) {
-        XCTAssertTrue(found(label), "\(step): \"\(label)\" is on screen")
-    }
-
     /// Stats shows its Net worth page: the chart's ranges or, before the first day is recorded, what the card says
     /// instead; and not the Spending page.
     private func expectNetWorthPage(_ step: String) {
@@ -139,20 +111,5 @@ final class TascaUITests: XCTestCase {
             .matching(NSPredicate(format: "label == '10Y' OR label BEGINSWITH 'Tasca records your net worth'")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "\(step): Stats shows the Net worth page")
         XCTAssertFalse(app.descendants(matching: .any)["This month"].exists, "\(step): Stats doesn't show the Spending page")
-    }
-
-    /// Taps the element labelled [label], then checks that [content] of the screen it opens shows.
-    private func open(_ label: String, showing content: String) {
-        let element = app.descendants(matching: .any)[label].firstMatch
-        XCTAssertTrue(element.waitForExistence(timeout: 5), "\(label) is on screen")
-        element.tap()
-        expect(content, "\(label) opens its screen")
-    }
-
-    private func shot(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }
