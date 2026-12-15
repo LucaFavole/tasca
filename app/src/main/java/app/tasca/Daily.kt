@@ -153,8 +153,17 @@ object Reminder {
         work.enqueueUniqueWork(WORK, policy, run)
     }
 
-    fun allowed(context: Context) = android.os.Build.VERSION.SDK_INT < 33 ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    /**
+     * Whether the reminder can show: from Android 13 the permission is granted, and on every version Tasca's
+     * notifications are on in the phone's settings and the reminder's own channel isn't blocked there.
+     */
+    fun allowed(context: Context): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        val granted = android.os.Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        // A channel not yet made, before the first reminder, isn't blocked.
+        return granted && manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
     /** Shows the reminder; the pillars' [alert], while there is one, is its first line, the one shown while it is folded. */
     fun show(context: Context, alert: String? = null) {

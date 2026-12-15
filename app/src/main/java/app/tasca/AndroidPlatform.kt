@@ -1,6 +1,8 @@
 package app.tasca
 
 import android.Manifest
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -37,11 +39,18 @@ object AndroidPlatform : Platform {
     }
 
     @Composable
-    override fun rememberNotificationAsk(onDenied: () -> Unit): NotificationAsk {
+    override fun rememberNotificationAsk(onAnswer: () -> Unit): NotificationAsk {
         val context = LocalContext.current
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) onDenied()
-        }
-        return NotificationAsk(allowed = { Reminder.allowed(context) }, ask = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) })
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswer() }
+        return NotificationAsk(
+            allowed = { Reminder.allowed(context) },
+            ask = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            blocked = "Notifications are off for Tasca in the phone's settings.",
+            openSettings = {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            },
+        )
     }
+
+    override val version: String = BuildConfig.VERSION_NAME
 }

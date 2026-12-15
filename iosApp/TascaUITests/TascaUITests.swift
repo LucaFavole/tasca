@@ -1,7 +1,7 @@
 import XCTest
 
-/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, opens each tab, then
-/// hides the amounts.
+/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses
+/// notifications, opens each tab, then hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 final class TascaUITests: XCTestCase {
@@ -82,6 +82,32 @@ final class TascaUITests: XCTestCase {
         shot("14-settings")
     }
 
+    /// Daily reminder with notifications refused: the switch stays on, Settings says they are off, and Open Settings
+    /// opens the Settings app. The workflow's simulator has never answered the question, so turning the reminder on
+    /// asks; on one that already refused, iOS doesn't ask again and the rest still holds.
+    func testNotificationsRefused() {
+        app.launch()
+        refuse()
+        open("Settings", showing: "Default accounts")
+        let toggle = reminderSwitch()
+        let on = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Asks every day'")).firstMatch
+        if on.exists {
+            toggle.tap()
+            sleep(1)
+        }
+        toggle.tap()
+        refuse()
+        expect("Notifications are off for Tasca in the iPhone's Settings.", "a refusal")
+        XCTAssertTrue(on.waitForExistence(timeout: 5), "after a refusal the reminder is still on")
+        shot("16-reminder-refused")
+
+        app.descendants(matching: .any)["Open Settings"].firstMatch.tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Open Settings opens the Settings app")
+        shot("17-notification-settings")
+        app.activate()
+    }
+
     /// The typing widget's link: the sheet opens with the field focused, reads a line and suggests categories. Nothing is
     /// saved, so the widget.json checks keep their one expense.
     func testTypingSheet() {
@@ -122,6 +148,25 @@ final class TascaUITests: XCTestCase {
     private func allow() {
         let allow = springboard.buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap() }
+    }
+
+    /// Answers a permission alert with Don't Allow, when one shows.
+    private func refuse() {
+        let refuse = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        if refuse.waitForExistence(timeout: 4) { refuse.tap() }
+    }
+
+    /// The Daily reminder switch, scrolled into view in Settings: of the elements named "Daily reminder", the one
+    /// furthest right, as the row around the switch may carry the name too.
+    private func reminderSwitch() -> XCUIElement {
+        let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Daily reminder'"))
+        var swipes = 0
+        while !(named.firstMatch.exists && named.firstMatch.isHittable) && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(named.firstMatch.exists, "Settings shows Daily reminder")
+        return named.allElementsBoundByIndex.max { $0.frame.midX < $1.frame.midX } ?? named.firstMatch
     }
 
     private func found(_ label: String) -> Bool {

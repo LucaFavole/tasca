@@ -93,7 +93,8 @@ internal object Reminder {
         return UNNotificationRequest.requestWithIdentifier(ID, content, trigger)
     }
 
-    // To verify on a Mac: the first time the reminder needs it, iOS asks; refusing turns the reminder off.
+    // To verify on a Mac: the first time the reminder needs it, iOS asks; refusing leaves the reminder on, and Settings
+    // says that notifications are off. Allowed later in the Settings app, the reminder is booked as the app comes back.
     suspend fun allowed(): Boolean = suspendCancellableCoroutine { done ->
         center.getNotificationSettingsWithCompletionHandler { settings ->
             val status = settings?.authorizationStatus

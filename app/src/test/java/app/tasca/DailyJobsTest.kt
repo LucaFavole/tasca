@@ -29,6 +29,7 @@ import app.tasca.ui.get
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -120,6 +121,31 @@ class DailyJobsTest {
         assertEquals(ListenableWorker.Result.success(), TestListenableWorkerBuilder<ReminderWorker>(context).build().doWork())
         assertEquals("on, the notification shows", before + 1, shown())
         assertTrue("a next reminder waits", waiting(Reminder.WORK).isNotEmpty())
+    }
+
+    /** With the permission granted, Tasca's notifications turned off in the phone's settings, or the reminder's channel blocked there, show nothing. */
+    @Test fun nothingShowsWhileThePhonesSettingsBlockTheReminder() = runBlocking {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        Settings.get(context).update { it.copy(reminder = true) }
+        suspend fun fire() = assertEquals(ListenableWorker.Result.success(), TestListenableWorkerBuilder<ReminderWorker>(context).build().doWork())
+
+        shadowOf(manager).setNotificationsEnabled(false)
+        assertFalse("Tasca's notifications are off", Reminder.allowed(context))
+        fire()
+        assertEquals(0, shown())
+
+        shadowOf(manager).setNotificationsEnabled(true)
+        assertTrue(Reminder.allowed(context))
+        fire()
+        assertEquals(1, shown())
+
+        // The user blocks the channel the first reminder made, the only one Tasca has.
+        manager.cancelAll()
+        manager.notificationChannels.single().importance = NotificationManager.IMPORTANCE_NONE
+        assertFalse("the reminder's channel is blocked", Reminder.allowed(context))
+        fire()
+        assertEquals(0, shown())
     }
 
     /** The reminder as the last run showed it: its folded line, and its unfolded text when it has one. */

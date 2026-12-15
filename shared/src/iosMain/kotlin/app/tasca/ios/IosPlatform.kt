@@ -20,12 +20,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import platform.CoreGraphics.CGImageGetHeight
 import platform.CoreGraphics.CGImageGetWidth
+import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.writeToURL
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
+import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIImage
@@ -88,10 +92,29 @@ internal object IosPlatform : Platform {
     }
 
     @Composable
-    override fun rememberNotificationAsk(onDenied: () -> Unit): NotificationAsk {
-        val denied by rememberUpdatedState(onDenied)
-        return remember { NotificationAsk(allowed = Reminder::allowed, ask = { Reminder.ask { granted -> if (!granted) denied() } }) }
+    override fun rememberNotificationAsk(onAnswer: () -> Unit): NotificationAsk {
+        val answered by rememberUpdatedState(onAnswer)
+        return remember {
+            NotificationAsk(
+                allowed = Reminder::allowed,
+                ask = { Reminder.ask { answered() } },
+                blocked = "Notifications are off for Tasca in the iPhone's Settings.",
+                openSettings = ::openNotificationSettings,
+            )
+        }
     }
+
+    // To verify on a Mac: Open Settings, under the daily reminder, opens Tasca's Notifications page in the Settings app.
+    /** Tasca's own page in the Settings app's Notifications, or Tasca's page in Settings should that fail to open. */
+    private fun openNotificationSettings() {
+        val app = UIApplication.sharedApplication
+        app.openURL(NSURL(string = UIApplicationOpenNotificationSettingsURLString), options = emptyMap<Any?, Any>()) { opened ->
+            if (!opened) app.openURL(NSURL(string = UIApplicationOpenSettingsURLString), options = emptyMap<Any?, Any>(), completionHandler = null)
+        }
+    }
+
+    override val version: String
+        get() = NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: ""
 }
 
 private object Files {

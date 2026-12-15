@@ -32,6 +32,7 @@ import app.tasca.domain.ReceiptScan
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.NotificationAsk
 import app.tasca.ui.Platform
+import app.tasca.ui.Prefs
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import java.io.File
@@ -50,13 +51,32 @@ internal const val PX_PER_DP = 2f
 internal const val PHONE_WIDTH = 822
 internal const val PHONE_HEIGHT = 1828
 
-/** A phone with no camera, no files and notifications allowed. */
-internal object NoPlatform : Platform {
+/** The version [FakePhone] says it is. */
+internal const val FAKE_VERSION = "9.8.7"
+
+/**
+ * A phone with no camera and no files, whose settings allow notifications while [notificationsAllowed] is true. It
+ * counts the questions about notifications, which the user answers at once without changing the setting, and the
+ * visits to its notification settings.
+ */
+internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true) : Platform {
+    @Volatile var asked = 0
+    @Volatile var settingsOpened = 0
+
     @Composable override fun rememberReceiptScanner(onStart: () -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit = {}
     @Composable override fun rememberImportPicker(onPicked: (read: () -> ByteArray) -> Unit): () -> Unit = {}
     @Composable override fun rememberExportPicker(onPicked: (write: suspend (ByteArray) -> Boolean) -> Unit): (String) -> Unit = {}
-    @Composable override fun rememberNotificationAsk(onDenied: () -> Unit): NotificationAsk = NotificationAsk(allowed = { true }, ask = {})
+    @Composable override fun rememberNotificationAsk(onAnswer: () -> Unit) = NotificationAsk(
+        allowed = { notificationsAllowed },
+        ask = { asked++; onAnswer() },
+        blocked = "Notifications are off for Tasca in the phone's settings.",
+        openSettings = { settingsOpened++ },
+    )
+    override val version = FAKE_VERSION
 }
+
+/** A phone with no camera, no files and notifications allowed. */
+internal val NoPlatform: Platform = FakePhone()
 
 /** Settings in a fresh folder of their own. */
 /**
@@ -71,6 +91,17 @@ internal fun tempSettings(recap: Boolean = false): Settings {
         FileSystem.SYSTEM.write(file.toPath()) { PreferencesSerializer.writeTo(preferencesOf(booleanPreferencesKey("monthRecap") to false), this) }
     }
     return Settings.at(file)
+}
+
+/** What the file holds once [done] is true of it: the screens save in the background. */
+internal fun Settings.awaitStored(done: (Prefs) -> Boolean): Prefs {
+    val deadline = System.currentTimeMillis() + 10_000
+    while (true) {
+        val stored = runBlocking { current() }
+        if (done(stored)) return stored
+        check(System.currentTimeMillis() < deadline) { "The settings were not saved: $stored" }
+        Thread.sleep(20)
+    }
 }
 
 /** The folder for PNGs of the screens, only when the build is run with -Pscreenshots=<folder>. */
@@ -117,12 +148,15 @@ internal fun ComposeUiTest.assertWhole(matching: SemanticsMatcher, what: String)
     assertTrue(width <= layout.layoutInput.constraints.maxWidth, "$what needs $width px of ${layout.layoutInput.constraints.maxWidth}")
 }
 
-/** The whole app, as the phone shows it, at [PX_PER_DP] and [fontScale]. Its vibrations go to [haptics], when one is given. */
+/**
+ * The whole app, as [platform] shows it, at [PX_PER_DP] and [fontScale]. Its vibrations go to [haptics], when one is
+ * given.
+ */
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.showApp(vm: AppViewModel, fontScale: Float = 1f, haptics: HapticFeedback? = null) = setContent {
+internal fun ComposeUiTest.showApp(vm: AppViewModel, fontScale: Float = 1f, haptics: HapticFeedback? = null, platform: Platform = NoPlatform) = setContent {
     CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) {
-        if (haptics == null) TascaUi(vm, NoPlatform, mutableStateOf(null))
-        else CompositionLocalProvider(LocalHapticFeedback provides haptics) { TascaUi(vm, NoPlatform, mutableStateOf(null)) }
+        if (haptics == null) TascaUi(vm, platform, mutableStateOf(null))
+        else CompositionLocalProvider(LocalHapticFeedback provides haptics) { TascaUi(vm, platform, mutableStateOf(null)) }
     }
 }
 
