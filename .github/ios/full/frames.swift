@@ -1,8 +1,8 @@
 // Measures how long the screen moves after each tap a UI test marked, in a video that `simctl io recordVideo` made.
 // Usage: swift frames.swift <video.mp4> <marks.json> <Unix time the recording started>
-// marks.json is a list of {"label": ..., "time": <Unix time just before the tap>}. For each mark it prints when the
-// screen first changed and when it last changed, in seconds after the mark, and how many sampled frames changed: a
-// slide takes a few tenths of a second over many frames, and with Reduce Motion the change is one frame.
+// marks.json is a list of {"label": ..., "time": <Unix time just before the tap>}. For each mark, over four seconds, it
+// prints when the screen first changed and when it last changed, in seconds after the mark, and how many sampled frames
+// changed: a slide takes a few tenths of a second over many frames, and with Reduce Motion the change is one frame.
 import AVFoundation
 import CoreGraphics
 import Foundation
@@ -52,8 +52,8 @@ for mark in marks {
     let at = (mark["time"] as? Double ?? start) - start
     var previous: [UInt8]?
     var first: Double?, last: Double?, changed = 0
-    // Thirty samples a second, for two seconds after the mark.
-    for step in 0..<60 {
+    // Thirty samples a second, for four seconds after the mark: the first change can come a second and more later.
+    for step in 0..<120 {
         let offset = Double(step) / 30
         guard let now = pixels(at: at + offset) else { continue }
         if let before = previous, differ(before, now) {

@@ -6,6 +6,8 @@ import XCTest
 final class NotificationSpike: TascaTestCase {
     /// Part of the reminder's title, "Have you recorded all of today's expenses?".
     private let reminder = "recorded all of today"
+    /// The time the reminder's dialog shows, 23:00 on a fresh install, then the last one booked.
+    private static var shown = (hour: "23", minute: "00")
 
     func test1BannerTap() {
         let fire = book(step: "banner")
@@ -118,27 +120,23 @@ final class NotificationSpike: TascaTestCase {
         row.tap()
         sleep(1)
         tree("\(step)-time-dialog")
-        let fields = app.textFields.allElementsBoundByIndex
-        guard fields.count >= 2 else {
-            XCTFail("\(step): the time dialog has \(fields.count) text fields, not an hour and a minute")
+        guard let hourField = field(["hour"], values: [Self.shown.hour], index: 0, step: "\(step)-hour"),
+              let minuteField = field(["minute"], values: [Self.shown.minute], index: 1, step: "\(step)-minute") else {
+            XCTFail("\(step): the time dialog shows no hour and minute fields")
             return fire
         }
         let time = Calendar.current.dateComponents([.hour, .minute], from: fire)
         let hh = String(format: "%02d", time.hour!), mm = String(format: "%02d", time.minute!)
-        retype(hh, into: fields[0])
-        retype(mm, into: fields[1])
+        retype(hh, into: hourField, step: "\(step)-hour")
+        retype(mm, into: minuteField, step: "\(step)-minute")
         shot("\(step)-time-typed")
+        tree("\(step)-time-typed-tree")
         tapFirst(["Save"], in: app, step: "\(step)-save")
         let booked = containing("Asks every day at \(hh):\(mm)", in: app).waitForExistence(timeout: 5)
         XCTAssertTrue(booked, "\(step): the reminder is set to \(hh):\(mm)")
+        if booked { Self.shown = (hh, mm) }
         shot("\(step)-booked")
         return fire
-    }
-
-    /// Replaces what [field] holds with [text], through the keyboard.
-    private func retype(_ text: String, into field: XCUIElement) {
-        field.tap()
-        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + text)
     }
 
     /// The start of the first minute at least [lead] seconds from now.

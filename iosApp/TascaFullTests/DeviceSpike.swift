@@ -53,7 +53,8 @@ final class MotionSpike: TascaTestCase {
             guard let element = first([tab], in: app) else { continue }
             marks.append(["label": tab, "time": Date().timeIntervalSince1970])
             element.tap()
-            sleep(2)
+            // As long as frames.swift looks after each tap, so that one tap's window holds no other.
+            sleep(4)
         }
         let json = try? JSONSerialization.data(withJSONObject: marks)
         note("motion-marks", json.flatMap { String(data: $0, encoding: .utf8) } ?? "[]")

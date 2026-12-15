@@ -69,6 +69,35 @@ extension TascaTestCase {
         return nil
     }
 
+    /// One of Tasca's text fields, which XCUITest may not report as text fields under Compose: the [index]-th text field
+    /// when there are enough, else the first element whose label or placeholder contains one of [hints], else one whose
+    /// value or label is one of [values]. Saves what it found under [step], with its element type, as evidence of how
+    /// VoiceOver sees the field.
+    func field(_ hints: [String], values: [String] = [], index: Int, step: String) -> XCUIElement? {
+        let fields = app.textFields.allElementsBoundByIndex
+        var found: XCUIElement? = fields.count > index ? fields[index] : nil
+        for hint in hints where found == nil {
+            let match = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS[c] %@ OR placeholderValue CONTAINS[c] %@", hint, hint)).firstMatch
+            if match.exists { found = match }
+        }
+        for value in values where found == nil {
+            let match = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@ OR label == %@", value, value)).firstMatch
+            if match.exists { found = match }
+        }
+        let evidence = found.map { $0.debugDescription } ?? "nothing for \(hints) or \(values)"
+        note("\(step)-field", "text fields on screen: \(fields.count)\n\(evidence)")
+        return found
+    }
+
+    /// Taps [field], saves under [step] whether the keyboard came up, then types [text] after deleting what was there.
+    func retype(_ text: String, into field: XCUIElement, step: String) {
+        field.tap()
+        sleep(1)
+        note("\(step)-keyboard", "keyboard up after a tap: \(app.keyboards.count > 0)")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + text)
+    }
+
     /// The first element of [target] whose label contains [text].
     func containing(_ text: String, in target: XCUIApplication) -> XCUIElement {
         target.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch

@@ -145,7 +145,7 @@ jobs:
 
       - name: Spike, the Home Screen before Tasca's first launch
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 18
+        timeout-minutes: 15
         run: bash .github/ios/full/run-tests.sh springboard advisory TascaFullTests/SpringBoardSpike
 
       # A clean simulator for the rest, with one made-up expense, transaction 1, which the light check's tests open,
@@ -202,7 +202,7 @@ jobs:
 
       - name: Spike, inside Tasca and around it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 18
+        timeout-minutes: 15
         run: |
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh app advisory TascaFullTests/AppSpike
@@ -221,7 +221,7 @@ jobs:
       # frames that change after each tap.
       - name: Spike, motion on video, and Reduce Motion two ways
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 12
         run: |
           set +e
           bash .github/ios/full/restart.sh
@@ -252,7 +252,7 @@ jobs:
 
       - name: Spike, dark mode and the largest text
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: |
           set +e
           bash .github/ios/full/restart.sh
@@ -262,6 +262,33 @@ jobs:
           xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
           bash .github/ios/full/run-tests.sh variant-largest advisory TascaFullTests/VariantSpike
           xcrun simctl ui "$UDID" content_size large
+
+      # The widget gallery, Control Center, Spotlight, the Shortcuts app and Siri again, on a new simulator of the same
+      # iPhone with the oldest iOS the runner has: App Shortcuts are reported not to run on iOS 26.4 and later.
+      - name: Spike, the Home Screen and App Shortcuts on the oldest iOS
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          set +e
+          runtime=$(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          ios = [r for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"] and r.get("isAvailable")]
+          print(min(ios, key=lambda r: [int(p) for p in r["version"].split(".")])["identifier"])
+          ')
+          type=$(xcrun simctl list devices -j | python3 -c '
+          import json, os, sys
+          devices = [d for runtime in json.load(sys.stdin)["devices"].values() for d in runtime]
+          print(next(d["deviceTypeIdentifier"] for d in devices if d["udid"] == os.environ["UDID"]))
+          ')
+          older=$(xcrun simctl create "Oldest iOS" "$type" "$runtime")
+          echo "# The oldest iOS: $runtime, $type, $older" | tee -a "$OUT/facts.txt"
+          xcrun simctl boot "$older"
+          xcrun simctl bootstatus "$older" -b
+          UDID=$older bash .github/ios/full/run-tests.sh oldest-springboard advisory \
+            TascaFullTests/SpringBoardSpike/test1WidgetsFromTheGallery TascaFullTests/SpringBoardSpike/test3ControlCenter
+          UDID=$older bash .github/ios/full/run-tests.sh oldest-app advisory \
+            TascaFullTests/AppSpike/test6Spotlight TascaFullTests/AppSpike/test7ShortcutsApp TascaFullTests/AppSpike/test8Siri
+          xcrun simctl shutdown "$older"
 
       - name: Spike, the Action button
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

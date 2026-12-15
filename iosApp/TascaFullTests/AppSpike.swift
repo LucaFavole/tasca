@@ -13,20 +13,21 @@ final class AppSpike: TascaTestCase {
         follow("tasca://add")
         expect("New transaction", "the keypad opens")
         tree("paste-keypad")
-        guard let field = app.textFields.allElementsBoundByIndex.first else {
-            XCTFail("the keypad has no text field")
+        guard let noteField = field(["What was it for", "Note"], index: 0, step: "paste") else {
+            XCTFail("the keypad shows no note field")
             return
         }
-        field.tap()
+        noteField.tap()
         sleep(1)
-        field.press(forDuration: 1.2)
+        note("paste-keyboard", "keyboard up after a tap: \(app.keyboards.count > 0)")
+        noteField.press(forDuration: 1.2)
         sleep(1)
         shot("paste-menu")
         tree("paste-menu-tree")
         guard tapFirst(["Paste"], in: app, step: "paste-button") else { return }
         sleep(1)
         shot("paste-done")
-        let value = (field.value as? String) ?? ""
+        let value = (noteField.value as? String) ?? ""
         note("paste-value", value)
         XCTAssertTrue(value.contains("5.000") || containing("5.000", in: app).exists, "the field holds the pasted 5.000")
     }
@@ -122,8 +123,11 @@ final class AppSpike: TascaTestCase {
         if !tapFirst(["Search"], in: springboard, step: "spotlight-button", timeout: 3, mustFind: false) {
             drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.75))
         }
-        guard springboard.searchFields.firstMatch.waitForExistence(timeout: 5) else {
-            tree("spotlight-no-field", of: springboard)
+        // Spotlight may show its field as something other than a search field; the keyboard is up either way.
+        let opened = springboard.searchFields.firstMatch.waitForExistence(timeout: 5) || springboard.keyboards.firstMatch.exists
+        shot("spotlight-open")
+        tree("spotlight-open-tree", of: springboard)
+        guard opened else {
             XCTFail("Spotlight did not open")
             return
         }
@@ -199,15 +203,14 @@ final class AppSpike: TascaTestCase {
     private func newGoal(_ name: String, _ amount: String) {
         sleep(1)
         tree("goal-sheet-\(name.lowercased())")
-        let fields = app.textFields.allElementsBoundByIndex
-        guard fields.count >= 2 else {
-            XCTFail("the goal sheet has \(fields.count) text fields, not a name and an amount")
+        let goal = name.lowercased()
+        guard let nameField = field(["Name"], index: 0, step: "goal-\(goal)-name"),
+              let amountField = field(["Amount"], index: 1, step: "goal-\(goal)-amount") else {
+            XCTFail("the goal sheet shows no Name and Amount fields")
             return
         }
-        fields[0].tap()
-        app.typeText(name)
-        fields[1].tap()
-        app.typeText(amount)
+        retype(name, into: nameField, step: "goal-\(goal)-name")
+        retype(amount, into: amountField, step: "goal-\(goal)-amount")
         tapFirst(["Save"], in: app, step: "goal-save-\(name.lowercased())")
         sleep(1)
     }

@@ -70,6 +70,13 @@ final class SpringBoardSpike: TascaTestCase {
         }
         shot("controls-gallery")
         tree("controls-gallery-tree", of: springboard)
+        // The gallery may list Tasca first, with its controls a tap further.
+        if hittable("Add expense", in: springboard, timeout: 2) == nil, let tasca = hittable("Tasca", in: springboard, timeout: 2) {
+            tasca.tap()
+            sleep(2)
+            shot("controls-tasca")
+            tree("controls-tasca-tree", of: springboard)
+        }
         guard let pick = hittable("Add expense", in: springboard) else {
             XCTFail("Tasca's Add expense is not in the controls gallery")
             return
@@ -134,7 +141,9 @@ final class SpringBoardSpike: TascaTestCase {
         shot("\(step)-search")
         tree("\(step)-search-tree", of: springboard)
         // Tasca's row in the gallery, not its icon on the Home Screen beneath.
-        guard let row = hittable("Tasca", in: springboard) else {
+        let rows = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Tasca"))
+        let other = rows.allElementsBoundByIndex.first { $0.isHittable && $0.elementType != .icon && $0.elementType != .searchField }
+        guard let row = hittable("Tasca", in: springboard) ?? other else {
             XCTFail("\(step): Tasca is not in the widget gallery")
             return
         }
