@@ -99,11 +99,14 @@ schemes:
       targets:
         - TascaUITests
   # The light check's UI tests and the full check's, for ios-full.yml. The scheme iosApp keeps only the light ones.
+  # XCTest records no screen of its own here: a failed test's recording reached 150 MB, and each test saves its own
+  # screenshots.
   iosFull:
     build:
       targets:
         iosApp: all
     test:
+      captureScreenshotsAutomatically: false
       targets:
         - TascaUITests
         - TascaFullTests

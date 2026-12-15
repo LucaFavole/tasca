@@ -98,7 +98,7 @@ final class NotificationSpike: TascaTestCase {
         shot("open-tapped")
     }
 
-    /// Turns the daily reminder on if it is off and sets it, in Settings, to the start of the next minute at least 75
+    /// Turns the daily reminder off and on again and sets it, in Settings, to the start of the next minute at least 75
     /// seconds away, which it returns. Leaves Tasca on Settings.
     private func book(step: String) -> Date {
         let fire = minute(atLeast: 75)
@@ -107,10 +107,16 @@ final class NotificationSpike: TascaTestCase {
         tapFirst(["Settings"], in: app, step: "\(step)-settings")
         let toggle = app.switches["Daily reminder"]
         scroll(to: toggle, in: app)
-        if (toggle.value as? String) == "0" {
+        // Turning the reminder on is when Tasca asks for notifications, if the question was never answered: Tasca asks on
+        // its first launch too, which the workflow closes with the question still open.
+        if toggle.isSelected {
             toggle.tap()
-            allow()
+            sleep(1)
         }
+        toggle.tap()
+        allow()
+        sleep(1)
+        note("\(step)-reminder-on", "the reminder is on after the question: \(toggle.isSelected)")
         let row = containing("Asks every day at", in: app)
         guard row.waitForExistence(timeout: 5) else {
             tree("\(step)-no-reminder-row")
@@ -118,7 +124,9 @@ final class NotificationSpike: TascaTestCase {
             return fire
         }
         row.tap()
-        sleep(1)
+        if !app.staticTexts["Reminder time"].waitForExistence(timeout: 5) {
+            XCTFail("\(step): the reminder row opens no time dialog")
+        }
         tree("\(step)-time-dialog")
         guard let hourField = field(["hour"], values: [Self.shown.hour], index: 0, step: "\(step)-hour"),
               let minuteField = field(["minute"], values: [Self.shown.minute], index: 1, step: "\(step)-minute") else {

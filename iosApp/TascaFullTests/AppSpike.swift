@@ -17,6 +17,8 @@ final class AppSpike: TascaTestCase {
             XCTFail("the keypad shows no note field")
             return
         }
+        // The note is below the keypad until the form above it scrolls.
+        scroll(to: noteField, in: app, times: 4)
         noteField.tap()
         sleep(1)
         note("paste-keyboard", "keyboard up after a tap: \(app.keyboards.count > 0)")
@@ -119,23 +121,25 @@ final class AppSpike: TascaTestCase {
 
     /// Spotlight finds Tasca's App Shortcut Add expense, and running it opens the keypad.
     func test6Spotlight() {
+        openOnce()
         XCUIDevice.shared.press(.home)
         if !tapFirst(["Search"], in: springboard, step: "spotlight-button", timeout: 3, mustFind: false) {
             drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.75))
         }
-        // Spotlight may show its field as something other than a search field; the keyboard is up either way.
-        let opened = springboard.searchFields.firstMatch.waitForExistence(timeout: 5) || springboard.keyboards.firstMatch.exists
+        // On iOS 26 Spotlight runs in its own process, not in SpringBoard; its keyboard is up once it is open.
+        let spotlight = XCUIApplication(bundleIdentifier: "com.apple.Spotlight")
+        let opened = spotlight.keyboards.firstMatch.waitForExistence(timeout: 5) || spotlight.searchFields.firstMatch.exists
         shot("spotlight-open")
-        tree("spotlight-open-tree", of: springboard)
+        tree("spotlight-open-tree", of: spotlight)
         guard opened else {
             XCTFail("Spotlight did not open")
             return
         }
-        springboard.typeText("Add expense")
+        spotlight.typeText("Add expense")
         sleep(3)
         shot("spotlight-results")
-        tree("spotlight-results-tree", of: springboard)
-        let results = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Add expense"))
+        tree("spotlight-results-tree", of: spotlight)
+        let results = spotlight.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Add expense"))
         guard let result = results.allElementsBoundByIndex.first(where: { $0.elementType != .searchField && $0.isHittable }) else {
             XCTFail("Spotlight shows no Add expense")
             return
@@ -148,6 +152,7 @@ final class AppSpike: TascaTestCase {
 
     /// The Shortcuts app lists Tasca's App Shortcuts without any setup, and runs Add expense.
     func test7ShortcutsApp() {
+        openOnce()
         let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
         shortcuts.launch()
         sleep(3)
@@ -172,6 +177,7 @@ final class AppSpike: TascaTestCase {
 
     /// Siri, given the words instead of a voice.
     func test8Siri() {
+        openOnce()
         XCUIDevice.shared.press(.home)
         XCUIDevice.shared.siriService.activate(voiceRecognitionText: "Add an expense in Tasca")
         sleep(8)

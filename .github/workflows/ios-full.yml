@@ -138,14 +138,16 @@ jobs:
             echo; echo "# Tasca's App Intents metadata"
             find "$APP" -path '*Metadata.appintents*' -type f | while read -r file; do echo "## $file"; head -c 20000 "$file"; echo; done
             echo; echo "# Tasca's Italian App Shortcuts phrases"; plutil -p "$APP/it.lproj/AppShortcuts.strings"
+            echo; echo "# What XCTest keeps by itself: keepNever, so no recordings or screenshots of its own"
+            plutil -p "$XCTESTRUN" | grep -E "SystemAttachmentLifetime|PreferredScreenCaptureFormat"
           } > "$OUT/facts.txt" 2>&1
           # A voice's name can hold spaces, as in "Eddy (Italian (Italy))": all of it before the locale.
           echo "VOICE=$(say -v '?' | grep 'it_IT' | head -1 | sed -E 's/[[:space:]]+it_IT[[:space:]]+#.*$//')" >> "$GITHUB_ENV"
           head -60 "$OUT/facts.txt"
 
-      - name: Spike, the Home Screen before Tasca's first launch
+      - name: Spike, the Home Screen and Control Center
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 12
         run: bash .github/ios/full/run-tests.sh springboard advisory TascaFullTests/SpringBoardSpike
 
       # A clean simulator for the rest, with one made-up expense, transaction 1, which the light check's tests open,
@@ -188,28 +190,28 @@ jobs:
       - name: The light check's UI tests
         id: light
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 10
         run: |
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh light-check strict TascaUITests
 
       - name: Spike, the reminder, each way into it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 22
         run: |
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh notifications advisory TascaFullTests/NotificationSpike
 
       - name: Spike, inside Tasca and around it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 12
         run: |
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh app advisory TascaFullTests/AppSpike
 
       - name: Spike, voice through the virtual microphone
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 8
+        timeout-minutes: 5
         run: |
           bash .github/ios/full/restart.sh
           ( set +e; while true; do say ${VOICE:+-v "$VOICE"} -a "BlackHole 2ch" "3 euro e 50 caffè" 2>> "$OUT/say.log"; sleep 2; done ) &
@@ -241,6 +243,8 @@ jobs:
             local marks
             marks=$(find "$OUT/$1" -name 'motion-marks*' | head -1)
             if [ -n "$marks" ]; then swift .github/ios/full/frames.swift "$OUT/motion/$1.mp4" "$marks" "$start" | tee "$OUT/motion/$1.txt"; fi
+            # Measured, the video is kept only when the test failed.
+            if [ -f "$OUT/results/$1.json" ] && ! grep -q '"result" : "Failed"' "$OUT/results/$1.json"; then rm -f "$OUT/motion/$1.mp4"; fi
           }
           record motion-normal
           bash .github/ios/full/run-tests.sh reduce-motion-on advisory TascaFullTests/ReduceMotionSpike/testTurnOnInSettings
@@ -252,7 +256,7 @@ jobs:
 
       - name: Spike, dark mode and the largest text
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 8
+        timeout-minutes: 6
         run: |
           set +e
           bash .github/ios/full/restart.sh
@@ -264,10 +268,11 @@ jobs:
           xcrun simctl ui "$UDID" content_size large
 
       # The widget gallery, Control Center, Spotlight, the Shortcuts app and Siri again, on a new simulator of the same
-      # iPhone with the oldest iOS the runner has: App Shortcuts are reported not to run on iOS 26.4 and later.
+      # iPhone with the oldest iOS the runner has: App Shortcuts are reported not to run on iOS 26.4 and later. A new
+      # simulator's first boot and first test run take about 13 minutes.
       - name: Spike, the Home Screen and App Shortcuts on the oldest iOS
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           set +e
           runtime=$(xcrun simctl list runtimes -j | python3 -c '
@@ -292,8 +297,10 @@ jobs:
 
       - name: Spike, the Action button
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
+          # The oldest iOS's simulator still runs when its step ran out of time.
+          xcrun simctl shutdown all || true
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh action-button advisory TascaFullTests/ZActionButtonSpike
 
@@ -301,8 +308,10 @@ jobs:
         if: always()
         with:
           name: ios-full-spike
-          path: ci-out/
-          retention-days: 14
+          path: |
+            ci-out/
+            !ci-out/results/
+          retention-days: 7
       - uses: actions/upload-artifact@v5
         if: always()
         with:

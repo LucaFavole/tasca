@@ -1,13 +1,14 @@
 import XCTest
 
-/// Step 1's spike, run first on a fresh simulator where Tasca is installed but was never opened. It tries whether a test
-/// can put Tasca's widgets on the Home Screen from the gallery, switch the Home Screen to Clear and Tinted, add Tasca's
-/// control to Control Center and lock the simulator. Each step saves a screenshot, and SpringBoard's tree where it
-/// matters, so a step that fails still shows how far it got.
+/// Step 1's spike, run first on a fresh simulator. It tries whether a test can put Tasca's widgets on the Home Screen
+/// from the gallery, switch the Home Screen to Clear and Tinted, add Tasca's control to Control Center and lock the
+/// simulator. Each step saves a screenshot, and SpringBoard's tree where it matters, so a step that fails still shows
+/// how far it got.
 final class SpringBoardSpike: TascaTestCase {
-    /// Quick add and Account balance from the gallery. Before Tasca's first launch there is no widget.json, so the
-    /// balance should say "Open Tasca once". Then Quick add's + opens the keypad.
+    /// Quick add and Account balance from the gallery, which lists Tasca only once it has run. Then Quick add's + opens
+    /// the keypad.
     func test1WidgetsFromTheGallery() {
+        openOnce()
         place("Quick add", step: "widget-quick-add")
         place("Account balance", step: "widget-balance")
         XCUIDevice.shared.press(.home)
@@ -15,8 +16,7 @@ final class SpringBoardSpike: TascaTestCase {
         shot("widgets-placed")
         tree("widgets-placed-tree", of: springboard)
         let waiting = containing("Open Tasca once", in: springboard).exists
-        note("widgets-open-tasca-once", "\"Open Tasca once\" on the Home Screen: \(waiting)")
-        XCTAssertTrue(waiting, "the balance widget says Open Tasca once before Tasca's first launch")
+        note("widgets-open-tasca-once", "\"Open Tasca once\" on the Home Screen after Tasca has run: \(waiting)")
 
         guard let plus = hittable("Add expense", in: springboard) else {
             XCTFail("Quick add's + is not on the Home Screen")
@@ -49,6 +49,7 @@ final class SpringBoardSpike: TascaTestCase {
 
     /// Control Center's editing, Add a Control, Tasca's Add expense, then a tap on it.
     func test3ControlCenter() {
+        openOnce()
         XCUIDevice.shared.press(.home)
         openControlCenter()
         shot("controls-open")
@@ -60,7 +61,14 @@ final class SpringBoardSpike: TascaTestCase {
         }
         shot("controls-editing")
         tree("controls-editing-tree", of: springboard)
-        guard tapFirst(["Add a Control"], in: springboard, step: "controls-add") else { return }
+        guard let add = first(["Add a Control"], in: springboard) else {
+            tree("controls-add-not-found", of: springboard)
+            XCTFail("Control Center shows no Add a Control")
+            return
+        }
+        // A plain tap first scrolls the button into view, which on a simulator just booted outlasted the test; a tap at
+        // its place does not.
+        add.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(2)
         let search = springboard.searchFields.firstMatch
         if search.waitForExistence(timeout: 5) {
@@ -129,7 +137,7 @@ final class SpringBoardSpike: TascaTestCase {
         if first(["Add Widget"], in: springboard, timeout: 2) == nil {
             tapFirst(["Edit"], in: springboard, step: "\(step)-edit")
         }
-        guard tapFirst(["Add Widget"], in: springboard, step: "\(step)-add-widget") else { return }
+        guard tapFirst(["Add Widget"], in: springboard, step: "\(step)-add-widget", timeout: 10) else { return }
         sleep(2)
         shot("\(step)-gallery")
         let search = springboard.searchFields.firstMatch

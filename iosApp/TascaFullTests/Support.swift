@@ -18,6 +18,14 @@ extension TascaTestCase {
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 
+    /// Opens Tasca and closes it again: iOS lists an app's widgets, controls and App Shortcuts only once it has run.
+    func openOnce() {
+        app.launch()
+        allow()
+        sleep(2)
+        app.terminate()
+    }
+
     /// Saves [target]'s accessibility tree as text under [name], to see what a step found.
     func tree(_ name: String, of target: XCUIApplication? = nil) {
         note(name, (target ?? app).debugDescription)
@@ -69,12 +77,12 @@ extension TascaTestCase {
         return nil
     }
 
-    /// One of Tasca's text fields, which XCUITest may not report as text fields under Compose: the [index]-th text field
+    /// One of Tasca's text fields, which Compose shows to XCUITest as text views: the [index]-th text field or text view
     /// when there are enough, else the first element whose label or placeholder contains one of [hints], else one whose
     /// value or label is one of [values]. Saves what it found under [step], with its element type, as evidence of how
     /// VoiceOver sees the field.
     func field(_ hints: [String], values: [String] = [], index: Int, step: String) -> XCUIElement? {
-        let fields = app.textFields.allElementsBoundByIndex
+        let fields = app.textFields.allElementsBoundByIndex + app.textViews.allElementsBoundByIndex
         var found: XCUIElement? = fields.count > index ? fields[index] : nil
         for hint in hints where found == nil {
             let match = app.descendants(matching: .any)
@@ -86,7 +94,7 @@ extension TascaTestCase {
             if match.exists { found = match }
         }
         let evidence = found.map { $0.debugDescription } ?? "nothing for \(hints) or \(values)"
-        note("\(step)-field", "text fields on screen: \(fields.count)\n\(evidence)")
+        note("\(step)-field", "text fields and text views on screen: \(fields.count)\n\(evidence)")
         return found
     }
 
