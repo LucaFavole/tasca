@@ -107,18 +107,21 @@ final class NotificationSpike: TascaTestCase {
         tapFirst(["Settings"], in: app, step: "\(step)-settings")
         let toggle = app.switches["Daily reminder"]
         scroll(to: toggle, in: app)
+        // While the reminder is on, its row tells the time.
+        let row = containing("Asks every day at", in: app)
         // Turning the reminder on is when Tasca asks for notifications, if the question was never answered: Tasca asks on
         // its first launch too, which the workflow closes with the question still open.
-        if toggle.isSelected {
+        let wasOn = row.exists
+        var wentOff = true
+        if wasOn {
             toggle.tap()
-            sleep(1)
+            wentOff = gone(row, timeout: 5)
         }
         toggle.tap()
         allow()
-        sleep(1)
-        note("\(step)-reminder-on", "the reminder is on after the question: \(toggle.isSelected)")
-        let row = containing("Asks every day at", in: app)
-        guard row.waitForExistence(timeout: 5) else {
+        let on = row.waitForExistence(timeout: 5)
+        note("\(step)-reminder-on", "on before: \(wasOn), off in between: \(wentOff), on after the question: \(on)")
+        guard on else {
             tree("\(step)-no-reminder-row")
             XCTFail("\(step): Settings shows no reminder time")
             return fire

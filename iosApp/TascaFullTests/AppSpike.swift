@@ -17,8 +17,22 @@ final class AppSpike: TascaTestCase {
             XCTFail("the keypad shows no note field")
             return
         }
-        // The note is below the keypad until the form above it scrolls.
-        scroll(to: noteField, in: app, times: 4)
+        // The note is below the keypad until the form above it scrolls. Run 3's swipes on the app did not move the form,
+        // so this drags the form itself, slowly and without a fling, from its right edge, where no tile takes the touch.
+        let keypadTop = app.buttons["7"].frame.minY
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 8, dy: 0))
+        var drags = 0
+        while noteField.frame.maxY > keypadTop && drags < 4 {
+            edge.withOffset(CGVector(dx: 0, dy: keypadTop - 24))
+                .press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            drags += 1
+        }
+        note("paste-scrolled", "after \(drags) drags the note field is at \(noteField.frame), the keypad starts at \(keypadTop)")
+        shot("paste-scrolled")
+        guard noteField.isHittable else {
+            XCTFail("the note field is still under the keypad or off screen")
+            return
+        }
         noteField.tap()
         sleep(1)
         note("paste-keyboard", "keyboard up after a tap: \(app.keyboards.count > 0)")
@@ -135,12 +149,21 @@ final class AppSpike: TascaTestCase {
             XCTFail("Spotlight did not open")
             return
         }
-        spotlight.typeText("Add expense")
-        sleep(3)
-        shot("spotlight-results")
-        tree("spotlight-results-tree", of: spotlight)
-        let results = spotlight.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Add expense"))
-        guard let result = results.allElementsBoundByIndex.first(where: { $0.elementType != .searchField && $0.isHittable }) else {
+        // Spotlight shows an app's App Shortcuts under the app itself, so this searches for Tasca first, then for the
+        // shortcut's name. Results come a while after the typing: run 3's screenshot, 3 seconds on, still showed none.
+        let shortcuts = spotlight.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Add expense"))
+        var found: XCUIElement?
+        for query in ["Tasca", "Add expense"] where found == nil {
+            let name = query.lowercased().replacingOccurrences(of: " ", with: "-")
+            spotlight.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + query)
+            let answered = spotlight.cells.matching(NSPredicate(format: "label CONTAINS[c] %@", query)).firstMatch.waitForExistence(timeout: 10)
+            sleep(1)
+            shot("spotlight-\(name)")
+            tree("spotlight-\(name)-tree", of: spotlight)
+            found = shortcuts.allElementsBoundByIndex.first { $0.elementType != .searchField && $0.isHittable }
+            note("spotlight-\(name)", "a result for \(query): \(answered), Tasca's Add expense: \(found != nil)")
+        }
+        guard let result = found else {
             XCTFail("Spotlight shows no Add expense")
             return
         }

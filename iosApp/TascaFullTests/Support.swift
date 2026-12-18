@@ -65,12 +65,13 @@ extension TascaTestCase {
         return false
     }
 
-    /// The first element of [target] labelled [label] that a tap can reach, for a label that is also on something
-    /// covered, such as a Home Screen icon under a sheet. Waits up to [timeout] seconds.
-    func hittable(_ label: String, in target: XCUIApplication, timeout: TimeInterval = 5) -> XCUIElement? {
+    /// The first element of [target] labelled [label], or whose label contains it when [containing], that a tap can
+    /// reach, for a label that is also on something covered, such as a Home Screen icon under a sheet. Waits up to
+    /// [timeout] seconds.
+    func hittable(_ label: String, in target: XCUIApplication, timeout: TimeInterval = 5, containing: Bool = false) -> XCUIElement? {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            let matches = target.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+            let matches = target.descendants(matching: .any).matching(NSPredicate(format: containing ? "label CONTAINS %@" : "label == %@", label))
             if let element = matches.allElementsBoundByIndex.first(where: { $0.isHittable }) { return element }
             Thread.sleep(forTimeInterval: 0.5)
         } while Date() < deadline
@@ -119,12 +120,26 @@ extension TascaTestCase {
         return !element.exists
     }
 
-    /// Swipes [target] up until [element] can be tapped, at most [times] times.
+    /// Swipes [target] up until [element] can be tapped, at most [times] times, then waits for the list to stop.
     func scroll(to element: XCUIElement, in target: XCUIApplication, times: Int = 8) {
         var left = times
         while !(element.exists && element.isHittable) && left > 0 {
             target.swipeUp()
             left -= 1
+        }
+        if left < times && element.exists { settle(element) }
+    }
+
+    /// Waits up to [timeout] seconds for [element] to stop moving. A list still gliding after a swipe takes a tap as
+    /// "stop" and passes nothing on: run 3 lost the reminder switch's tap that way.
+    func settle(_ element: XCUIElement, timeout: TimeInterval = 5) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = element.frame
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.3)
+            let now = element.frame
+            if now == last { return }
+            last = now
         }
     }
 

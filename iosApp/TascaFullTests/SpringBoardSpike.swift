@@ -137,7 +137,15 @@ final class SpringBoardSpike: TascaTestCase {
         if first(["Add Widget"], in: springboard, timeout: 2) == nil {
             tapFirst(["Edit"], in: springboard, step: "\(step)-edit")
         }
-        guard tapFirst(["Add Widget"], in: springboard, step: "\(step)-add-widget", timeout: 10) else { return }
+        guard let item = first(["Add Widget"], in: springboard, timeout: 10) else {
+            tree("\(step)-add-widget-not-found", of: springboard)
+            XCTFail("\(step): Edit shows no Add Widget")
+            return
+        }
+        // Tapped at its place once Edit's menu has opened: on 26.2 a plain tap first scrolled the item into view and lost
+        // it as the menu opened.
+        sleep(1)
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(2)
         shot("\(step)-gallery")
         let search = springboard.searchFields.firstMatch
@@ -166,7 +174,13 @@ final class SpringBoardSpike: TascaTestCase {
             pages += 1
         }
         shot("\(step)-chosen")
-        guard tapFirst(["Add Widget"], in: springboard, step: "\(step)-add") else { return }
+        // The gallery's button reads " Add Widget": its + comes first, as a space.
+        guard let add = hittable("Add Widget", in: springboard, containing: true) else {
+            tree("\(step)-add-not-found", of: springboard)
+            XCTFail("\(step): the gallery shows no Add Widget button")
+            return
+        }
+        add.tap()
         sleep(2)
         shot("\(step)-added")
         tapFirst(["Done"], in: springboard, step: "\(step)-done", timeout: 3, mustFind: false)
