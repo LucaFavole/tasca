@@ -34,7 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,9 +91,10 @@ fun AccountsScreen(
     val quotes by vm.quotes.collectAsStateWithLifecycle()
     val defaults by vm.defaultAccounts.collectAsStateWithLifecycle()
     val main = defaultAccount(defaults, balances, TxnKind.EXPENSE)
-    var editing by remember { mutableStateOf<AccountBalance?>(null) }
-    var creating by remember { mutableStateOf(false) }
-    var closing by remember { mutableStateOf<AccountBalance?>(null) }
+    // The dialog open, by its account's id, survives rotation and Android closing the app in the background.
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var closingId by rememberSaveable { mutableStateOf<Long?>(null) }
     val visible = balances.filter { !it.deleted }
     val stuck = balances.filter { it.deleted && it.balanceCents != 0L }
     val bySymbol = quotes.associateBy { it.symbol }
@@ -142,10 +143,11 @@ fun AccountsScreen(
                 }
             }
             items(visible, key = { it.id }) { a ->
-                // The default expense account shows its figures even while amounts are hidden.
-                CompositionLocalProvider(LocalAmountsHidden provides (LocalAmountsHidden.current && a.id != main)) {
+                val hidden = LocalAmountsHidden.current
+                // The default expense account shows its cash even while amounts are hidden, but not its investments.
+                CompositionLocalProvider(LocalAmountsHidden provides (hidden && a.id != main)) {
                     Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editing = a }.padding(vertical = 12.dp, horizontal = 4.dp),
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editingId = a.id }.padding(vertical = 12.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconBubble(a.icon, Color(a.color))
@@ -163,7 +165,11 @@ fun AccountsScreen(
                                 )
                             },
                             separator = { if (p != null) Text("  |  ", color = MaterialTheme.colorScheme.outlineVariant) },
-                            second = { if (p != null) MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, rolling = true) },
+                            second = {
+                                if (p != null) CompositionLocalProvider(LocalAmountsHidden provides hidden) {
+                                    MoneyText(p.valueCents, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, rolling = true)
+                                }
+                            },
                             stackedAlignment = Alignment.End,
                             modifier = Modifier.weight(1f),
                         )
@@ -179,7 +185,7 @@ fun AccountsScreen(
             }
             items(stuck, key = { "deleted${it.id}" }) { a ->
                 Row(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { closing = a }.padding(vertical = 12.dp, horizontal = 4.dp),
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { closingId = a.id }.padding(vertical = 12.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBubble(a.icon, Color(a.color))
@@ -205,32 +211,31 @@ fun AccountsScreen(
                 creating = false
             }
         }
-        editing?.let { current ->
+        balances.firstOrNull { it.id == editingId }?.let { current ->
             val invested = holdings.filter { it.accountId == current.id }.sumOf { it.investedCents }
             AccountDialog(
                 current,
                 investedCents = invested,
-                onDismiss = { editing = null },
-                onTransactions = { editing = null; onTransactions(current.id) },
-                onDelete = { closing = current; editing = null },
+                onDismiss = { editingId = null },
+                onTransactions = { editingId = null; onTransactions(current.id) },
+                onDelete = { closingId = current.id; editingId = null },
             ) { account, entered ->
                 val balance = entered?.plus(invested)
                 val correction = if (balance != null) balance - current.balanceCents else 0
                 vm.saveAccount(account.copy(initialCents = current.initialCents + correction))
-                editing = null
+                editingId = null
             }
         }
-        closing?.let { picked ->
-            val account = balances.firstOrNull { it.id == picked.id } ?: picked
+        balances.firstOrNull { it.id == closingId }?.let { account ->
             CloseAccountDialog(
                 account,
                 others = visible.filter { it.id != account.id },
                 holdsInvestments = holdings.any { it.accountId == account.id },
                 preferred = vm.defaultAccount(TxnKind.EXPENSE),
-                onDismiss = { closing = null },
+                onDismiss = { closingId = null },
             ) { choice ->
                 vm.deleteAccount(account.id, choice)
-                closing = null
+                closingId = null
             }
         }
     }
@@ -252,14 +257,16 @@ private fun CloseAccountDialog(
     onConfirm: (Closing?) -> Unit,
 ) {
     val balance = account.balanceCents
+    // Investments can only move to another account, so with none to take them the account can't go yet.
+    val kept = holdsInvestments && others.isEmpty()
     val choices = when {
         holdsInvestments -> listOfNotNull(CloseChoice.MERGE.takeIf { others.isNotEmpty() })
         balance == 0L -> emptyList()
         others.isEmpty() -> listOf(CloseChoice.ZERO)
         else -> CloseChoice.entries
     }
-    var choice by remember(account.id) { mutableStateOf(choices.firstOrNull()) }
-    var target by remember(account.id) { mutableStateOf((others.firstOrNull { it.id == preferred } ?: others.firstOrNull())?.id) }
+    var choice by rememberSaveable(account.id) { mutableStateOf(choices.firstOrNull()) }
+    var target by rememberSaveable(account.id) { mutableStateOf((others.firstOrNull { it.id == preferred } ?: others.firstOrNull())?.id) }
     val targetName = others.firstOrNull { it.id == target }?.name.orEmpty()
     val amount = money(abs(balance))
     fun title(c: CloseChoice) = when (c) {
@@ -279,6 +286,7 @@ private fun CloseAccountDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val holds = when {
+                    kept -> "It holds investments, and there's no other account to move them to. Add an account first, or delete its investments."
                     choices.isEmpty() -> "It disappears from the app. Its transactions stay in your history."
                     holdsInvestments -> "It holds investments, so everything in it moves to another account."
                     account.deleted -> "It was deleted, but its balance of ${money(balance)} still counts in the Total."
@@ -303,7 +311,8 @@ private fun CloseAccountDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            if (kept) TextButton(onClick = onDismiss) { Text("OK") }
+            else TextButton(onClick = {
                 onConfirm(
                     when (choice) {
                         null -> null
@@ -314,7 +323,7 @@ private fun CloseAccountDialog(
                 )
             }) { Text(if (account.deleted) "Settle" else "Delete", color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = if (kept) null else { { TextButton(onClick = onDismiss) { Text("Cancel") } } },
     )
 }
 
@@ -327,19 +336,22 @@ private fun AccountDialog(
     onDelete: (() -> Unit)? = null,
     onSave: (Account, balance: Long?) -> Unit,
 ) {
-    var name by remember { mutableStateOf(current?.name ?: "") }
-    var color by remember { mutableStateOf(current?.color ?: Palette.at(0)) }
-    var icon by remember { mutableStateOf(current?.icon ?: "wallet") }
+    // What was typed survives rotation and Android closing the app in the background.
+    var name by rememberSaveable { mutableStateOf(current?.name ?: "") }
+    var color by rememberSaveable { mutableStateOf(current?.color ?: Palette.at(0)) }
+    var icon by rememberSaveable { mutableStateOf(current?.icon ?: "wallet") }
     val cashOnly = investedCents > 0
     // A value with its cursor, so that the sign key can keep the cursor after the sign.
-    var field by remember { mutableStateOf(TextFieldValue(current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: "")) }
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: ""))
+    }
     val balance = field.text
-    var styling by remember { mutableStateOf(current == null) }
+    var styling by rememberSaveable { mutableStateOf(current == null) }
     // Below zero for a card that owes money; empty keeps the balance, or starts a new account at zero.
     val entered = Money.parseSigned(balance)
     val unreadable = balance.isNotBlank() && entered == null
     // Said on Save, or once the entry can't become an amount, never for a lone "-" while typing.
-    var tried by remember { mutableStateOf(false) }
+    var tried by rememberSaveable { mutableStateOf(false) }
     val showError = unreadable && (tried || !Money.mayBecome(balance, signed = true))
     AlertDialog(
         onDismissRequest = onDismiss,

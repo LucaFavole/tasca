@@ -326,7 +326,8 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
             onDismissRequest = { pickDefault = null },
             title = { Text(if (kind == TxnKind.INCOME) "New income goes to" else "New expenses go to") },
             text = {
-                Column {
+                // Many accounts don't fit at large text.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     balances.filter { !it.deleted }.forEach { a ->
                         ListItem(
                             headlineContent = { Text(a.name) },
@@ -509,12 +510,17 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
         var name by remember(c) { mutableStateOf(c.name) }
         var icon by remember(c) { mutableStateOf(c.icon) }
         var color by remember(c) { mutableStateOf(c.color) }
+        // Said here, as the view model would refuse it, so the dialog stays open with the icon and colour picked.
+        val taken = categories.any { it.id != c.id && it.kind == c.kind && it.name.equals(name.trim(), ignoreCase = true) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(if (c.id == 0L) "New category" else "Edit category") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                    OutlinedTextField(
+                        name, { name = it }, label = { Text("Name") }, singleLine = true, isError = taken,
+                        supportingText = if (taken) { { Text("A category called ${name.trim()} already exists") } } else null,
+                    )
                     StylePicker(icon, color, { icon = it }, { color = it })
                     if (c.id != 0L) TextButton(onClick = {
                         scope.launch { deleting = c to vm.categoryUsage(c.id); editing = null }
@@ -522,7 +528,7 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = { vm.saveCategory(c.copy(name = name.trim(), icon = icon, color = color)); editing = null }) { Text("Save") }
+                TextButton(enabled = name.isNotBlank() && !taken, onClick = { vm.saveCategory(c.copy(name = name.trim(), icon = icon, color = color)); editing = null }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
         )
@@ -534,9 +540,15 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
             onDismissRequest = { deleting = null },
             title = { Text("Delete ${c.name}?") },
             text = {
-                Column {
+                // Many categories don't fit at large text.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (used.txns == 0) Text("No transactions use it.")
-                    else {
+                    else if (others.isEmpty()) {
+                        Text(
+                            if (used.txns == 1) "Add another category first: its transaction needs one to move to."
+                            else "Add another category first: its ${used.txns} transactions need one to move to.",
+                        )
+                    } else {
                         Text("${used.txns} transactions use it. Move them to:")
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

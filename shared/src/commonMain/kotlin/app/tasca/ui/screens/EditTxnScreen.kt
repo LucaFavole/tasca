@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import app.tasca.ui.LocalReduceMotion
 import app.tasca.ui.components.rememberHaptics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -496,13 +498,21 @@ internal fun pickedDate(millis: Long): LocalDate = LocalDate.fromEpochDays(milli
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
-/** One scrollable line of chips, so many accounts never push the rest of the form off screen. */
+/**
+ * One scrollable line of chips, so many accounts never push the rest of the form off screen. It brings the [selected]
+ * chip into view, also when the selection or the chips arrive after the first frame, as when a transaction opens.
+ */
 @Composable
 fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = null, onSelect: (Long) -> Unit) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(Unit) {
-        val i = items.indexOfFirst { it.first == selected }
-        if (i > 0) state.scrollToItem(i)
+    val index = items.indexOfFirst { it.first == selected }
+    LaunchedEffect(index) {
+        if (index < 0) return@LaunchedEffect
+        // Once the row has laid the chip out, so one already in view stays where it is.
+        val info = snapshotFlow { state.layoutInfo }.first { it.totalItemsCount > index }
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val whole = shown != null && shown.offset >= info.viewportStartOffset && shown.offset + shown.size <= info.viewportEndOffset
+        if (!whole) state.scrollToItem(index)
     }
     androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(items.size) { i ->
@@ -546,7 +556,8 @@ fun NewCategoryDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New category") },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }) },
+        // A label, not a placeholder, so the field keeps its name for a screen reader once something is typed.
+        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

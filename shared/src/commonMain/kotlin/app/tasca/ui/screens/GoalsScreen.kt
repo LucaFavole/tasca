@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -99,11 +100,13 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
     val pillars by vm.pillars.collectAsStateWithLifecycle()
     val pillarsKnown by vm.pillarsKnown.state.collectAsStateWithLifecycle()
     fun newGoal() = Goal(name = "", amountCents = 0, due = today().yearMonth.plus(1, DateTimeUnit.YEAR))
-    var editing by remember { mutableStateOf<Goal?>(null) }
+    // The sheet open, by its goal's id, survives rotation and Android closing the app in the background.
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editing = editingId?.let { id -> if (id == NEW_GOAL) newGoal() else goals.firstOrNull { it.id == id } }
     // Opened on a new goal once: the screen's argument stays as it was when it is rebuilt or comes back.
     var added by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (adding && !added) editing = newGoal()
+        if (adding && !added) editingId = NEW_GOAL
         added = true
     }
     val haptics = rememberHaptics()
@@ -224,10 +227,10 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
                             onDragStart = { startDrag(g.id) }, onDragEnd = ::drop, onDragCancel = ::drop,
                         ) { change, dy -> change.consume(); dragBy(dy) }
                     },
-                ) { editing = g }
+                ) { editingId = g.id }
             }
             item(key = "add") {
-                OutlinedButton(onClick = { editing = newGoal() }, Modifier.fillMaxWidth().then(placed())) {
+                OutlinedButton(onClick = { editingId = NEW_GOAL }, Modifier.fillMaxWidth().then(placed())) {
                     Icon(Icons.Outlined.Add, null)
                     Text("Add a goal", Modifier.padding(start = 8.dp))
                 }
@@ -238,15 +241,15 @@ fun GoalsScreen(vm: AppViewModel, adding: Boolean = false, onBack: () -> Unit) {
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp).then(placed()),
                 )
             }
-            items(done, key = { it.id }) { g -> GoalRow(g, raised = false, covered = null, longTerm = false, placed(), handle = null) { editing = g } }
+            items(done, key = { it.id }) { g -> GoalRow(g, raised = false, covered = null, longTerm = false, placed(), handle = null) { editingId = g.id } }
         }
     }
 
     editing?.let { g ->
         GoalSheet(
-            g, goals, onDismiss = { editing = null },
-            onSave = { vm.saveGoal(it); haptics.confirm(); editing = null },
-            onDelete = { vm.deleteGoal(g); editing = null },
+            g, goals, onDismiss = { editingId = null },
+            onSave = { vm.saveGoal(it); haptics.confirm(); editingId = null },
+            onDelete = { vm.deleteGoal(g); editingId = null },
         )
     }
 }
@@ -324,12 +327,13 @@ private fun GoalRow(g: Goal, raised: Boolean, covered: CoveredGoal?, longTerm: B
 @Composable
 private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSave: (Goal) -> Unit, onDelete: () -> Unit) {
     val saved = goal.id != 0L
-    var name by remember { mutableStateOf(goal.name) }
-    var amount by remember { mutableStateOf(if (saved) Money.plain(goal.amountCents) else "") }
-    var due by remember { mutableStateOf(goal.due) }
+    // What was typed survives rotation and Android closing the app in the background.
+    var name by rememberSaveable { mutableStateOf(goal.name) }
+    var amount by rememberSaveable { mutableStateOf(if (saved) Money.plain(goal.amountCents) else "") }
+    var due by rememberSaveable(stateSaver = MonthSaver) { mutableStateOf(goal.due) }
     val cents = Money.parse(amount)
     // Said on Save, or once the entry can't become an amount, never for a lone "," while typing.
-    var tried by remember { mutableStateOf(false) }
+    var tried by rememberSaveable { mutableStateOf(false) }
     val showError = amount.isNotBlank() && cents == null && (tried || !Money.mayBecome(amount, signed = false))
     val taken = goals.any { it.id != goal.id && it.name.equals(name.trim(), ignoreCase = true) }
     val ready = name.isNotBlank() && !taken && amount.isNotBlank() && !showError
@@ -362,6 +366,12 @@ private fun GoalSheet(goal: Goal, goals: List<Goal>, onDismiss: () -> Unit, onSa
         }
     }
 }
+
+/** The id the sheet opens on for a goal not saved yet. */
+private const val NEW_GOAL = 0L
+
+/** A month saved as a whole number, as a phone keeps saved state only in simple types. */
+private val MonthSaver = Saver<YearMonth, Int>(save = { it.year * 12 + it.month.ordinal }, restore = { YearMonth(it / 12, it % 12 + 1) })
 
 /**
  * A month from this one to 30 years ahead, picked as a month and a year. [initial], a goal's month already in the past,
