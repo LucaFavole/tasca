@@ -100,11 +100,15 @@ final class TascaUITests: XCTestCase {
         }
         toggle.tap()
         XCTAssertTrue(refuse(within: 10), "turning the reminder on asks for notifications")
+        // The hint and its button appear under the switch, which can leave the button below the screen.
+        let openSettings = app.descendants(matching: .any)["Open Settings"].firstMatch
+        scroll(to: openSettings)
         expect("Notifications are off for Tasca in the iPhone's Settings.", "a refusal")
         XCTAssertTrue(on.waitForExistence(timeout: 5), "after a refusal the reminder is still on")
+        XCTAssertTrue(openSettings.waitForExistence(timeout: 5), "Settings shows Open Settings under the hint")
         shot("16-reminder-refused")
 
-        app.descendants(matching: .any)["Open Settings"].firstMatch.tap()
+        openSettings.tap()
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Open Settings opens the Settings app")
         shot("17-notification-settings")
@@ -166,13 +170,20 @@ final class TascaUITests: XCTestCase {
     /// furthest right, as the row around the switch may carry the name too.
     private func reminderSwitch() -> XCUIElement {
         let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Daily reminder'"))
+        scroll(to: named.firstMatch)
+        XCTAssertTrue(named.firstMatch.exists, "Settings shows Daily reminder")
+        return named.allElementsBoundByIndex.max { $0.frame.midX < $1.frame.midX } ?? named.firstMatch
+    }
+
+    /// Swipes up, at most 8 times, until [element] is on screen and at least 100 points above its foot. Compose names a
+    /// button only once it is on screen, so further down it can't be found by its label; and the list ends above the
+    /// home indicator's strip, where an element can be found but is hidden.
+    private func scroll(to element: XCUIElement) {
         var swipes = 0
-        while !(named.firstMatch.exists && named.firstMatch.isHittable) && swipes < 8 {
+        while !(element.exists && element.isHittable && element.frame.maxY < app.frame.maxY - 100) && swipes < 8 {
             app.swipeUp()
             swipes += 1
         }
-        XCTAssertTrue(named.firstMatch.exists, "Settings shows Daily reminder")
-        return named.allElementsBoundByIndex.max { $0.frame.midX < $1.frame.midX } ?? named.firstMatch
     }
 
     private func found(_ label: String) -> Bool {
