@@ -1,7 +1,7 @@
 import XCTest
 
 /// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses
-/// notifications, opens each tab, then hides the amounts.
+/// notifications, types a note with the keyboard up, opens each tab, then hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 /// The helpers they use are in UITestSupport/TascaTestCase.swift, shared with the full check's tests.
@@ -53,12 +53,16 @@ final class TascaUITests: TascaTestCase {
         expectNetWorthPage("tasca://networth after the app was closed")
         shot("06c-cold-networth")
 
-        // The simulator has no microphone, so after the permissions the app may fall back to the keypad, as on refusal.
+        // On a simulator, which has no microphone, listening may not start, and the app falls back to the keypad, or may
+        // end with nothing heard, and the app stays on Home, as a phone does. Both permissions stay allowed for the full
+        // check's voice spike, which runs next on the same simulator.
         app.terminate()
         follow("tasca://voice")
-        allow()
-        allow()
-        XCTAssertTrue(found("Listening…") || found("New transaction"), "tasca://voice shows Listening… or falls back to the keypad")
+        XCTAssertTrue(allow(within: 15), "tasca://voice asks for speech recognition")
+        XCTAssertTrue(allow(within: 10), "then for the microphone")
+        let settled = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN %@", ["Listening…", "New transaction", "Search"])).firstMatch
+        XCTAssertTrue(settled.waitForExistence(timeout: 15), "tasca://voice listens, falls back to the keypad, or leaves Home")
         shot("07-cold-voice")
     }
 
@@ -122,6 +126,56 @@ final class TascaUITests: TascaTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 10), "the line under the field reads the typed expense")
         XCTAssertTrue(app.buttons["Save"].isEnabled, "Save is enabled once the line can be saved")
         shot("15-typing-sheet")
+    }
+
+    /// The note on New transaction, typed with the keyboard up and pressed for its menu: the top bar stays below the status
+    /// bar, the note stays above the keyboard, and Save sits just above it, with only the keypad's own margin between
+    /// them. Nothing is saved, so the widget.json checks keep their one expense.
+    func testNewTransactionKeyboard() {
+        app.launch()
+        allow()
+        follow("tasca://add")
+        expect("New transaction", "tasca://add opens the keypad")
+        // The top bar's title: the note's edit menu has a Back button of its own.
+        let title = app.staticTexts["New transaction"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "New transaction shows its title")
+        let top = title.frame.minY
+        let note = app.textViews.firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "New transaction shows its note field")
+        // The note starts below the keypad. Swipes on the app don't move the form, so this drags the form itself, slowly
+        // and without a fling, from its right edge, where no tile takes the touch.
+        let keypadTop = app.buttons["7"].frame.minY
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 8, dy: 0))
+        var drags = 0
+        while note.frame.maxY > keypadTop && drags < 4 {
+            edge.withOffset(CGVector(dx: 0, dy: keypadTop - 24))
+                .press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            drags += 1
+        }
+        XCTAssertTrue(note.isHittable, "after \(drags) drags the note field is above the keypad")
+        note.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "tapping the note brings up the keyboard")
+        // A keyboard's first use on a new simulator shows a tip about sliding to type in place of the keys.
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 3) && tip.isHittable { tip.tap() }
+        app.typeText("Caffè")
+        // The keyboard has slid in and the screen has made room for it.
+        sleep(2)
+        // The suggestions above the keys are an element of their own; the keyboard's frame starts below them.
+        let predictions = app.descendants(matching: .any)["Typing Predictions"]
+        let keyboardTop = predictions.exists ? min(predictions.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertEqual(title.frame.minY, top, accuracy: 1, "with the keyboard up the top bar stays below the status bar")
+        XCTAssertLessThanOrEqual(note.frame.maxY, keyboardTop, "the note stays above the keyboard")
+        let gap = keyboardTop - save.frame.maxY
+        XCTAssertTrue((0...24).contains(gap), "Save sits just above the keyboard, not \(gap) points above it")
+        shot("08-add-keyboard")
+        // The note's menu is what made iOS lift the whole screen, top bar included, while it handled the keyboard itself.
+        note.press(forDuration: 1.2)
+        sleep(1)
+        XCTAssertEqual(title.frame.minY, top, accuracy: 1, "with the note's menu open the top bar stays below the status bar")
+        shot("08b-add-keyboard-menu")
     }
 
     /// Runs last, by its name: it leaves Hide amounts on, and the workflow then checks the widget.json the app wrote.

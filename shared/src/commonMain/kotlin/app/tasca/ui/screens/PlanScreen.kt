@@ -45,17 +45,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
-import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Recurring
 import app.tasca.data.TxnKind
@@ -82,8 +84,9 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val budgetsKnown by vm.budgetsKnown.state.collectAsStateWithLifecycle()
     val spend by vm.monthBudgetSpend.collectAsStateWithLifecycle()
-    var budgetFor by remember { mutableStateOf<Category?>(null) }
-    var pickBudget by remember { mutableStateOf(false) }
+    var budgetForId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val budgetFor = budgetForId?.let { id -> categories.firstOrNull { it.id == id } }
+    var pickBudget by rememberSaveable { mutableStateOf(false) }
 
     SubScreen("Plan", onBack) {
         LazyColumn(
@@ -140,7 +143,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                         val c = categories.firstOrNull { it.id == b.categoryId } ?: return@forEach
                         val spent = spend.firstOrNull { it.categoryId == c.id }?.totalCents ?: 0
                         Row(
-                            Modifier.fillMaxWidth().clickable { budgetFor = c }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().clickable { budgetForId = c.id }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconBubble(c.icon, Color(c.color), 36.dp)
@@ -170,7 +173,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(Modifier.verticalScroll(rememberScrollState())) {
                     categories.filter { it.kind == CategoryKind.EXPENSE && budgets.none { b -> b.categoryId == it.id } }.forEach { c ->
-                        CategoryTile(c, false) { pickBudget = false; budgetFor = c }
+                        CategoryTile(c, false) { pickBudget = false; budgetForId = c.id }
                     }
                 }
             },
@@ -179,19 +182,19 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
     }
     budgetFor?.let { c ->
         val current = budgets.firstOrNull { it.categoryId == c.id }
-        var text by remember(c.id) { mutableStateOf(current?.let { Money.plain(it.monthlyCents) } ?: "") }
+        var text by rememberSaveable(c.id) { mutableStateOf(current?.let { Money.plain(it.monthlyCents) } ?: "") }
         // Saved empty, the budget goes, as Remove does.
         val cents = Money.parse(text)
         val unreadable = text.isNotBlank() && cents == null
         // Said on Save, or once the entry can't become an amount, never for a lone "," while typing.
-        var tried by remember(c.id) { mutableStateOf(false) }
+        var tried by rememberSaveable(c.id) { mutableStateOf(false) }
         val showError = unreadable && (tried || !Money.mayBecome(text, signed = false))
         AlertDialog(
-            onDismissRequest = { budgetFor = null },
+            onDismissRequest = { budgetForId = null },
             title = { Text("Monthly budget · ${c.name}") },
             text = {
                 OutlinedTextField(
-                    text, { text = it; tried = false }, singleLine = true, placeholder = { Text("Amount") }, isError = showError,
+                    text, { text = it; tried = false }, singleLine = true, label = { Text("Amount") }, isError = showError,
                     supportingText = if (showError) { { Text("Write an amount above zero, such as 1.200") } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
@@ -202,17 +205,20 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                         tried = true
                     } else {
                         vm.setBudget(c.id, cents)
-                        budgetFor = null
+                        budgetForId = null
                     }
                 }) { Text("Save") }
             },
             dismissButton = {
-                if (current != null) TextButton(onClick = { vm.setBudget(c.id, null); budgetFor = null }) { Text("Remove") }
-                else TextButton(onClick = { budgetFor = null }) { Text("Cancel") }
+                if (current != null) TextButton(onClick = { vm.setBudget(c.id, null); budgetForId = null }) { Text("Remove") }
+                else TextButton(onClick = { budgetForId = null }) { Text("Cancel") }
             },
         )
     }
 }
+
+/** A day as its epoch day, for a date to survive rotation. */
+private val DaySaver = Saver<LocalDate?, Long>(save = { it?.toEpochDays() }, restore = { LocalDate.fromEpochDays(it) })
 
 private fun monthlyEquivalent(r: Recurring): Long = when (r.frequency) {
     Frequency.DAILY -> r.amountCents * 365 / 12 / r.every
@@ -224,12 +230,14 @@ private fun monthlyEquivalent(r: Recurring): Long = when (r.frequency) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
-    val draft = remember { TxnDraft(TxnKind.EXPENSE) }
+    val draft = rememberSaveable(saver = TxnDraft.Saver) { TxnDraft(TxnKind.EXPENSE) }
     var original by remember { mutableStateOf<Recurring?>(null) }
-    var frequency by remember { mutableStateOf(Frequency.MONTHLY) }
-    var every by remember { mutableStateOf("1") }
-    var endDate by remember { mutableStateOf<LocalDate?>(null) }
-    var active by remember { mutableStateOf(true) }
+    // Set once the fields are filled, so fields restored after rotation or process death aren't overwritten.
+    var filled by rememberSaveable { mutableStateOf(false) }
+    var frequency by rememberSaveable { mutableStateOf(Frequency.MONTHLY) }
+    var every by rememberSaveable { mutableStateOf("1") }
+    var endDate by rememberSaveable(stateSaver = DaySaver) { mutableStateOf<LocalDate?>(null) }
+    var active by rememberSaveable { mutableStateOf(true) }
     var pickStart by remember { mutableStateOf(false) }
     var pickEnd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -237,8 +245,10 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
 
     LaunchedEffect(id) {
         if (id != null) vm.recurringById(id)?.let {
-            original = it; draft.load(it); frequency = it.frequency; every = it.every.toString(); endDate = it.endDate; active = it.active
+            original = it
+            if (!filled) { draft.load(it); frequency = it.frequency; every = it.every.toString(); endDate = it.endDate; active = it.active }
         }
+        filled = true
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -248,8 +258,10 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
             actions = { if (id != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            DraftFields(vm, draft, showDate = false)
+        val form = rememberScrollState()
+        val keys = rememberKeysFold(form)
+        Column(Modifier.weight(1f).nestedScroll(keys.watch).verticalScroll(form).padding(horizontal = 16.dp)) {
+            DraftFields(vm, draft, showDate = false, onShowKeys = if (keys.folded) { { keys.folded = false } } else null)
             Label("Repeats")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Frequency.entries.forEach { f -> FilterChip(frequency == f, { frequency = f }, label = { Text(f.label) }) }
@@ -278,7 +290,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 }
                 Switch(active, { active = it })
             }
-            if (draft.date < today() && original == null) {
+            if (draft.date < today() && id == null) {
                 Text(
                     "The start date is in the past: occurrences up to today are added right away.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,
@@ -287,7 +299,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
         }
-        Keypad(draft, "Save", error, blocked = { draft.problem() != null || draft.note.isBlank() }, onSave = dropUnlessResumed {
+        Keypad(draft, "Save", error, blocked = { draft.problem() != null || draft.note.isBlank() }, folded = keys.folded, onSave = dropUnlessResumed {
             error = draft.problem() ?: if (draft.note.isBlank()) "Give it a name" else null
             if (error != null) return@dropUnlessResumed
             val n = every.toIntOrNull()?.coerceAtLeast(1) ?: 1

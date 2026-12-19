@@ -18,10 +18,13 @@ class TascaTestCase: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "\(link) brings Tasca to the front")
     }
 
-    /// Answers a permission alert with Allow, when one shows.
-    func allow() {
+    /// Answers a permission alert with Allow, when one shows within [timeout] seconds, and says whether one did.
+    @discardableResult
+    func allow(within timeout: TimeInterval = 4) -> Bool {
         let allow = springboard.buttons["Allow"]
-        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        guard allow.waitForExistence(timeout: timeout) else { return false }
+        allow.tap()
+        return true
     }
 
     /// Answers a permission alert with Don't Allow, when one shows within [timeout] seconds, and says whether one did.

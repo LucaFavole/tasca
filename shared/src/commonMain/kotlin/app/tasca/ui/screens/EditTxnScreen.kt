@@ -2,12 +2,19 @@ package app.tasca.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import app.tasca.ui.LocalReduceMotion
 import app.tasca.ui.components.rememberHaptics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -57,6 +64,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -239,8 +248,10 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            DraftFields(vm, draft)
+        val form = rememberScrollState()
+        val keys = rememberKeysFold(form)
+        Column(Modifier.weight(1f).nestedScroll(keys.watch).verticalScroll(form).padding(horizontal = 16.dp)) {
+            DraftFields(vm, draft, onShowKeys = if (keys.folded) { { keys.folded = false } } else null)
             if (txnId == null) {
                 Label("Repeat")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -269,6 +280,7 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
             draft,
             saveLabel = if (repeat != null) "Save regular payment" else "Save",
             error = error,
+            folded = keys.folded,
             onSave = dropUnlessResumed {
                 error = draft.problem()
                 if (error != null) return@dropUnlessResumed
@@ -366,11 +378,11 @@ fun Label(text: String) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
+fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true, onShowKeys: (() -> Unit)? = null) {
     val balances by vm.balances.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
-    var newCategory by remember { mutableStateOf(false) }
+    var newCategory by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val accounts = balances.filter { !it.deleted || it.id == draft.accountId || it.id == draft.toAccountId }
 
@@ -389,7 +401,12 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxWidth()
+            .then(if (onShowKeys != null) Modifier.clickable(onClickLabel = "Show the keys", onClick = onShowKeys) else Modifier)
+            .padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         TypedAmount(draft)
         if (draft.expr.any(Calc::isOperator)) {
             Text(draft.expr, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -443,7 +460,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
             }
         }
         if (newCategory) {
-            NewCategoryDialog(onDismiss = { newCategory = false }) { name ->
+            NewCategoryDialog(ofKind.map { it.name }, onDismiss = { newCategory = false }) { name ->
                 vm.saveCategory(Defaults.category(name, kind, categories.size))
                 newCategory = false
             }
@@ -467,9 +484,10 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true) {
         }
     }
 
-    Label(if (showDate) "Note" else "Name")
+    // Named by its label rather than a heading above it, so a screen reader still names the field once it holds text.
     OutlinedTextField(
-        draft.note, { draft.note = it }, Modifier.fillMaxWidth(),
+        draft.note, { draft.note = it }, Modifier.fillMaxWidth().padding(top = 16.dp),
+        label = { Text(if (showDate) "Note" else "Name") },
         placeholder = { Text(if (showDate) "What was it for?" else "e.g. Rent, Spotify, Salary") },
         singleLine = true, shape = MaterialTheme.shapes.medium,
     )
@@ -496,13 +514,25 @@ internal fun pickedDate(millis: Long): LocalDate = LocalDate.fromEpochDays(milli
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
-/** One scrollable line of chips, so many accounts never push the rest of the form off screen. */
+/**
+ * One scrollable line of chips, so many accounts never push the rest of the form off screen. It brings the [selected]
+ * chip into view, also when the selection or the chips arrive after the first frame, as when a transaction opens.
+ */
 @Composable
 fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = null, onSelect: (Long) -> Unit) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(Unit) {
-        val i = items.indexOfFirst { it.first == selected }
-        if (i > 0) state.scrollToItem(i)
+    val index = items.indexOfFirst { it.first == selected }
+    LaunchedEffect(index) {
+        if (index < 0) return@LaunchedEffect
+        // Once the row has laid the chip out: one in view stays where it is, one cut off moves only as far as it is
+        // hidden, and one out of sight is brought in.
+        val info = snapshotFlow { state.layoutInfo }.first { it.totalItemsCount > index }
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+        when {
+            shown == null -> state.scrollToItem(index)
+            shown.offset < info.viewportStartOffset -> state.scrollBy((shown.offset - info.viewportStartOffset).toFloat())
+            shown.offset + shown.size > info.viewportEndOffset -> state.scrollBy((shown.offset + shown.size - info.viewportEndOffset).toFloat())
+        }
     }
     androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(items.size) { i ->
@@ -540,25 +570,68 @@ fun CategoryTile(c: Category, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Asks for a new category's name; one of [taken], the names its kind already has, is said under the field. */
 @Composable
-fun NewCategoryDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
+fun NewCategoryDialog(taken: List<String>, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    val exists = taken.any { it.equals(name.trim(), ignoreCase = true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New category") },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
+        text = {
+            // A label, not a placeholder, so the field keeps its name for a screen reader once something is typed.
+            OutlinedTextField(
+                name, { name = it }, singleLine = true, label = { Text("Name") }, isError = exists,
+                supportingText = if (exists) { { Text("A category called ${name.trim()} already exists") } } else null,
+            )
+        },
+        confirmButton = { TextButton(enabled = name.isNotBlank() && !exists, onClick = { onCreate(name.trim()) }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
 /**
+ * At large text the keypad leaves the [form] above it little room, so its keys fold away while the form is scrolled
+ * down by hand, and come back when it is scrolled back up past its top; the caller also brings them back with a tap
+ * on the amount. Only the hand's scrolling counts, so the form growing into the room the keys leave changes nothing.
+ */
+@Stable
+internal class KeysFold(private val form: ScrollState, private val large: Boolean) {
+    var folded by mutableStateOf(false)
+
+    /** Goes on a parent of the form's scroll, which tells it each scroll by hand before it scrolls. */
+    val watch = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (large && available.y < 0 && form.canScrollForward) folded = true
+            if (available.y > 0 && !form.canScrollBackward) folded = false
+            return Offset.Zero
+        }
+    }
+}
+
+@Composable
+internal fun rememberKeysFold(form: ScrollState): KeysFold {
+    val large = LocalDensity.current.fontScale >= LARGE_TEXT_FROM
+    return remember(form, large) { KeysFold(form, large) }
+}
+
+/**
+ * The text size from which a screen gives up side-by-side room for the text: the keypad's keys fold, and a dialog's
+ * fields that share a row go one under the other. iOS's accessibility sizes and Android's largest ones.
+ */
+internal const val LARGE_TEXT_FROM = 1.5f
+
+/**
  * The keys, the line that says why Save did nothing, and Save. Each key and Save can be felt: a key as a light tap,
- * Save as a confirmation, or as a refusal with the [error] line shaking once when the draft is [blocked].
+ * Save as a confirmation, or as a refusal with the [error] line shaking once when the draft is [blocked]. While
+ * [folded], or while the phone's keyboard is up, only the line and Save show.
  */
 @Composable
-fun Keypad(draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Boolean = { draft.problem() != null }, onSave: () -> Unit) {
-    val showKeys = !imeVisible()
+fun Keypad(
+    draft: TxnDraft, saveLabel: String, error: String?, blocked: () -> Boolean = { draft.problem() != null }, folded: Boolean = false,
+    onSave: () -> Unit,
+) {
+    val showKeys = !folded && !imeVisible()
     val haptics = rememberHaptics()
     val still = LocalReduceMotion.current
     val scope = rememberCoroutineScope()

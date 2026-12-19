@@ -164,8 +164,8 @@ class PrivacyModeTest {
         openTab("Accounts")
         waitFor("Net worth")
         png("privacy-accounts")
-        // Main's row shows its cash and its investments; the card, the Net worth and its two parts are hidden.
-        assertShows("Accounts", shown = listOf(mainBalance - paid, worth), hidden = listOf(card, total, total + worth - paid, total - paid))
+        // Main's row shows its cash, not its investments; the card, the Net worth and its two parts are hidden.
+        assertShows("Accounts", shown = listOf(mainBalance - paid), hidden = listOf(worth, card, total, total + worth - paid, total - paid))
 
         openTab("Investments")
         waitFor("Value now")
