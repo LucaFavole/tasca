@@ -167,12 +167,16 @@ class DialogsTest {
         }
     }
 
-    @Test fun aNewCategorysNameStaysTheFieldsNameOnceTyped() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+    @Test fun aNewCategoryFromTheKeypadRefusesATakenName() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val taken = runBlocking { ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE }.name }
         show { EditTxnScreen(vm, NoPlatform, null) {} }
         waitFor("New transaction")
         onNode(hasClickAction() and hasText("New")).performScrollTo().performClick()
         waitFor("New category")
-        onNode(hasSetTextAction() and hasText("Name")).performTextInput("Gym")
-        onNode(hasSetTextAction() and hasText("Name") and hasText("Gym")).assertExists()
+        onNode(hasSetTextAction() and hasText("Name")).performTextInput(" ${taken.lowercase()}")
+        waitFor("A category called ${taken.lowercase()} already exists")
+        onNodeWithText("Create").assertIsNotEnabled()
+        onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("Made-up")
+        onNodeWithText("Create").assertIsEnabled()
     }
 }

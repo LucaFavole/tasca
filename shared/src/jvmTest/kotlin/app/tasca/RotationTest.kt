@@ -19,17 +19,25 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewModelScope
 import app.tasca.data.Account
+import app.tasca.data.CategoryKind
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.screens.AccountsScreen
+import app.tasca.ui.screens.CategoriesScreen
+import app.tasca.ui.screens.EditTxnScreen
+import app.tasca.ui.screens.SettingsScreen
 import app.tasca.ui.screens.GoalsScreen
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
@@ -44,7 +52,8 @@ import kotlin.test.assertEquals
 
 /**
  * Rotating an Android phone, or Android closing the app in the background, builds the screen again from what it saved:
- * a dialog or sheet open on an account or a goal is still open, with what was typed and picked in it. Made-up data.
+ * a dialog or sheet open on an account, a goal, a category or the currency is still open, with what was typed and
+ * picked in it. Made-up data.
  */
 @OptIn(ExperimentalTestApi::class)
 class RotationTest {
@@ -161,5 +170,60 @@ class RotationTest {
         waitUntil(timeoutMillis = 5_000) { runBlocking { ledger.dao.goals().isNotEmpty() } }
         val saved = runBlocking { ledger.dao.goals().single() }
         assertEquals(Triple("Wedding", 1_200_000L, inAYear.plus(2, DateTimeUnit.YEAR)), Triple(saved.name, saved.amountCents, saved.due))
+    }
+
+    @Test fun aCategoryBeingEditedKeepsItsDialogAndWhatWasTyped() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val first = runBlocking { ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE } }
+        val phone = phone { CategoriesScreen(vm) {} }
+        waitFor(first.name)
+        onNode(hasClickAction() and hasText(first.name)).performClick()
+        waitFor("Edit category")
+        type("Name", "Made-up")
+
+        phone.turn()
+        waitFor("Edit category")
+        field("Made-up").assertExists()
+    }
+
+    @Test fun aNewIncomeCategoryKeepsItsDialogKindAndName() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val phone = phone { CategoriesScreen(vm) {} }
+        waitFor("Income")
+        onNodeWithText("Income").performClick()
+        onNodeWithContentDescription("Add category").performClick()
+        waitFor("New category")
+        type("Name", "Made-up")
+
+        phone.turn()
+        waitFor("New category")
+        field("Made-up").assertExists()
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { runBlocking { ledger.dao.categories().any { it.name == "Made-up" } } }
+        assertEquals(CategoryKind.INCOME, runBlocking { ledger.dao.categories().single { it.name == "Made-up" }.kind })
+    }
+
+    @Test fun theCurrencyBeingTypedKeepsItsDialog() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val phone = phone { SettingsScreen(vm, NoPlatform, {}, {}, {}, onPillars = {}) }
+        val currency = hasText("Currency") and hasClickAction()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
+        onNode(hasScrollToNodeAction()).performScrollToNode(currency)
+        onNode(currency).performClick()
+        waitFor("Only changes how amounts are shown.")
+        onNode(hasSetTextAction()).performTextReplacement("CHF")
+
+        phone.turn()
+        waitFor("Only changes how amounts are shown.")
+        field("CHF").assertExists()
+    }
+
+    @Test fun aNewCategoryFromTheKeypadKeepsItsDialogAndName() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val phone = phone { EditTxnScreen(vm, NoPlatform, null) {} }
+        waitFor("New transaction")
+        onNode(hasClickAction() and hasText("New")).performScrollTo().performClick()
+        waitFor("New category")
+        type("Name", "Gym")
+
+        phone.turn()
+        waitFor("New category")
+        field("Gym").assertExists()
     }
 }

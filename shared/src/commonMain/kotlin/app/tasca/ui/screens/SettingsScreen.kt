@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,7 +115,8 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val colors by vm.colors.collectAsStateWithLifecycle()
     val currency by vm.currency.collectAsStateWithLifecycle()
     var confirmErase by remember { mutableStateOf(false) }
-    var editCurrency by remember { mutableStateOf(false) }
+    // Kept, with the code typed, through rotation and Android closing the app in the background.
+    var editCurrency by rememberSaveable { mutableStateOf(false) }
     var pickReminderTime by remember { mutableStateOf(false) }
     var pickDefault by remember { mutableStateOf<TxnKind?>(null) }
     val balances by vm.balances.collectAsStateWithLifecycle()
@@ -387,7 +389,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
         )
     }
     if (editCurrency) {
-        var code by remember { mutableStateOf(currency) }
+        var code by rememberSaveable { mutableStateOf(currency) }
         AlertDialog(
             onDismissRequest = { editCurrency = false },
             title = { Text("Currency") },
@@ -481,17 +483,24 @@ fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (In
     }
 }
 
+/** The id the category dialog opens on for a category not saved yet. */
+private const val NEW_CATEGORY = 0L
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
     val categories by vm.categories.collectAsStateWithLifecycle()
-    var kind by remember { mutableStateOf(CategoryKind.EXPENSE) }
-    var editing by remember { mutableStateOf<Category?>(null) }
+    // The kind shown and the category being edited, by id, survive rotation and Android closing the app in the background.
+    var kind by rememberSaveable { mutableStateOf(CategoryKind.EXPENSE) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editing = editingId?.let { id ->
+        if (id == NEW_CATEGORY) Defaults.category("", kind, categories.size).copy(icon = "category") else categories.firstOrNull { it.id == id }
+    }
     var deleting by remember { mutableStateOf<Pair<Category, CategoryUsage>?>(null) }
     val scope = rememberCoroutineScope()
 
     SubScreen("Categories", onBack, actions = {
-        IconButton(onClick = { editing = Defaults.category("", kind, categories.size).copy(icon = "category") }) { Icon(Icons.Outlined.Add, "Add category") }
+        IconButton(onClick = { editingId = NEW_CATEGORY }) { Icon(Icons.Outlined.Add, "Add category") }
     }) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -501,20 +510,20 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             FlowRow(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.filter { it.kind == kind }.forEach { c -> CategoryTile(c, false) { editing = c } }
+                categories.filter { it.kind == kind }.forEach { c -> CategoryTile(c, false) { editingId = c.id } }
             }
         }
     }
 
     editing?.let { c ->
-        var name by remember(c) { mutableStateOf(c.name) }
-        var icon by remember(c) { mutableStateOf(c.icon) }
-        var color by remember(c) { mutableStateOf(c.color) }
+        var name by rememberSaveable(c.id) { mutableStateOf(c.name) }
+        var icon by rememberSaveable(c.id) { mutableStateOf(c.icon) }
+        var color by rememberSaveable(c.id) { mutableStateOf(c.color) }
         // Said here, as the view model would refuse it, so the dialog stays open with the icon and colour picked.
         val taken = categories.any { it.id != c.id && it.kind == c.kind && it.name.equals(name.trim(), ignoreCase = true) }
         AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (c.id == 0L) "New category" else "Edit category") },
+            onDismissRequest = { editingId = null },
+            title = { Text(if (c.id == NEW_CATEGORY) "New category" else "Edit category") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -522,15 +531,15 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
                         supportingText = if (taken) { { Text("A category called ${name.trim()} already exists") } } else null,
                     )
                     StylePicker(icon, color, { icon = it }, { color = it })
-                    if (c.id != 0L) TextButton(onClick = {
-                        scope.launch { deleting = c to vm.categoryUsage(c.id); editing = null }
+                    if (c.id != NEW_CATEGORY) TextButton(onClick = {
+                        scope.launch { deleting = c to vm.categoryUsage(c.id); editingId = null }
                     }) { Text("Delete category", color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank() && !taken, onClick = { vm.saveCategory(c.copy(name = name.trim(), icon = icon, color = color)); editing = null }) { Text("Save") }
+                TextButton(enabled = name.isNotBlank() && !taken, onClick = { vm.saveCategory(c.copy(name = name.trim(), icon = icon, color = color)); editingId = null }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { editingId = null }) { Text("Cancel") } },
         )
     }
     deleting?.let { (c, used) ->
