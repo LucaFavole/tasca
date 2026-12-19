@@ -48,7 +48,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,6 +63,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tasca.Features
 import app.tasca.data.TxnKind
@@ -131,7 +135,12 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val lastRecapKnown by vm.lastRecapKnown.state.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     var pickRent by remember { mutableStateOf(false) }
-    val notifications = platform.rememberNotificationAsk(onDenied = { vm.setReminder(false) })
+    // A refusal leaves the reminder on. Whether the phone blocks it is read again as the screen shows, as the app comes
+    // back, as the reminder turns on and once the question is answered, so the line under it follows the phone's settings.
+    var notificationChecks by remember { mutableIntStateOf(0) }
+    val notifications = platform.rememberNotificationAsk(onAnswer = { notificationChecks++ })
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notificationChecks++ }
+    val blocked by produceState(false, reminder, notificationChecks) { value = reminder && !notifications.allowed() }
     val importer = platform.rememberImportPicker(vm::importExcel)
     val exporter = platform.rememberExportPicker(vm::exportExcel)
     val scope = rememberCoroutineScope()
@@ -276,6 +285,16 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         modifier = Modifier.clip(MaterialTheme.shapes.medium)
                             .clickable(enabled = reminder, onClickLabel = "Change the time") { pickReminderTime = true },
                     )
+                    // On but blocked: the switch keeps the choice, and this says why nothing arrives and where to fix it.
+                    if (blocked) {
+                        Text(
+                            notifications.blocked,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        // The button's own padding lines its word up with the line above.
+                        TextButton(onClick = notifications.openSettings, modifier = Modifier.padding(start = 4.dp)) { Text("Open Settings") }
+                    }
                 }
             }
             item {
@@ -285,7 +304,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
             }
             item {
                 Text(
-                    "Tasca 1.0 · no ads, no tracking, no account. Your data stays on this phone: export to Excel to back it up.",
+                    "Tasca ${platform.version} · no ads, no tracking, no account. Your data stays on this phone: export to Excel to back it up.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
                 )

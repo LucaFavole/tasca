@@ -1,7 +1,7 @@
 import XCTest
 
-/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, opens each tab, then
-/// hides the amounts.
+/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses
+/// notifications, opens each tab, then hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 /// The helpers they use are in UITestSupport/TascaTestCase.swift, shared with the full check's tests.
@@ -74,6 +74,39 @@ final class TascaUITests: TascaTestCase {
         }
         open("Settings", showing: "Default accounts")
         shot("14-settings")
+    }
+
+    /// Daily reminder with notifications refused: the switch stays on, Settings says they are off, and Open Settings
+    /// opens the Settings app. It needs a simulator where Tasca's notifications were never allowed or refused, as the
+    /// workflow's fresh one: only then does turning the reminder on ask.
+    func testNotificationsRefused() {
+        app.launch()
+        refuse()
+        open("Settings", showing: "Default accounts")
+        let toggle = reminderSwitch()
+        let hint = app.descendants(matching: .any)["Notifications are off for Tasca in the iPhone's Settings."]
+        // Compose may put the row's supporting text in its label or in its value.
+        let on = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Asks every day' OR value CONTAINS 'Asks every day'")).firstMatch
+        if on.exists {
+            toggle.tap()
+            XCTAssertTrue(hint.waitForNonExistence(timeout: 5), "with the reminder off, Settings doesn't say notifications are off")
+        }
+        toggle.tap()
+        XCTAssertTrue(refuse(within: 10), "turning the reminder on asks for notifications")
+        // The hint and its button appear under the switch, which can leave the button below the screen.
+        let openSettings = app.descendants(matching: .any)["Open Settings"].firstMatch
+        scroll(to: openSettings)
+        expect("Notifications are off for Tasca in the iPhone's Settings.", "a refusal")
+        XCTAssertTrue(on.waitForExistence(timeout: 5), "after a refusal the reminder is still on")
+        XCTAssertTrue(openSettings.waitForExistence(timeout: 5), "Settings shows Open Settings under the hint")
+        shot("16-reminder-refused")
+
+        openSettings.tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Open Settings opens the Settings app")
+        shot("17-notification-settings")
+        app.activate()
     }
 
     /// The typing widget's link: the sheet opens with the field focused, reads a line and suggests categories. Nothing is

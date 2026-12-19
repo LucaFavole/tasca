@@ -73,9 +73,10 @@ jobs:
           path: build.log
           retention-days: 14
 
-  # The light check's UI tests run first, on a clean simulator, as in ios.yml. Each spike step after them restarts the
-  # simulator, goes on when a step before it failed, and never fails the job: what failed, and the screenshots and trees
-  # of how far it got, are the spike's result. Only the light check's tests, items 6.1 to 6.3, can fail it.
+  # The Home Screen and reminder spikes run first, then the light check's UI tests on a fresh simulator, as in ios.yml,
+  # then the rest of the spike. Each spike step restarts the simulator, goes on when a step before it failed, and never
+  # fails the job: what failed, and the screenshots and trees of how far it got, are the spike's result. Only the light
+  # check's tests, items 6.1 to 6.3, can fail it.
   spike:
     name: The light check's UI tests, then the spike
     needs: build
@@ -150,6 +151,15 @@ jobs:
         timeout-minutes: 12
         run: bash .github/ios/full/run-tests.sh springboard advisory TascaFullTests/SpringBoardSpike
 
+      # On the SpringBoard spike's simulator, where Tasca has been allowed notifications. iOS asks an app only once, and
+      # the light check, later on a fresh simulator, refuses them.
+      - name: Spike, the reminder, each way into it
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 22
+        run: |
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh notifications advisory TascaFullTests/NotificationSpike
+
       # A clean simulator for the rest, with one made-up expense, transaction 1, which the light check's tests open,
       # and spike.xlsx, which is no workbook, in the Files app's On My iPhone.
       - name: A fresh simulator with one expense and a file in Files
@@ -194,13 +204,6 @@ jobs:
         run: |
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh light-check strict TascaUITests
-
-      - name: Spike, the reminder, each way into it
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 22
-        run: |
-          bash .github/ios/full/restart.sh
-          bash .github/ios/full/run-tests.sh notifications advisory TascaFullTests/NotificationSpike
 
       - name: Spike, inside Tasca and around it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

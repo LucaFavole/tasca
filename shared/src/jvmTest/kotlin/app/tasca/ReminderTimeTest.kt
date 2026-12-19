@@ -18,12 +18,10 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.DEFAULT_REMINDER_MINUTES
 import app.tasca.ui.Prefs
-import app.tasca.ui.Settings
 import app.tasca.ui.clockText
 import app.tasca.ui.screens.SettingsScreen
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
@@ -128,16 +126,5 @@ class ReminderTimeTest {
         switch.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
         waitUntil(timeoutMillis = 5_000) { vm.pillarAlerts.value }
         settings.awaitStored { it.pillarAlerts }
-    }
-
-    /** What the file holds once [done] is true of it: the screens save in the background. */
-    private fun Settings.awaitStored(done: (Prefs) -> Boolean): Prefs {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (true) {
-            val stored = runBlocking { current() }
-            if (done(stored)) return stored
-            check(System.currentTimeMillis() < deadline) { "The settings were not saved: $stored" }
-            Thread.sleep(20)
-        }
     }
 }

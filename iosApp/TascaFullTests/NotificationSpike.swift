@@ -2,7 +2,8 @@ import XCTest
 
 /// Step 1's spike: the daily reminder fires in the simulator, and a test can open it each way a person does. Each test
 /// sets the reminder, through Settings, to a minute about two minutes ahead, then waits for it: the simulator follows
-/// the runner's clock, which a test cannot move. Runs on a simulator where Tasca's notifications are not yet answered.
+/// the runner's clock, which a test cannot move. Runs after the SpringBoard spike, on its simulator, where Tasca has
+/// been allowed notifications or not yet asked: never where they were refused, as iOS asks only once.
 final class NotificationSpike: TascaTestCase {
     /// Part of the reminder's title, "Have you recorded all of today's expenses?".
     private let reminder = "recorded all of today"
@@ -109,8 +110,8 @@ final class NotificationSpike: TascaTestCase {
         scroll(to: toggle, in: app)
         // While the reminder is on, its row tells the time.
         let row = containing("Asks every day at", in: app)
-        // Turning the reminder on is when Tasca asks for notifications, if the question was never answered: Tasca asks on
-        // its first launch too, which the workflow closes with the question still open.
+        // Turning the reminder on is when Tasca asks for notifications, if the question was never answered, as when a
+        // first launch closed with the question still open.
         let wasOn = row.exists
         var wentOff = true
         if wasOn {

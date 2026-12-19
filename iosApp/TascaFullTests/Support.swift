@@ -120,29 +120,6 @@ extension TascaTestCase {
         return !element.exists
     }
 
-    /// Swipes [target] up until [element] can be tapped, at most [times] times, then waits for the list to stop.
-    func scroll(to element: XCUIElement, in target: XCUIApplication, times: Int = 8) {
-        var left = times
-        while !(element.exists && element.isHittable) && left > 0 {
-            target.swipeUp()
-            left -= 1
-        }
-        if left < times && element.exists { settle(element) }
-    }
-
-    /// Waits up to [timeout] seconds for [element] to stop moving. A list still gliding after a swipe takes a tap as
-    /// "stop" and passes nothing on: run 3 lost the reminder switch's tap that way.
-    func settle(_ element: XCUIElement, timeout: TimeInterval = 5) {
-        let deadline = Date().addingTimeInterval(timeout)
-        var last = element.frame
-        while Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.3)
-            let now = element.frame
-            if now == last { return }
-            last = now
-        }
-    }
-
     /// The switch on the same row as the text [label], for a switch that has no label of its own.
     func switchBeside(_ label: String) -> XCUIElement? {
         let text = app.descendants(matching: .any)[label].firstMatch
