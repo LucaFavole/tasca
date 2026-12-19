@@ -130,6 +130,44 @@ final class TascaUITests: XCTestCase {
         shot("15-typing-sheet")
     }
 
+    /// The note on New transaction, typed with the keyboard up: the top bar stays below the status bar, the note stays
+    /// above the keyboard, and Save sits just above it, with only the keypad's own margin between them. Nothing is saved,
+    /// so the widget.json checks keep their one expense.
+    func testNewTransactionKeyboard() {
+        app.launch()
+        allow()
+        follow("tasca://add")
+        expect("New transaction", "tasca://add opens the keypad")
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "New transaction shows Back")
+        let top = back.frame.minY
+        let note = app.textViews.firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "New transaction shows its note field")
+        // The note starts below the keypad. Swipes on the app don't move the form, so this drags the form itself, slowly
+        // and without a fling, from its right edge, where no tile takes the touch.
+        let keypadTop = app.buttons["7"].frame.minY
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 8, dy: 0))
+        var drags = 0
+        while note.frame.maxY > keypadTop && drags < 4 {
+            edge.withOffset(CGVector(dx: 0, dy: keypadTop - 24))
+                .press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            drags += 1
+        }
+        XCTAssertTrue(note.isHittable, "after \(drags) drags the note field is above the keypad")
+        note.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "tapping the note brings up the keyboard")
+        app.typeText("Caffè")
+        // The keyboard has slid in and the screen has made room for it.
+        sleep(2)
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertEqual(back.frame.minY, top, accuracy: 1, "with the keyboard up the top bar stays below the status bar")
+        XCTAssertLessThanOrEqual(note.frame.maxY, keyboard.frame.minY, "the note stays above the keyboard")
+        let gap = keyboard.frame.minY - save.frame.maxY
+        XCTAssertTrue((0...24).contains(gap), "Save sits just above the keyboard, not \(gap) points above it")
+        shot("08-add-keyboard")
+    }
+
     /// Runs last, by its name: it leaves Hide amounts on, and the workflow then checks the widget.json the app wrote.
     /// On a simulator where it already ran, the tap turns Hide amounts off and it fails: erase the simulator first.
     func testZHideAmounts() {
