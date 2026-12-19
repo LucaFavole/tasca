@@ -1,4 +1,4 @@
-"""Writes the full check's summary in Markdown: every checklist item with how it went, then the spike's tests.
+"""Writes the full check's summary in Markdown: every checklist item with how it went, then the tests no item lists.
 Usage: python3 summarize.py <items.tsv> <results folder>
 Each results file is what `xcresulttool get test-results tests` printed for one run of tests. An item passes when every
 test it lists passed. Exits 1 when an item failed."""
@@ -64,10 +64,12 @@ def main():
         print(f"| {item['id']} | {item['name']} | {result} |")
     print("\n" + ", ".join(f"{count} {result}" for result, count in counts.items()) + f", of {len(items)} items.\n")
 
-    spikes = sorted(identifier for identifier in results if "Spike" in identifier)
-    if spikes:
-        print("## Spike\n\n| Test | Result |\n| --- | --- |")
-        for identifier in spikes:
+    # The spike, the light check's other tests, and those of an item that is only checked in part so far.
+    listed = [test for item in items for test in item["tests"].split()]
+    others = sorted(identifier for identifier in results if not any(identifier == t or identifier.endswith("/" + t) for t in listed))
+    if others:
+        print("## Tests no item lists yet\n\n| Test | Result |\n| --- | --- |")
+        for identifier in others:
             runs = results[identifier]
             print(f"| {identifier} | {', '.join(result or '?' for result, _ in runs)} |")
     return 1 if counts.get("failed") else 0
