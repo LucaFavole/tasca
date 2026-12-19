@@ -6,6 +6,7 @@ import app.tasca.domain.Calc
 import app.tasca.domain.Frequency
 import app.tasca.domain.Money
 import app.tasca.domain.alreadyPosted
+import app.tasca.domain.parseDecimal
 import app.tasca.io.LedgerSheets
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
@@ -60,6 +61,52 @@ class DomainTest {
         assertEquals(LocalDate(2026, 11, 5), moved.copy(posted = n).nextDate)
         assertEquals(0, alreadyPosted(null, moved))
         assertEquals(10, alreadyPosted(old, old))
+        // Later in the same month: October was paid on the 1st, so the 25th of October isn't paid again.
+        val late = old.copy(startDate = LocalDate(2026, 1, 25))
+        assertEquals(LocalDate(2026, 11, 25), late.copy(posted = alreadyPosted(old, late)).nextDate)
+    }
+
+    @Test fun scheduleMovedEarlierNeverSkipsTheNextPayment() {
+        // Paid on the 5th from January to October, next on 5 November; moved to the 1st, November's is on the 1st.
+        val old = Recurring(
+            name = "Rent", kind = TxnKind.EXPENSE, amountCents = 70000, accountId = 1, categoryId = 1,
+            frequency = Frequency.MONTHLY, startDate = LocalDate(2026, 1, 5), posted = 10,
+        )
+        val moved = old.copy(startDate = LocalDate(2026, 1, 1))
+        assertEquals(LocalDate(2026, 11, 1), moved.copy(posted = alreadyPosted(old, moved)).nextDate)
+        assertEquals(10, alreadyPosted(old, old))
+
+        // Weekly on Fridays, last paid Friday 6 March; moved to Mondays, the next is Monday 9 March, not the 16th.
+        val fridays = old.copy(frequency = Frequency.WEEKLY, startDate = LocalDate(2026, 1, 2))
+        val mondays = fridays.copy(startDate = LocalDate(2026, 1, 5))
+        assertEquals(LocalDate(2026, 3, 9), mondays.copy(posted = alreadyPosted(fridays, mondays)).nextDate)
+        // And back from Mondays to Fridays: the week of Monday 9 March was paid, so its Friday isn't.
+        val paidMondays = mondays.copy(posted = 10)
+        assertEquals(LocalDate(2026, 3, 20), fridays.copy(posted = alreadyPosted(paidMondays, fridays)).nextDate)
+    }
+
+    @Test fun aNewFrequencyStartsAfterWhatTheLastPaymentPaidFor() {
+        val yearly = Recurring(
+            name = "Insurance", kind = TxnKind.EXPENSE, amountCents = 60000, accountId = 1, categoryId = 1,
+            frequency = Frequency.YEARLY, startDate = LocalDate(2026, 1, 1), posted = 1,
+        )
+        // January's payment paid for the whole year: made monthly, it starts again next January.
+        val monthly = yearly.copy(frequency = Frequency.MONTHLY)
+        assertEquals(LocalDate(2027, 1, 1), monthly.copy(posted = alreadyPosted(yearly, monthly)).nextDate)
+
+        // Every 2 months, last paid 1 September for September and October: monthly, the next is in November.
+        val bimonthly = yearly.copy(frequency = Frequency.MONTHLY, every = 2, posted = 5)
+        assertEquals(LocalDate(2026, 11, 1), monthly.copy(posted = alreadyPosted(bimonthly, monthly)).nextDate)
+
+        // Quarterly on the 5th, last paid 5 October; moved to the 1st, the next is 1 January, not 1 October again.
+        val quarterly = yearly.copy(frequency = Frequency.MONTHLY, every = 3, startDate = LocalDate(2026, 1, 5), posted = 4)
+        val moved = quarterly.copy(startDate = LocalDate(2026, 1, 1))
+        assertEquals(LocalDate(2027, 1, 1), moved.copy(posted = alreadyPosted(quarterly, moved)).nextDate)
+
+        // Monthly, last paid 1 October; weekly on Thursdays from then on, the first is in November.
+        val paidMonthly = monthly.copy(posted = 10)
+        val weekly = monthly.copy(frequency = Frequency.WEEKLY)
+        assertEquals(LocalDate(2026, 11, 5), weekly.copy(posted = alreadyPosted(paidMonthly, weekly)).nextDate)
     }
 
     @Test fun resumingSkipsWhatWasMissedWhilePaused() {
@@ -113,6 +160,31 @@ class DomainTest {
             "1,234.56" to 123_456L, "1,234,567.89" to 123_456_789L, "1,234.5" to 123_450L,
             "1.234" to 123_400L, "1.234.567" to 123_456_700L, "1.234.567,8" to 123_456_780L, "12,34" to 1_234L,
         )) assertEquals(cents, Money.parse(text), text)
+    }
+
+    @Test fun aPointAfterAZeroIsNeverAThousandsGroup() {
+        // "0.345" is a price with three decimals, not 345 €.
+        for (bad in listOf("0.345", "00.345", "0.345,67", "-0.345")) {
+            assertNull(Money.parse(bad), bad)
+            assertNull(Money.parseSigned(bad), bad)
+        }
+        assertEquals(50L, Money.parse("0.5"))
+        assertEquals(34L, Money.parse("0.34"))
+        assertEquals(34_500L, Money.parse("345"))
+    }
+
+    @Test fun sharesAndPricesReadAsAmountsDoWithMoreDecimals() {
+        for ((text, value) in listOf(
+            "2.150" to 2150.0, "1.234.567" to 1_234_567.0, "1.234,5" to 1234.5, "1,234.5" to 1234.5,
+            "12,345678" to 12.345678, "12,345" to 12.345, "265.52" to 265.52, "0.345" to 0.345, "1.2345" to 1.2345,
+            "1234.567" to 1234.567, "0,000123" to 0.000123, ",5" to 0.5, "5," to 5.0, "7" to 7.0,
+            " 1 234,5 " to 1234.5, "1\u00A0234,5" to 1234.5,
+        )) assertEquals(value, parseDecimal(text), text)
+        for (bad in listOf("", ",", ".", "-5", "+5", "1e5", "abc", "1,234,567", "1.234.56", "1.2.3", "0.345,6", "1,2.345,6")) {
+            assertNull(parseDecimal(bad), bad)
+        }
+        // Digits of other scripts, as an Arabic keypad or a full-width paste gives them, and a number past any double.
+        for (bad in listOf("\u0663", "\uFF13,5", "1" + ".000".repeat(110))) assertNull(parseDecimal(bad), bad)
     }
 
     @Test fun anEntryThatMayStillBecomeAnAmountIsNotYetAnError() {

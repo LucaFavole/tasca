@@ -4,6 +4,7 @@ import app.tasca.data.Ledger
 import app.tasca.data.NoPrices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -12,6 +13,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -38,6 +40,23 @@ object DailyPoint {
 
     /** One take at a time: a take that starts while another one runs does nothing, unless it is the last chance. */
     private val taking = Mutex()
+
+    /**
+     * What Tasca does when it opens or comes back: posts the regular payments due, then, [wait] later, takes the day's
+     * point, so the point counts a payment due today, as Android's 23:00 job does. [clock] and [zone] say which day it
+     * is, read again after the wait, which a sleeping phone can stretch.
+     */
+    suspend fun afterOpen(
+        ledger: Ledger,
+        settings: Settings,
+        wait: Duration = AFTER_OPEN,
+        clock: Clock = Clock.System,
+        zone: TimeZone = TimeZone.currentSystemDefault(),
+    ) {
+        ledger.postDueRecurring(clock.now().toLocalDateTime(zone).date)
+        delay(wait)
+        take(ledger, settings, now = clock.now(), zone = zone)
+    }
 
     /**
      * Takes [day]'s point, unless it has one. [now] and [zone] say which day the fetch counts against. With

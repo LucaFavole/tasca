@@ -529,6 +529,8 @@ class EditHoldingRecreateTest {
             scenario.recreate()
             compose.waitUntilAtLeastOneExists(hasText("Fund details"), 30_000)
             compose.onAllNodes(hasSetTextAction())[0].assertTextContains("6")
+            // 5 shares for 4.000 €: the price left alone follows the shares.
+            field("666,67").assertExists()
             field("ISIN").assertTextContains("IE00BK5BQT80")
             field("TER").assertTextContains("0,1")
 

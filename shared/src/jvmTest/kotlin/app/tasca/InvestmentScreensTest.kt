@@ -737,6 +737,18 @@ class InvestmentScreensTest {
         assertEquals(TypedDetails(0.15, "IE00BK5BQT80"), edit.fund("WORLD.MI")!!.typed)
     }
 
+    @Test fun sharesTypedWithAThousandsPointAreThousands() = runDesktopComposeUiTest(840, 2400) {
+        val edit = Edit(world, null)
+        openEdit(edit)
+        field("333,33").performTextReplacement("10")
+        field("3").performTextReplacement("2.150")
+
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 10_000) { edit.holding()?.quantity != 3.0 }
+        assertEquals(2150.0, edit.holding()!!.quantity)
+        assertEquals(2_150_000, edit.holding()!!.investedCents)
+    }
+
     private val found = Fund(
         "WORLD.MI", FundProfile(type = "ETF", fetchedAt = 1),
         LookThrough(name = "World ETF Acc", assets = mapOf(AssetClass.STOCKS to 1.0), terPct = 0.2, fetchedAt = 1),
@@ -820,6 +832,28 @@ class InvestmentScreensTest {
         onNodeWithText("Save").performClick()
         waitUntil(timeoutMillis = 10_000) { edit.holding()?.quantity == 4.0 }
         assertEquals(100_000, edit.holding()!!.investedCents)
+    }
+
+    @Test fun thePriceLeftAloneShowsTheAverageTheNewSharesMake() = runDesktopComposeUiTest(840, 2400) {
+        // 3 shares for 1.000 €.
+        val edit = Edit(world, found)
+        openEdit(edit)
+        png("edit-holding-shares-before")
+
+        field("3").performTextReplacement("4")
+        field("250").assertExists()
+        onNodeWithText("Total paid ${Money.format(100_000)}").assertExists()
+        png("edit-holding-shares-after")
+        field("4").performTextReplacement("3")
+        field("333,33").assertExists()
+
+        field("333,33").performTextReplacement("300")
+        field("3").performTextReplacement("5")
+        field("300").assertExists()
+        onNodeWithText("Total paid ${Money.format(150_000)}").assertExists()
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 10_000) { edit.holding()?.quantity == 5.0 }
+        assertEquals(150_000, edit.holding()!!.investedCents)
     }
 
     @Test fun aFundThatTurnsOutAStockNoLongerAsksForItsIsin() = runDesktopComposeUiTest(840, 2400) {

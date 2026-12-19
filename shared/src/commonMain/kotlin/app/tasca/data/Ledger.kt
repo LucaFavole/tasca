@@ -38,6 +38,7 @@ import app.tasca.io.YahooClient
 import app.tasca.io.httpGet
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Isin
+import app.tasca.domain.alreadyPosted
 import app.tasca.domain.today
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -165,6 +166,13 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         count
     }
 
+    /**
+     * Saves a regular payment, counting the payments it has already posted from the row as stored now, not from the copy
+     * an edit screen read when it opened: a payment posted meanwhile, as the app comes back, is never posted twice.
+     */
+    suspend fun saveRecurring(r: Recurring): Long = transaction {
+        dao.upsertRecurring(r.copy(posted = alreadyPosted(dao.recurring(r.id), r)))
+    }
 
     /** Inserts or updates an account, giving a new one the next free code. */
     suspend fun saveAccount(a: Account): Long = transaction {

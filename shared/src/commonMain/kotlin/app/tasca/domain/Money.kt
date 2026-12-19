@@ -74,6 +74,8 @@ object Money {
             separators.size > 1 -> return null
             group != null && point == group.toString() -> return null
             group == ',' && point != "." -> return null
+            // "0.345" has three decimals, not 345 units: no number of thousands starts with 0.
+            group != null && grouped.startsWith('0') -> return null
         }
         val units = grouped.filter { it.isDigit() }.trimStart('0').ifEmpty { "0" }
         if (units.length > 9) return null
