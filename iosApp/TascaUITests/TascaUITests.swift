@@ -136,9 +136,10 @@ final class TascaUITests: TascaTestCase {
         allow()
         follow("tasca://add")
         expect("New transaction", "tasca://add opens the keypad")
-        let back = app.buttons["Back"].firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "New transaction shows Back")
-        let top = back.frame.minY
+        // The top bar's title: the note's edit menu has a Back button of its own.
+        let title = app.staticTexts["New transaction"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "New transaction shows its title")
+        let top = title.frame.minY
         let note = app.textViews.firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "New transaction shows its note field")
         // The note starts below the keypad. Swipes on the app don't move the form, so this drags the form itself, slowly
@@ -155,6 +156,9 @@ final class TascaUITests: TascaTestCase {
         note.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "tapping the note brings up the keyboard")
+        // A keyboard's first use on a new simulator shows a tip about sliding to type in place of the keys.
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 3) && tip.isHittable { tip.tap() }
         app.typeText("Caffè")
         // The keyboard has slid in and the screen has made room for it.
         sleep(2)
@@ -162,7 +166,7 @@ final class TascaUITests: TascaTestCase {
         let predictions = app.descendants(matching: .any)["Typing Predictions"]
         let keyboardTop = predictions.exists ? min(predictions.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
         let save = app.buttons["Save"].firstMatch
-        XCTAssertEqual(back.frame.minY, top, accuracy: 1, "with the keyboard up the top bar stays below the status bar")
+        XCTAssertEqual(title.frame.minY, top, accuracy: 1, "with the keyboard up the top bar stays below the status bar")
         XCTAssertLessThanOrEqual(note.frame.maxY, keyboardTop, "the note stays above the keyboard")
         let gap = keyboardTop - save.frame.maxY
         XCTAssertTrue((0...24).contains(gap), "Save sits just above the keyboard, not \(gap) points above it")
@@ -170,7 +174,7 @@ final class TascaUITests: TascaTestCase {
         // The note's menu is what made iOS lift the whole screen, top bar included, while it handled the keyboard itself.
         note.press(forDuration: 1.2)
         sleep(1)
-        XCTAssertEqual(back.frame.minY, top, accuracy: 1, "with the note's menu open the top bar stays below the status bar")
+        XCTAssertEqual(title.frame.minY, top, accuracy: 1, "with the note's menu open the top bar stays below the status bar")
         shot("08b-add-keyboard-menu")
     }
 
