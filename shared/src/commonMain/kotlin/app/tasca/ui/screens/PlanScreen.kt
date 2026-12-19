@@ -61,7 +61,6 @@ import app.tasca.data.Recurring
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
 import app.tasca.domain.Money
-import app.tasca.domain.alreadyPosted
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.Illustration
@@ -299,7 +298,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 categoryId = if (draft.kind == TxnKind.TRANSFER) null else draft.categoryId,
                 frequency = frequency, every = n, startDate = draft.date, endDate = endDate, active = active,
             )
-            vm.saveRecurring(base.copy(posted = alreadyPosted(original, base)))
+            vm.saveRecurring(base)
             onDone()
         })
     }

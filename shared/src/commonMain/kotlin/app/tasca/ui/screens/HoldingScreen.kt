@@ -57,6 +57,7 @@ import app.tasca.domain.Money
 import app.tasca.domain.Region
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
+import app.tasca.domain.parseDecimal
 import app.tasca.io.SymbolHit
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.AmountsText
@@ -120,6 +121,14 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     fun shares(typed: Double) = if (existing != null && quantity == seededQuantity) existing.quantity else typed
     fun cost(shares: Double, avg: Double) =
         if (existing != null && avgPrice == seededPrice) existing.investedCents else Trade.cents(shares, avg)
+    // While the price is left as it was filled, new shares keep what was paid, as after a split, and it shows their new average.
+    fun typeShares(text: String) {
+        quantity = text
+        if (existing == null || avgPrice != seededPrice) return
+        val n = parseDecimal(text)?.let(::shares)?.takeIf { it > 0 } ?: return
+        avgPrice = plainDecimal(existing.investedCents / 100.0 / n, 2)
+        seededPrice = avgPrice
+    }
     val symbol = existing?.symbol ?: picked?.symbol
     LaunchedEffect(symbol) { livePrice = null; symbol?.let { livePrice = vm.livePrice(it) } }
     LaunchedEffect(balances.size) { if (accountId == null) accountId = balances.firstOrNull { !it.deleted }?.id }
@@ -160,7 +169,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 ChipRow(balances.filter { !it.deleted || it.id == accountId }.map { it.id to it.name }, accountId) { accountId = it }
                 Label("Shares")
                 OutlinedTextField(
-                    quantity, { quantity = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("e.g. 12,345678") },
+                    quantity, ::typeShares, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("e.g. 12,345678") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 Label("Average buy price ($currency)")
@@ -168,8 +177,8 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                     avgPrice, { avgPrice = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("As shown by your broker") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                val qty = number(quantity)
-                val avg = number(avgPrice)
+                val qty = parseDecimal(quantity)
+                val avg = parseDecimal(avgPrice)
                 if (qty != null && avg != null) {
                     val paid = "Total paid ${money(cost(shares(qty), avg))}"
                     AmountsText(
@@ -187,8 +196,8 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             Button(
                 onClick = dropUnlessResumed {
-                    val qty = number(quantity)
-                    val avg = number(avgPrice)
+                    val qty = parseDecimal(quantity)
+                    val avg = parseDecimal(avgPrice)
                     val typed = if (showFund) typedDetails(isin, ter, fund) else null
                     error = when {
                         accountId == null -> "Pick an account"
@@ -336,7 +345,7 @@ private fun typedDetails(isin: String, ter: String, fund: Fund?): TypedDetails? 
     }.copy(cashLike = stored.cashLike)
 }
 
-private fun terPct(text: String): Double? = number(text)?.takeIf(TypedDetails::isTer)
+private fun terPct(text: String): Double? = parseDecimal(text)?.takeIf(TypedDetails::isTer)
 
 @Composable
 private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
@@ -429,10 +438,10 @@ private fun TradeDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                 }
-                val s = number(shares)
-                val p = number(price)
+                val s = parseDecimal(shares)
+                val p = parseDecimal(price)
                 val f = feeCents ?: 0
-                val r = number(taxRate) ?: 0.0
+                val r = parseDecimal(taxRate) ?: 0.0
                 if (!buy && s != null && p != null && s > 0 && s <= h.quantity + 1e-6) {
                     val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, f, r)
                     val outcome = "Gain ${signedMoney(o.gainCents)} · tax ${money(o.taxCents)} · you receive ${money(o.receivedCents)}"
@@ -451,8 +460,8 @@ private fun TradeDialog(
         },
         confirmButton = {
             TextButton(enabled = !feeError, onClick = {
-                val s = number(shares)
-                val p = number(price)
+                val s = parseDecimal(shares)
+                val p = parseDecimal(price)
                 val f = feeCents ?: run {
                     feeTried = true
                     return@TextButton
@@ -461,11 +470,11 @@ private fun TradeDialog(
                     s == null || s <= 0 -> "Enter the shares"
                     !buy && s > h.quantity + 1e-6 -> "You only have ${plainDecimal(h.quantity)}"
                     p == null || p <= 0 -> "Enter the price"
-                    !buy && (number(taxRate) ?: -1.0) !in 0.0..100.0 -> "Enter a tax rate between 0 and 100"
+                    !buy && (parseDecimal(taxRate) ?: -1.0) !in 0.0..100.0 -> "Enter a tax rate between 0 and 100"
                     else -> null
                 }
                 if (error == null) {
-                    val rate = if (buy) 0.0 else number(taxRate)!!
+                    val rate = if (buy) 0.0 else parseDecimal(taxRate)!!
                     val tax = if (buy) 0 else Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s!!, p!!), s, p, f, rate).taxCents
                     onConfirm(s!!, p!!, f, rate, tax)
                 }
@@ -474,8 +483,3 @@ private fun TradeDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
-
-/** Accepts "12,345678", "1.234,5" and "265.52". */
-private fun number(s: String): Double? = s.trim().replace(" ", "").let {
-    if (it.contains(',')) it.replace(".", "").replace(',', '.') else it
-}.toDoubleOrNull()?.takeIf { it.isFinite() }

@@ -36,6 +36,37 @@ internal fun roundHalfUp(value: Double, decimals: Int): Pair<Boolean, String> {
     return negative to rounded.trimStart('0').ifEmpty { "0" }
 }
 
+/**
+ * A typed number that may have any number of decimals, such as shares, a price or a percent, read as [Money.parse]
+ * reads amounts: "12,345678", "265.52", "1.234,5", "1,234.5" or "2.150", with spaces of any width around or inside.
+ * Beside the other separator, the last one is the decimal point and the other groups thousands, the same one
+ * throughout. A lone comma is the decimal point, as Tasca writes these fields. A lone point groups thousands when it
+ * could, with three digits after it and one to three before it that don't start with 0, so "2.150" is 2150 as "1.200"
+ * is 1.200 €; otherwise it is the decimal point, as in "0.345" or "1.2345". Null for anything else, a sign included.
+ */
+fun parseDecimal(text: String): Double? {
+    // Digits 0 to 9 only: other scripts' digits pass isDigit but not toDouble.
+    fun Char.digit() = this in '0'..'9'
+    val s = text.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u202F' }
+    if (s.isEmpty() || s.any { !it.digit() && it != '.' && it != ',' }) return null
+    val point = if (POINT_GROUPED.matches(s)) -1 else s.lastIndexOfAny(charArrayOf('.', ','))
+    val whole = if (point < 0) s else s.substring(0, point)
+    val fraction = if (point < 0) "" else s.substring(point + 1)
+    val units = when {
+        whole.all { it.digit() } -> whole
+        GROUPED.matches(whole) && (point < 0 || !whole.contains(s[point])) -> whole.filter { it.digit() }
+        else -> return null
+    }
+    if (units.isEmpty() && fraction.isEmpty()) return null
+    return "${units.ifEmpty { "0" }}.${fraction.ifEmpty { "0" }}".toDouble().takeIf { it.isFinite() }
+}
+
+/** Whole units grouped by thousands with the same separator throughout, not starting with 0: "1.234" or "1,234,567". */
+private val GROUPED = Regex("""[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*""")
+
+/** [GROUPED] with points alone, as "2.150" and "1.234.567" are written. */
+private val POINT_GROUPED = Regex("""[1-9]\d{0,2}(?:\.\d{3})+""")
+
 private fun increment(digits: String): String {
     val chars = digits.toCharArray()
     for (i in chars.indices.reversed()) {

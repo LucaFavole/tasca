@@ -34,7 +34,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -77,13 +76,12 @@ class TascaApp : Application() {
     }
 
     /**
-     * Takes the day's net worth point a few seconds after Tasca comes to the front, on the app's own scope, so that
-     * turning the phone can't stop it halfway.
+     * Posts the regular payments due and takes the day's net worth point a few seconds later, each time Tasca comes to
+     * the front, on the app's own scope, so that turning the phone can't stop it halfway.
      */
-    fun takePointSoon() {
+    fun cameToFront() {
         scope.launch {
-            delay(DailyPoint.AFTER_OPEN)
-            runCatching { DailyPoint.take(Ledger.get(this@TascaApp), Settings.get(this@TascaApp)) }
+            runCatching { DailyPoint.afterOpen(Ledger.get(this@TascaApp), Settings.get(this@TascaApp)) }
         }
     }
 
@@ -137,8 +135,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The app tests run the activity in a plain Application, which takes no point.
-        (application as? TascaApp)?.takePointSoon()
+        // The app tests run the activity in a plain Application, which neither posts nor takes a point here.
+        (application as? TascaApp)?.cameToFront()
         // Back from the background with nothing asked for: the month recap may open again.
         if (left && !linked) vm.releaseRecap()
         left = false
