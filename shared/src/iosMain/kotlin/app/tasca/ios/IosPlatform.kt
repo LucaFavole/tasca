@@ -171,8 +171,8 @@ private object ReceiptCamera {
             delegate = null
             camera.dismissViewControllerAnimated(true, completion = null)
             when {
-                failed -> onFailed(ScanFailure.UNREADABLE)
-                scan == null || scan.pageCount == 0uL -> onResult(null)
+                scan == null -> if (failed) onFailed(ScanFailure.UNREADABLE) else onResult(null)
+                scan.pageCount == 0uL -> onFailed(ScanFailure.UNREADABLE)
                 else -> read(scan.imageOfPageAtIndex(0u), onFailed, onResult)
             }
         }

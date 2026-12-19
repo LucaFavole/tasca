@@ -27,19 +27,23 @@ object SpokenParser {
     private val NUMBER = Regex("""\d[\d.,]*""")
     private val EURO_AFTER = Regex("""^\s*euro\b""")
     private val CENTS_AFTER = Regex("""^\s*euro\s+e\s+(\d{1,2})\b""")
+    private val CENTS_THEN_EURO = Regex("""^\s+e\s+(\d{1,2})\s*euro\b""")
     private val EURO_BEFORE = Regex("""\beuro\s*$""")
 
     /**
-     * The amount said in [t] and the part of [t] that says it: the number just before "euro", with the cents said
-     * after it as in "3 euro e 5", else the number just after "euro", else the first number. "2 pizze 18 euro" is 18 €.
+     * The amount said in [t] and the part of [t] that says it: the number just before "euro", with the cents said after
+     * it as in "3 euro e 5" or before it as in "8 e 50 euro", else the number just after "euro", else the first number.
+     * "2 pizze 18 euro" is 18 €, and "50 euro e 3 euro" is 50 €, not 50,03.
      */
     private fun amount(t: String): Pair<Long, IntRange>? {
         val numbers = NUMBER.findAll(t).toList()
         for (n in numbers) {
             val after = t.substring(n.range.last + 1)
-            if (!EURO_AFTER.containsMatchIn(after)) continue
             val euros = Money.parse(n.value) ?: continue
-            val cents = CENTS_AFTER.find(after)?.takeIf { euros % 100 == 0L }
+            val whole = euros % 100 == 0L
+            CENTS_THEN_EURO.find(after)?.takeIf { whole }?.let { return euros + it.groupValues[1].toLong() to n.range.first..n.range.last + 1 + it.range.last }
+            if (!EURO_AFTER.containsMatchIn(after)) continue
+            val cents = CENTS_AFTER.find(after)?.takeIf { whole && !EURO_AFTER.containsMatchIn(after.substring(it.range.last + 1)) }
                 ?: return euros to n.range
             return euros + cents.groupValues[1].toLong() to n.range.first..n.range.last + 1 + cents.range.last
         }

@@ -59,8 +59,8 @@ internal const val PHONE_HEIGHT = 1828
 internal const val FAKE_VERSION = "9.8.7"
 
 /**
- * A phone with no files, whose camera fails a receipt scan with [scanFailure] or, while that is null, shows and is
- * cancelled at once, and whose settings allow notifications while [notificationsAllowed] is true. It
+ * A phone with no files, whose camera shows and then fails a receipt scan with [scanFailure] or, while that is null,
+ * is cancelled, and whose settings allow notifications while [notificationsAllowed] is true. It
  * counts the questions about notifications and the visits to its notification settings. The user refuses each
  * question at once, or, when the phone [grantsWhenAsked], allows notifications a moment later, as from a dialog.
  */
@@ -73,12 +73,9 @@ internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, pri
     @Volatile var scanFailure: ScanFailure? = null
 
     @Composable override fun rememberReceiptScanner(onStart: () -> Unit, onFailed: (ScanFailure) -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit = {
+        onStart()
         val failure = scanFailure
-        if (failure != null) onFailed(failure)
-        else {
-            onStart()
-            onResult(null)
-        }
+        if (failure != null) onFailed(failure) else onResult(null)
     }
     @Composable override fun rememberImportPicker(onPicked: (read: () -> ByteArray) -> Unit): () -> Unit = {}
     @Composable override fun rememberExportPicker(onPicked: (write: suspend (ByteArray) -> Boolean) -> Unit): (String) -> Unit = {}

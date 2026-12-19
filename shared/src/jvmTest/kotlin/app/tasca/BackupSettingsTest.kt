@@ -39,14 +39,19 @@ class BackupSettingsTest {
 
     private fun Ledger.category(name: String) = runBlocking { dao.categories().first { it.name == name && it.kind == CategoryKind.EXPENSE }.id }
 
-    /** [from]'s backup restored onto [to], a phone with no transactions: the settings there once they satisfy [restored]. */
-    private fun ComposeUiTest.restore(from: AppViewModel, to: Ledger, restored: (Prefs) -> Boolean): Prefs {
+    /**
+     * [from]'s backup restored onto [to], a phone with no transactions: the view model there once the restore is done,
+     * and the settings file once it satisfies [restored].
+     */
+    private fun ComposeUiTest.restore(from: AppViewModel, to: Ledger, restored: (Prefs) -> Boolean): Pair<AppViewModel, Prefs> {
         val backup = AtomicReference<ByteArray?>()
         from.exportExcel { backup.set(it); true }
         waitUntil(timeoutMillis = 10_000) { backup.get() != null }
         val settings = tempSettings()
-        AppViewModel(to, settings).importExcel { backup.get()!! }
-        return runBlocking { withTimeout(10_000) { settings.prefs.first(restored) } }
+        val vm = AppViewModel(to, settings)
+        val restore = vm.importExcel { backup.get()!! }
+        waitUntil(timeoutMillis = 10_000) { restore.isCompleted }
+        return vm to runBlocking { withTimeout(10_000) { settings.prefs.first(restored) } }
     }
 
     @Test fun thePickedRentAndTheDefaultAccountsComeBack() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
@@ -60,18 +65,21 @@ class BackupSettingsTest {
         val fresh = ledger(accounts = listOf("Contanti"), categories = listOf("Palestra"))
         runBlocking { fresh.dao.upsertAccount(fresh.dao.accounts().first { it.name == "Contanti" }.copy(code = "A9")) }
 
-        val prefs = restore(from, fresh) { it.rent is RentChoice.Picked && it.defaultAccounts.expense != null && it.defaultAccounts.income != null }
+        val (vm, prefs) = restore(from, fresh) { it.rent is RentChoice.Picked && it.defaultAccounts.expense != null && it.defaultAccounts.income != null }
 
         assertEquals(RentChoice.Picked(fresh.category("Garage")), prefs.rent)
-        assertEquals(DefaultAccounts(fresh.account("Carta"), fresh.account("Risparmi")), prefs.defaultAccounts)
+        val accounts = DefaultAccounts(fresh.account("Carta"), fresh.account("Risparmi"))
+        assertEquals(accounts, prefs.defaultAccounts)
+        assertEquals(accounts, vm.defaultAccounts.value)
         assertNotEquals(phone.category("Garage"), fresh.category("Garage"), "the category's id differs on the new phone")
         assertNotEquals(phone.account("Carta"), fresh.account("Carta"), "the account's id differs on the new phone")
     }
 
     @Test fun noRentComesBackAndUnchosenAccountsStayAutomatic() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val from = AppViewModel(ledger(), tempSettings()).apply { setRentChoice(RentChoice.NoRent) }
-        val prefs = restore(from, ledger()) { it.rent == RentChoice.NoRent }
+        val (vm, prefs) = restore(from, ledger()) { it.rent == RentChoice.NoRent }
         assertEquals(DefaultAccounts(), prefs.defaultAccounts)
+        assertEquals(DefaultAccounts(), vm.defaultAccounts.value, "nothing was set once the restore was done")
     }
 
     @Test fun aRentCategoryThatIsGoneIsGuessedAndAnUnknownNameIsSkipped() {

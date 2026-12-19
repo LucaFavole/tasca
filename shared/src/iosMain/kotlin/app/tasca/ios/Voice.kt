@@ -23,6 +23,7 @@ import platform.AVFAudio.AVAudioSessionCategoryOptionDuckOthers
 import platform.AVFAudio.AVAudioSessionCategoryRecord
 import platform.AVFAudio.AVAudioSessionModeMeasurement
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+import platform.AVFAudio.inputAvailable
 import platform.AVFAudio.setActive
 import platform.Foundation.NSLocale
 import platform.Foundation.NSURL
@@ -70,10 +71,10 @@ internal object Voice {
         if (!recognizer.isAvailable()) return onUnavailable(VoiceFailure.UNAVAILABLE)
         val audio = AVAudioSession.sharedInstance()
         val release = { audio.setActive(false, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null) }
-        // Another app holding the microphone, as during a call, refuses the session or leaves the input with no format,
-        // and a tap on an input of 0 Hz or no channels raises an exception that closes the app.
+        // Another app holding the microphone, as during a call, refuses the session, leaves no input or an input with no
+        // format, and a tap on an input of 0 Hz or no channels raises an exception that closes the app.
         val ready = audio.setCategory(AVAudioSessionCategoryRecord, mode = AVAudioSessionModeMeasurement, options = AVAudioSessionCategoryOptionDuckOthers, error = null) &&
-            audio.setActive(true, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null)
+            audio.setActive(true, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null) && audio.inputAvailable
         val engine = AVAudioEngine()
         val input = if (ready) engine.inputNode else null
         val format = input?.outputFormatForBus(0u)?.takeIf { it.sampleRate > 0.0 && it.channelCount > 0u }

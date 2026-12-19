@@ -586,7 +586,8 @@ private fun seedLastMonth(app: Application): kotlinx.datetime.YearMonth {
 
 /**
  * Opened from quick add's +, Tasca shows the keypad and, back on Home after it, no recap: that's not what it was opened
- * for. The recap opens once Tasca comes back from the background with nothing asked for.
+ * for. The recap opens once Tasca comes back from the background with nothing asked for. Quick add's voice entry on a
+ * phone with no speech recognizer opens the keypad with a line saying so.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)

@@ -38,6 +38,10 @@ class SpokenTest {
         assertEquals(1200L, parse("12 € cinema").amountCents)
         assertEquals(305L, parse("3 euro e 5").amountCents)
         assertEquals(120_050L, parse("1.200 euro e 50").amountCents)
+        val pizza = parse("8 e 50 euro pizza")
+        assertEquals(850L, pizza.amountCents)
+        assertEquals("pizza", pizza.note)
+        assertEquals(5000L, parse("50 € e 3 euro").amountCents)
     }
 
     @Test fun theNumberSaidWithEuroIsTheAmountAndTheOtherStaysInTheNote() {
