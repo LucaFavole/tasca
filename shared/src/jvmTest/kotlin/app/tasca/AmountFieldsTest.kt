@@ -14,9 +14,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -72,6 +74,10 @@ class AmountFieldsTest {
     }
 
     private fun ComposeUiTest.type(label: String, text: String) = onNode(hasSetTextAction() and hasText(label)).performTextReplacement(text)
+
+    /** For a dialog's field whose label the screen behind it shares, as Shares on a holding. */
+    private fun ComposeUiTest.typeInDialog(label: String, text: String) =
+        onNode(hasSetTextAction() and hasText(label) and hasAnyAncestor(isDialog())).performTextReplacement(text)
 
     private fun ComposeUiTest.waitStored(what: String, check: suspend () -> Boolean) =
         waitUntil(conditionDescription = what, timeoutMillis = 5_000) { runBlocking { check() } }
@@ -250,7 +256,7 @@ class AmountFieldsTest {
             waitFor("Buy more")
             onNodeWithText("Buy more").performClick()
             waitFor("Price per share")
-            type("Shares", "1")
+            typeInDialog("Shares", "1")
             type("Price per share", "100")
             type("Fee", typed)
             val before = fees()
@@ -261,7 +267,7 @@ class AmountFieldsTest {
 
         onNodeWithText("Buy more").performClick()
         waitFor("Price per share")
-        type("Shares", "1")
+        typeInDialog("Shares", "1")
         type("Price per share", "100")
         type("Fee", ",")
         waitForIdle()

@@ -751,7 +751,11 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     }
     suspend fun categoryUsage(id: Long): CategoryUsage =
         withContext(Dispatchers.IO) { CategoryUsage(dao.categoryUsage(id), dao.categoryRecurring(id)) }
-    fun deleteCategory(id: Long, replacement: Long?) = io { ledger.deleteCategory(id, replacement) }
+    fun deleteCategory(id: Long, replacement: Long?) = io {
+        ledger.deleteCategory(id, replacement)
+        // Home's list stops showing only a category that is gone.
+        if (homeCategory.value == id) homeCategory.value = null
+    }
 
     fun saveRecurring(r: Recurring) = io {
         ledger.saveRecurring(r)
@@ -779,6 +783,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         ledger.eraseAll()
         ledger.ensureSeeded()
         selectedAccount.value = null
+        homeCategory.value = null
         say("All data erased")
     }
 

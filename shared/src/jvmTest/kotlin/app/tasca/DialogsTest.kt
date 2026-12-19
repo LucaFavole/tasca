@@ -13,10 +13,12 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,6 +40,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.screens.AccountsScreen
 import app.tasca.ui.screens.CategoriesScreen
+import app.tasca.ui.screens.EditHoldingScreen
 import app.tasca.ui.screens.EditTxnScreen
 import app.tasca.ui.screens.SettingsScreen
 import app.tasca.ui.theme.TascaTheme
@@ -178,5 +181,19 @@ class DialogsTest {
         onNodeWithText("Create").assertIsNotEnabled()
         onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("Made-up")
         onNodeWithText("Create").assertIsEnabled()
+    }
+
+    @Test fun atTheLargestTextASaleScrollsToWhyItWasRefused() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val broker = runBlocking { ledger.saveAccount(Account(name = "Broker", color = 0, initialCents = 10_000_00)) }
+        val holding = runBlocking {
+            ledger.dao.upsertHolding(Holding(accountId = broker, symbol = "VWCE.DE", name = "All-World", quantity = 10.0, investedCents = 1_000_00))
+            ledger.dao.holdings().single().id
+        }
+        show(fontScale = 2f) { EditHoldingScreen(vm, holding) {} }
+        waitFor("Sell")
+        onNode(hasClickAction() and hasText("Sell")).performScrollTo().performClick()
+        waitFor("Tax on gain %")
+        onNode(hasClickAction() and hasText("Sell") and hasAnyAncestor(isDialog())).performClick()
+        onNodeWithText("Enter the shares").performScrollTo().assertIsDisplayed()
     }
 }

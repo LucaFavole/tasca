@@ -15,30 +15,39 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewModelScope
 import app.tasca.data.Account
+import app.tasca.data.Budget
 import app.tasca.data.CategoryKind
+import app.tasca.data.Holding
+import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
 import app.tasca.ui.screens.AccountsScreen
 import app.tasca.ui.screens.CategoriesScreen
+import app.tasca.ui.screens.EditHoldingScreen
+import app.tasca.ui.screens.EditRecurringScreen
 import app.tasca.ui.screens.EditTxnScreen
-import app.tasca.ui.screens.SettingsScreen
 import app.tasca.ui.screens.GoalsScreen
+import app.tasca.ui.screens.PlanScreen
+import app.tasca.ui.screens.SettingsScreen
+import app.tasca.ui.screens.relativeDay
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.cancel
@@ -52,16 +61,20 @@ import kotlin.test.assertEquals
 
 /**
  * Rotating an Android phone, or Android closing the app in the background, builds the screen again from what it saved:
- * a dialog or sheet open on an account, a goal, a category or the currency is still open, with what was typed and
- * picked in it. Made-up data.
+ * a dialog or sheet open on an account, a goal, a category, the currency, a budget or a trade is still open, and a
+ * regular payment keeps its form, with what was typed and picked in it. Made-up data.
  */
 @OptIn(ExperimentalTestApi::class)
 class RotationTest {
     private val ledger = inMemoryLedger { _, _ -> error("offline") }.also { runBlocking { it.ensureSeeded() } }
     private val vm = AppViewModel(ledger, tempSettings())
 
+    /** A view model made during a test, to be closed with the test's own. */
+    private var fresh: AppViewModel? = null
+
     @AfterTest fun close() {
         vm.viewModelScope.cancel()
+        fresh?.viewModelScope?.cancel()
         ledger.close()
     }
 
@@ -92,10 +105,11 @@ class RotationTest {
             }
         }
 
-        fun turn() {
+        /** [meanwhile] runs while the screen is away, as when Android closes the app in the background. */
+        fun turn(meanwhile: () -> Unit = {}) {
             test.runOnIdle { saved = registry!!.performSave(); shown = false }
             test.waitForIdle()
-            test.runOnIdle { shown = true }
+            test.runOnIdle { meanwhile(); shown = true }
             test.waitForIdle()
         }
 
@@ -225,5 +239,61 @@ class RotationTest {
         phone.turn()
         waitFor("New category")
         field("Gym").assertExists()
+    }
+
+    @Test fun aBudgetBeingTypedKeepsItsDialog() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val category = runBlocking { ledger.dao.categories().first { it.kind == CategoryKind.EXPENSE } }
+        runBlocking { ledger.dao.upsertBudget(Budget(category.id, 100_00)) }
+        val phone = phone { PlanScreen(vm, {}, {}) }
+        waitFor(category.name)
+        onNode(hasClickAction() and hasText(category.name)).performClick()
+        waitFor("Monthly budget · ${category.name}")
+        type("Amount", "250")
+
+        phone.turn()
+        waitFor("Monthly budget · ${category.name}")
+        field("250").assertExists()
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { runBlocking { ledger.dao.budgets().single().monthlyCents == 250_00L } }
+    }
+
+    @Test fun aRegularPaymentBeingTypedKeepsWhatWasTypedAndPicked() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val phone = phone { EditRecurringScreen(vm, null) {} }
+        waitFor("New regular payment")
+        type("Name", "Gym")
+        listOf("4", "5").forEach { onNode(hasClickAction() and hasText(it)).performClick() }
+        onNode(isSelectable() and hasText("Weekly")).performScrollTo().performClick()
+        onNode(hasSetTextAction() and hasText("1")).performTextReplacement("2")
+        onNode(hasClickAction() and hasText("On a date…")).performScrollTo().performClick()
+        onNodeWithText("OK").performClick()
+        val ends = relativeDay(today().plus(1, DateTimeUnit.YEAR))
+        waitFor(ends)
+
+        phone.turn()
+        waitFor("New regular payment")
+        field("Gym").assertExists()
+        waitFor(Money.format(45_00))
+        onNode(isSelectable() and hasText("Weekly")).assertIsSelected()
+        field("2").assertExists()
+        onNodeWithText(ends).assertExists()
+    }
+
+    @Test fun aSaleBeingTypedComesBackOnceItsHoldingHasLoaded() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val broker = runBlocking { ledger.saveAccount(Account(name = "Broker", color = 0, initialCents = 10_000_00)) }
+        val holding = runBlocking {
+            ledger.dao.upsertHolding(Holding(accountId = broker, symbol = "VWCE.DE", name = "All-World", quantity = 10.0, investedCents = 1_000_00))
+            ledger.dao.holdings().single().id
+        }
+        var model by mutableStateOf(vm)
+        val phone = phone { EditHoldingScreen(model, holding) {} }
+        waitFor("Sell")
+        onNode(hasClickAction() and hasText("Sell")).performClick()
+        waitFor("Tax on gain %")
+        onNode(hasSetTextAction() and hasText("Shares") and hasAnyAncestor(isDialog())).performTextReplacement("3")
+
+        // Android closed the app in the background: a new view model, whose holdings load again.
+        phone.turn { model = AppViewModel(ledger, tempSettings()).also { fresh = it } }
+        waitFor("Tax on gain %")
+        onNode(hasSetTextAction() and hasText("3") and hasAnyAncestor(isDialog())).assertExists()
     }
 }

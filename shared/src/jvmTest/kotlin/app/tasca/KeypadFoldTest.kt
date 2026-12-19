@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewModelScope
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
+import app.tasca.ui.screens.EditRecurringScreen
 import app.tasca.ui.screens.EditTxnScreen
 import app.tasca.ui.theme.TascaTheme
 import app.tasca.ui.theme.ThemeMode
@@ -44,13 +45,16 @@ class KeypadFoldTest {
         ledger.close()
     }
 
-    private fun ComposeUiTest.keypad(fontScale: Float) {
+    /** New transaction, or a new regular payment when [regular]. */
+    private fun ComposeUiTest.keypad(fontScale: Float, regular: Boolean = false) {
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) {
-                TascaTheme(ThemeMode.LIGHT) { Surface { ShowAmounts { EditTxnScreen(vm, NoPlatform, null) {} } } }
+                TascaTheme(ThemeMode.LIGHT) {
+                    Surface { ShowAmounts { if (regular) EditRecurringScreen(vm, null) {} else EditTxnScreen(vm, NoPlatform, null) {} } }
+                }
             }
         }
-        waitFor("New transaction")
+        waitFor(if (regular) "New regular payment" else "New transaction")
     }
 
     /** The form above the keys: the screen's only vertical scroll. */
@@ -83,6 +87,16 @@ class KeypadFoldTest {
         assertFalse(keysShown(), "scrolled down again, they fold again")
         repeat(6) { if (!keysShown()) scrollForm(up = false) }
         assertTrue(keysShown(), "scrolled back past the top, they come back")
+    }
+
+    @Test fun aRegularPaymentsKeysFoldTooAtTheLargestText() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        keypad(2f, regular = true)
+        assertTrue(keysShown(), "the keys show at first")
+        scrollForm(up = true)
+        assertFalse(keysShown(), "scrolled down, the keys fold")
+        onNode(SemanticsMatcher("the amount") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Show the keys" })
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertTrue(keysShown(), "a tap on the amount brings them back")
     }
 
     @Test fun atTheUsualSizeTheKeysNeverFold() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
