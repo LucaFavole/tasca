@@ -20,9 +20,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -224,7 +226,10 @@ private fun AppRoot(vm: AppViewModel, platform: Platform, openRoute: MutableStat
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = if (tab == null) padding.calculateBottomPadding() else 0.dp)) {
+        // Consumed, so a screen that pads for the keyboard or the navigation bar counts from this foot instead of adding
+        // the bar's height again.
+        val foot = PaddingValues(bottom = if (tab == null) padding.calculateBottomPadding() else 0.dp)
+        Box(Modifier.fillMaxSize().statusBarsPadding().padding(foot).consumeWindowInsets(foot)) {
             val still = LocalReduceMotion.current || landingOn != null
             val tabSlide = with(LocalDensity.current) { TAB_SLIDE.roundToPx() }
             val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl

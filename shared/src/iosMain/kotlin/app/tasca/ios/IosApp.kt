@@ -10,6 +10,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
@@ -90,7 +91,9 @@ object IosApp {
     // To verify on a Mac: the app opens full screen on Home with the data in Documents/tasca.db.
     fun mainViewController(): UIViewController {
         val model = vm ?: start()
-        val controller = ComposeUIViewController {
+        // The screens make room for the keyboard themselves, as on Android. iOS's default would lift the whole view on top
+        // of that, top bar included, to clear a field near the keyboard.
+        val controller = ComposeUIViewController(configure = { onFocusBehavior = OnFocusBehavior.DoNothing }) {
             Box(Modifier.fillMaxSize()) {
                 TascaUi(model, IosPlatform, openRoute)
                 val theme by model.theme.collectAsState()

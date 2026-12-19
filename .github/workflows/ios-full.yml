@@ -1,7 +1,8 @@
 # The full iPhone check: in the iOS simulator, all that a simulator can do of the checklist one would follow on an
 # iPhone. Started by hand, before a release; ios.yml stays the light check that runs on every pull request. For now it
-# builds once, runs the light check's UI tests and step 1's spike, which tries what the simulator allows, and writes a
-# summary of every item on the run's page. Standard macos-26 runners only: the larger ones are billed even here.
+# builds once, runs the light check's UI tests and step 1's spike, which tries what the simulator allows, imports the
+# demo data that an Ubuntu job makes meanwhile, and writes a summary of every item on the run's page. Standard macos-26
+# runners only: the larger ones are billed even here.
 name: iOS full check
 
 on:
@@ -70,13 +71,38 @@ jobs:
           path: build.log
           retention-days: 14
 
+  # tasca-demo.xlsx, two years of made-up money up to today, from the JVM test DemoBackupTest, while the Mac builds.
+  demo-data:
+    name: Make the demo data
+    if: ${{ inputs.only == '' || inputs.only == 'TascaFullTests' || startsWith(inputs.only, 'TascaFullTests/HistoryTests') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Write tasca-demo.xlsx
+        run: ./gradlew :shared:jvmTest --tests app.tasca.DemoBackupTest -Pscreenshots="$RUNNER_TEMP/demo" --console=plain
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ios-full-demo
+          path: ${{ runner.temp }}/demo/tasca-demo.xlsx
+          if-no-files-found: error
+          retention-days: 1
+
   # The Home Screen and reminder spikes run first, then the light check's UI tests on a fresh simulator, as in ios.yml,
   # then the rest of the spike. Each spike step restarts the simulator, goes on when a step before it failed, and never
-  # fails the job: what failed, and the screenshots and trees of how far it got, are the spike's result. Only the light
-  # check's tests, items 6.1 to 6.3, can fail it.
+  # fails the job, not even when it runs out of time: what failed, and the screenshots and trees of how far it got, are
+  # the spike's result. Only the light check's tests, items 6.1 to 6.3, can fail it.
   spike:
     name: The light check's UI tests, then the spike
     needs: build
+    if: ${{ !startsWith(inputs.only, 'TascaFullTests/HistoryTests') }}
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -102,31 +128,11 @@ jobs:
 
       - name: Unpack the build, pick its Xcode and the newest iPhone simulator
         id: ready
-        run: |
-          mkdir -p "$OUT"
-          tar -xzf products.tgz
-          # The Xcode that built the tests, in case the runners' newest one changed in between.
-          xcode="/Applications/$(cat Products/xcode-app.txt)"
-          [ -d "$xcode" ] || xcode=$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          xcodebuild -version | tee "$OUT/xcode-version.txt"
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          ios = sorted((k for k in runtimes if ".iOS-" in k), key=lambda k: [int(p) for p in k.split(".iOS-")[1].split("-")])
-          print(next(d["udid"] for k in reversed(ios) for d in runtimes[k] if d["name"].startswith("iPhone")))
-          ')
-          xcrun simctl list devices | grep "$udid" | tee "$OUT/simulator.txt"
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          echo "XCTESTRUN=$(ls "$PWD"/Products/*.xctestrun | head -1)" >> "$GITHUB_ENV"
-          echo "APP=$PWD/Products/Debug-iphonesimulator/Tasca.app" >> "$GITHUB_ENV"
-          xcrun simctl shutdown "$udid" 2> /dev/null || true
-          xcrun simctl erase "$udid"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
+        run: bash .github/ios/full/ready.sh
 
       - name: Spike, what the runner offers
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         run: |
           set +e
           {
@@ -145,13 +151,15 @@ jobs:
 
       - name: Spike, the Home Screen and Control Center
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 12
+        continue-on-error: true
+        timeout-minutes: 16
         run: bash .github/ios/full/run-tests.sh springboard advisory TascaFullTests/SpringBoardSpike
 
       # On the SpringBoard spike's simulator, where Tasca has been allowed notifications. iOS asks an app only once, and
       # the light check, later on a fresh simulator, refuses them.
       - name: Spike, the reminder, each way into it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 22
         run: |
           bash .github/ios/full/restart.sh
@@ -182,16 +190,8 @@ jobs:
           echo "made up by the spike" > "$RUNNER_TEMP/spike.txt"
           echo "TEST_RUNNER_TASCA_DATA=$data" >> "$GITHUB_ENV"
           echo "TEST_RUNNER_SPIKE_FILE=$RUNNER_TEMP/spike.txt" >> "$GITHUB_ENV"
-          xcrun simctl launch "$UDID" com.apple.DocumentsApp
-          sleep 8
-          xcrun simctl terminate "$UDID" com.apple.DocumentsApp
-          groups=$(xcrun simctl get_app_container "$UDID" com.apple.DocumentsApp groups)
-          echo "# The Files app's groups"$'\n'"$groups" | tee -a "$OUT/facts.txt"
-          storage="$(echo "$groups" | grep LocalStorage | sed -E 's/^[^[:space:]]+[[:space:]]+//')/File Provider Storage"
-          mkdir -p "$storage"
           printf 'not a workbook\n' > "$RUNNER_TEMP/spike.xlsx"
-          ditto "$RUNNER_TEMP/spike.xlsx" "$storage/spike.xlsx"
-          ls -la "$storage" | tee -a "$OUT/facts.txt"
+          bash .github/ios/full/to-files.sh "$RUNNER_TEMP/spike.xlsx" || true
 
       # As in ios.yml: these tests are items 6.1 to 6.3. The last one leaves Hide amounts on, so it cannot run twice.
       - name: The light check's UI tests
@@ -204,6 +204,7 @@ jobs:
 
       - name: Spike, inside Tasca and around it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 12
         run: |
           bash .github/ios/full/restart.sh
@@ -211,6 +212,7 @@ jobs:
 
       - name: Spike, voice through the virtual microphone
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 5
         run: |
           bash .github/ios/full/restart.sh
@@ -223,6 +225,7 @@ jobs:
       # frames that change after each tap.
       - name: Spike, motion on video, and Reduce Motion two ways
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 12
         run: |
           set +e
@@ -256,6 +259,7 @@ jobs:
 
       - name: Spike, dark mode and the largest text
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 6
         run: |
           set +e
@@ -272,6 +276,7 @@ jobs:
       # simulator's first boot and first test run take about 13 minutes.
       - name: Spike, the Home Screen and App Shortcuts on the oldest iOS
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 25
         run: |
           set +e
@@ -297,6 +302,7 @@ jobs:
 
       - name: Spike, the Action button
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
         timeout-minutes: 8
         run: |
           # The oldest iOS's simulator still runs when its step ran out of time.
@@ -319,9 +325,54 @@ jobs:
           path: ci-out/results/
           retention-days: 1
 
+  # Sections 7 and 8 of the checklist, with the demo data in a Tasca that holds nothing else. For now the import through
+  # the Files app, twice, and the month recap it brings. The recap's test needs the import's, so `only` names the class,
+  # never the recap's test alone.
+  history:
+    name: With the demo data
+    needs: [build, demo-data]
+    if: ${{ inputs.only == '' || inputs.only == 'TascaFullTests' || startsWith(inputs.only, 'TascaFullTests/HistoryTests') }}
+    runs-on: macos-26
+    timeout-minutes: 100
+    env:
+      OUT: ${{ github.workspace }}/ci-out
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: ios-full-build
+      - uses: actions/download-artifact@v5
+        with:
+          name: ios-full-demo
+          path: demo
+      - name: Unpack the build, pick its Xcode and the newest iPhone simulator
+        run: bash .github/ios/full/ready.sh
+      - name: The demo data in Files
+        run: bash .github/ios/full/to-files.sh demo/tasca-demo.xlsx
+      # One after the other: the first test imports the file, the ones after it use what it brought.
+      - name: The demo data, imported
+        timeout-minutes: 15
+        run: bash .github/ios/full/run-tests.sh history strict TascaFullTests/HistoryTests
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-full-history
+          path: |
+            ci-out/
+            !ci-out/results/
+          retention-days: 14
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-full-results-history
+          path: ci-out/results/
+          retention-days: 1
+
   summary:
     name: Summary of every item
-    needs: spike
+    needs: [spike, history]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -92,7 +93,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     var seededTer by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var trading by remember { mutableStateOf<TradeSide?>(null) }
+    var trading by rememberSaveable { mutableStateOf<TradeSide?>(null) }
 
     LaunchedEffect(existing?.id) {
         val e = existing ?: return@LaunchedEffect
@@ -167,14 +168,16 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 }
                 Label("Account")
                 ChipRow(balances.filter { !it.deleted || it.id == accountId }.map { it.id to it.name }, accountId) { accountId = it }
-                Label("Shares")
+                // Named by their labels rather than headings above them, so a screen reader still names a field once it
+                // holds text.
                 OutlinedTextField(
-                    quantity, ::typeShares, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("e.g. 12,345678") },
+                    quantity, ::typeShares, Modifier.fillMaxWidth().padding(top = 16.dp), singleLine = true,
+                    label = { Text("Shares") }, placeholder = { Text("e.g. 12,345678") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                Label("Average buy price ($currency)")
                 OutlinedTextField(
-                    avgPrice, { avgPrice = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("As shown by your broker") },
+                    avgPrice, { avgPrice = it }, Modifier.fillMaxWidth().padding(top = 16.dp), singleLine = true,
+                    label = { Text("Average buy price ($currency)") }, placeholder = { Text("As shown by your broker") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 val qty = parseDecimal(quantity)
@@ -223,9 +226,10 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
         }
     }
 
-    trading?.let { side ->
+    // After Android closed the app in the background, the dialog comes back once the holding has loaded again.
+    if (existing != null) trading?.let { side ->
         val once = dropUnlessResumed { trading = null; onDone() }
-        TradeDialog(side, existing!!, livePrice?.first, vm.taxRatePct, onDismiss = { trading = null }) { shares, unit, fee, rate, tax ->
+        TradeDialog(side, existing, livePrice?.first, vm.taxRatePct, onDismiss = { trading = null }) { shares, unit, fee, rate, tax ->
             if (trading == null) return@TradeDialog
             if (side == TradeSide.SELL) vm.taxRatePct = rate
             vm.trade(existing.id, side, shares, unit, fee, tax)
@@ -367,7 +371,7 @@ private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth(),
-            placeholder = { Text("ISIN, ticker or name") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+            label = { Text("ISIN, ticker or name") }, singleLine = true, shape = MaterialTheme.shapes.medium,
             trailingIcon = {
                 if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else IconButton(onClick = ::search) { Icon(Icons.Outlined.Search, "Search") }
@@ -404,20 +408,20 @@ private fun TradeDialog(
     onDismiss: () -> Unit,
     onConfirm: (shares: Double, price: Double, feeCents: Long, taxRatePct: Double, taxCents: Long) -> Unit,
 ) {
-    var shares by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf(livePrice?.let { plainDecimal(it, 2) } ?: "") }
-    var fee by remember { mutableStateOf("1") }
-    var taxRate by remember { mutableStateOf(plainDecimal(defaultTaxRate, 2)) }
+    var shares by rememberSaveable { mutableStateOf("") }
+    var price by rememberSaveable { mutableStateOf(livePrice?.let { plainDecimal(it, 2) } ?: "") }
+    var fee by rememberSaveable { mutableStateOf("1") }
+    var taxRate by rememberSaveable { mutableStateOf(plainDecimal(defaultTaxRate, 2)) }
     var error by remember { mutableStateOf<String?>(null) }
     val buy = side == TradeSide.BUY
     val feeCents = Money.parseSigned(fee.ifBlank { "0" })?.takeIf { it >= 0 }
-    var feeTried by remember { mutableStateOf(false) }
+    var feeTried by rememberSaveable { mutableStateOf(false) }
     val feeError = feeCents == null && (feeTried || !Money.mayBecome(fee, signed = false))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (buy) "Buy more" else "Sell", maxLines = 1) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedTextField(
                     shares, { shares = it }, label = { Text("Shares") }, singleLine = true,
                     supportingText = { if (!buy) Text("You have ${plainDecimal(h.quantity)}") },
@@ -427,16 +431,26 @@ private fun TradeDialog(
                     price, { price = it }, label = { Text("Price per share") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val feeField: @Composable (Modifier) -> Unit = { modifier ->
                     OutlinedTextField(
-                        fee, { fee = it; feeTried = false }, Modifier.weight(1f), label = { Text("Fee") }, singleLine = true, isError = feeError,
+                        fee, { fee = it; feeTried = false }, modifier, label = { Text("Fee") }, singleLine = true, isError = feeError,
                         supportingText = if (feeError) { { Text("An amount, or 0") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
-                    if (!buy) OutlinedTextField(
-                        taxRate, { taxRate = it }, Modifier.weight(1f), label = { Text("Tax on gain %") }, singleLine = true,
+                }
+                val taxField: @Composable (Modifier) -> Unit = { modifier ->
+                    OutlinedTextField(
+                        taxRate, { taxRate = it }, modifier, label = { Text("Tax on gain %") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
+                }
+                // At large text half a row is too narrow for the tax rate's label, which would wrap over the border.
+                if (LocalDensity.current.fontScale >= LARGE_TEXT_FROM) {
+                    feeField(Modifier.fillMaxWidth())
+                    if (!buy) taxField(Modifier.fillMaxWidth())
+                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    feeField(Modifier.weight(1f))
+                    if (!buy) taxField(Modifier.weight(1f))
                 }
                 val s = parseDecimal(shares)
                 val p = parseDecimal(price)
