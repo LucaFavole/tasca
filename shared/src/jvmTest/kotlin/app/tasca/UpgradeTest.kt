@@ -9,9 +9,11 @@ import app.tasca.data.Fund
 import app.tasca.data.Goal
 import app.tasca.data.Ledger
 import app.tasca.data.NetWorth
+import app.tasca.data.TradeRole
 import app.tasca.data.TypedDetails
 import app.tasca.domain.AssetClass
 import app.tasca.domain.Frequency
+import app.tasca.domain.TradeSide
 import app.tasca.io.LedgerSheets
 import app.tasca.io.Xlsx
 import kotlinx.coroutines.flow.first
@@ -175,6 +177,46 @@ class UpgradeTest {
         assertUpgraded(file)
     }
 
+    @Test fun aVersion8DatabaseGivesTradeRolesOnlyToTheCategoriesTradesAloneUsed() = runTest {
+        val day = LocalDate(2026, 12, 1).toEpochDays()
+        val file = oldDatabase(8) {
+            execSQL("INSERT INTO account (id, name, color, icon, initialCents, deleted, code, pillar) VALUES (1, 'Main', 0, 'wallet', 100000, 0, 'A1', NULL)")
+            execSQL(
+                "INSERT INTO category (id, name, kind, color, icon) VALUES (1, 'Commissioni', 'EXPENSE', 0, 'other'), " +
+                    "(2, 'Tasse', 'EXPENSE', 0, 'other'), (3, 'Minusvalenze', 'EXPENSE', 0, 'other'), (4, 'Plusvalenze', 'INCOME', 0, 'other')",
+            )
+            execSQL(
+                "INSERT INTO txn (kind, amountCents, date, accountId, toAccountId, categoryId, note, recurringId, createdAt) VALUES " +
+                    "('EXPENSE', 100, $day, 1, NULL, 1, 'Buy SPDR ACWI', NULL, 0), ('EXPENSE', 120, $day, 1, NULL, 1, 'Sell SPDR ACWI', NULL, 0), " +
+                    "('EXPENSE', 312, $day, 1, NULL, 2, 'Tax on SPDR ACWI', NULL, 0), " +
+                    "('EXPENSE', 900, $day, 1, NULL, 3, 'Sold SPDR ACWI', NULL, 0), ('EXPENSE', 4000, $day, 1, NULL, 3, 'Perdita fondo', NULL, 0), " +
+                    "('INCOME', 700, $day, 1, NULL, 4, 'Sold SPDR ACWI', NULL, 0)",
+            )
+            // Tasse holds only a trade's tax, but a regular payment of the user's goes into it too.
+            execSQL(
+                "INSERT INTO recurring (id, name, kind, amountCents, accountId, toAccountId, categoryId, frequency, every, startDate, endDate, posted, active) " +
+                    "VALUES (1, 'F24', 'EXPENSE', 10000, 1, NULL, 2, 'YEARLY', 1, $day, NULL, 1, 1)",
+            )
+            execSQL("INSERT INTO holding (id, accountId, symbol, name, quantity, investedCents, pillar) VALUES (1, 1, 'SPYY.DE', 'SPDR ACWI', 2.0, 50000, NULL)")
+        }
+        val ledger = Ledger.open(Room.databaseBuilder<AppDb>(name = file.path))
+        try {
+            assertEquals(mapOf("Commissioni" to TradeRole.FEES), ledger.dao.categories().filter { it.trade != null }.associate { it.name to it.trade })
+            assertEquals(6, ledger.dao.allTxns().size)
+            ledger.trade(1, TradeSide.SELL, 1.0, 300.0, 50, 25, LocalDate(2026, 12, 2))
+            val booked = ledger.dao.allTxns().filter { it.note == "Sell SPDR ACWI" || it.note == "Tax on SPDR ACWI" }
+                .map { it.amountCents to ledger.dao.categories().single { c -> c.id == it.categoryId }.name }
+            assertEquals(
+                setOf(120L to "Commissioni", 50L to "Commissioni", 312L to "Tasse", 25L to "Tasse investimenti"),
+                booked.toSet(),
+                "the user's Tasse stays theirs",
+            )
+        } finally {
+            ledger.close()
+        }
+        assertUpgraded(file)
+    }
+
     /** [file] is now at the current version, with Room's identity hash for it, and Android's own table is still there. */
     private fun assertUpgraded(file: File) {
         val connection = BundledSQLiteDriver().open(file.path)
@@ -189,7 +231,7 @@ class UpgradeTest {
 
     private companion object {
         /** The version `AppDb` is at. */
-        const val CURRENT = 8
+        const val CURRENT = 9
     }
 
     @Test fun aVersion3DatabaseGetsAccountCodes() = runTest {

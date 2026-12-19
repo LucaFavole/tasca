@@ -3,6 +3,7 @@ package app.tasca
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
+import app.tasca.data.TradeRole
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.pillars
@@ -38,7 +39,7 @@ class PillarsDataTest {
     @Test fun theWorkedExampleSortsAsThePlanSaysWithoutATradesFee() = runTest {
         ledger.seedPillars(today)
         // A sale's fee from Main, put back into Main's opening balance: it isn't spending.
-        val fees = ledger.dao.upsertCategory(Category(name = Defaults.FEES, kind = CategoryKind.EXPENSE, color = 0, icon = "other"))
+        val fees = ledger.dao.upsertCategory(Category(name = Defaults.FEES, kind = CategoryKind.EXPENSE, color = 0, icon = "other", trade = TradeRole.FEES))
         val main = ledger.dao.accounts().single { it.name == "Main" }
         ledger.saveAccount(main.copy(initialCents = main.initialCents + 900_00))
         ledger.dao.insertTxns(listOf(Txn(kind = TxnKind.EXPENSE, amountCents = 900_00, date = LocalDate(2026, 11, 20), accountId = main.id, categoryId = fees)))

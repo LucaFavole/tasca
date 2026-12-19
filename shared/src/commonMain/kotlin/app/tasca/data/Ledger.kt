@@ -52,7 +52,7 @@ import kotlin.time.Clock
         Account::class, Category::class, Txn::class, Recurring::class, Budget::class, Holding::class, Quote::class, Fund::class,
         NetWorthPoint::class, Goal::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDb.TotalIsEverything::class),
@@ -62,6 +62,7 @@ import kotlin.time.Clock
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 8, to = 9, spec = AppDb.TradeCategories::class),
     ],
 )
 @TypeConverters(Converters::class)
@@ -75,6 +76,16 @@ abstract class AppDb : RoomDatabase() {
 
     class AccountCodes : AutoMigrationSpec {
         override fun onPostMigrate(connection: SQLiteConnection) = connection.execSQL("UPDATE account SET code = 'A' || id")
+    }
+
+    /** Gives each trade role to the category trades booked into until now, found by its name. */
+    class TradeCategories : AutoMigrationSpec {
+        override fun onPostMigrate(connection: SQLiteConnection) {
+            for (role in TradeRole.entries) connection.prepare(FLAG_TRADE_CATEGORY).use { statement ->
+                listOf(role.name, role.defaultName.lowercase(), role.booked, role.alsoBooked).forEachIndexed { i, value -> statement.bindText(i + 1, value) }
+                statement.step()
+            }
+        }
     }
 }
 
@@ -396,18 +407,18 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             val verb = if (side == TradeSide.BUY) "Buy" else "Sell"
             if (feeCents > 0) {
                 dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = feeCents, date = date, accountId = h.accountId,
-                    categoryId = categoryId(Defaults.FEES, CategoryKind.EXPENSE), note = "$verb ${h.name}"))
+                    categoryId = tradeCategoryId(TradeRole.FEES), note = "$verb ${h.name}"))
             }
             if (taxCents > 0) {
                 dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = taxCents, date = date, accountId = h.accountId,
-                    categoryId = categoryId(Defaults.TAX, CategoryKind.EXPENSE), note = "Tax on ${h.name}"))
+                    categoryId = tradeCategoryId(TradeRole.TAX), note = "Tax on ${h.name}"))
             }
             if (p.realizedCents != 0L) {
                 val gain = p.realizedCents > 0
                 dao.upsertTxn(Txn(
                     kind = if (gain) TxnKind.INCOME else TxnKind.EXPENSE, amountCents = kotlin.math.abs(p.realizedCents), date = date,
                     accountId = h.accountId,
-                    categoryId = if (gain) categoryId(Defaults.GAINS, CategoryKind.INCOME) else categoryId(Defaults.LOSSES, CategoryKind.EXPENSE),
+                    categoryId = if (gain) categoryId(Defaults.GAINS, CategoryKind.INCOME) else tradeCategoryId(TradeRole.LOSSES),
                     note = "Sold ${h.name}",
                 ))
             }
@@ -415,6 +426,19 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
 
     private suspend fun categoryId(name: String, kind: CategoryKind): Long =
         dao.category(kind, name)?.id ?: dao.upsertCategory(Defaults.category(name, kind, dao.categories().size))
+
+    /**
+     * The category [role]'s bookings go into, made when there is none. It takes the role's default name, or, when the
+     * user already has a category called that, the name with "investimenti" after it, so their own stays theirs.
+     */
+    private suspend fun tradeCategoryId(role: TradeRole): Long {
+        val categories = dao.categories()
+        categories.firstOrNull { it.trade == role }?.let { return it.id }
+        val taken = categories.filter { it.kind == CategoryKind.EXPENSE }.map { it.name.trim().lowercase() }.toSet()
+        val name = (sequenceOf(role.defaultName, "${role.defaultName} investimenti") + generateSequence(2) { it + 1 }.map { "${role.defaultName} investimenti $it" })
+            .first { it.lowercase() !in taken }
+        return dao.upsertCategory(Defaults.category(name, CategoryKind.EXPENSE, categories.size).copy(trade = role))
+    }
 
     suspend fun deleteCategory(id: Long, replacementId: Long?) = transaction {
         if (replacementId != null) dao.moveCategory(id, replacementId)
@@ -456,12 +480,17 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
      * Adds the rows of an imported workbook. Accounts are matched by code, or by name in files without codes
      * (the old app's), preferring an account that isn't deleted; categories by name. Missing ones are created.
      * A row identical to one already stored is skipped, so importing the same file twice adds nothing,
-     * while genuine same-day duplicates inside one file are all kept.
+     * while genuine same-day duplicates inside one file are all kept. Restoring a backup made before a merge, or before
+     * a category was deleted with its rows moved, doesn't add those rows twice: one stored with the same type, day,
+     * amount and note under the account or category that took over from one the restore made again counts as the same.
+     * The account or category itself comes back.
      * Opening balances, deleted state and investments from the file apply only to accounts that were still empty,
      * so restoring an old backup never overwrites what changed on the phone since. Likewise categories keep their
-     * look, a regular payment already present (same name, type, account and start) is skipped, and a budget is
-     * only set on a category without one. A restored regular payment keeps its posted count, so the occurrences
-     * already in the file are not posted again. Fund details belong to a symbol, not an account: the file's TER and
+     * look, a trade role goes only to a category without one while no other has it, a regular payment already present
+     * (same name, type, account and start) is skipped, and a budget is only set on a category without one. A restored
+     * regular payment keeps its posted count, so the occurrences already in the file are not posted again. A trade
+     * role still unheld goes, as in the update to version 9, to the category of its name that only trades booked into,
+     * as in a backup from before categories had them. Fund details belong to a symbol, not an account: the file's TER and
      * ISIN each fill in only a symbol the phone has none set for yet. Net worth points come in by day: a day in the file
      * replaces the phone's point for it, so that a corrected history can be loaded, while a day not in the file stays
      * and nothing is ever deleted. A backup of the app's own carries the points the phone recorded, so importing it
@@ -475,14 +504,25 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         val accounts = dao.accounts().toMutableList()
         val empty = accounts.filter { dao.accountUsage(it.id) == 0 && dao.holdingCount(it.id) == 0 }.map { it.id }.toMutableSet()
         val config = book.config
-        val categories = dao.categories().associateBy { it.kind to it.name.lowercase() }.toMutableMap()
+        val phoneCategories = dao.categories()
+        val categories = phoneCategories.associateBy { it.kind to it.name.lowercase() }.toMutableMap()
+        val heldRoles = phoneCategories.mapNotNullTo(mutableSetOf()) { it.trade }
+        // The accounts and categories this restore makes, such as one a merge or a delete removed from the phone.
+        val madeAccounts = mutableSetOf<Long>()
+        val madeCategories = mutableSetOf<Long>()
         var newAccounts = 0
         var newCategories = 0
         for (c in config.categories) {
-            categories.getOrPut(c.kind to c.name.lowercase()) {
+            val key = c.kind to c.name.lowercase()
+            val here = categories.getOrPut(key) {
                 newCategories++
                 val made = Category(name = c.name, kind = c.kind, color = c.color, icon = c.icon)
-                made.copy(id = dao.upsertCategory(made))
+                made.copy(id = dao.upsertCategory(made)).also { madeCategories += it.id }
+            }
+            // The file's trade role goes to a category with none, while no category on the phone has that role yet.
+            val role = c.trade
+            if (role != null && c.kind == CategoryKind.EXPENSE && here.trade == null && heldRoles.add(role)) {
+                categories[key] = here.copy(trade = role).also { dao.upsertCategory(it) }
             }
         }
 
@@ -492,18 +532,19 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             if (found != null) return found.id
             newAccounts++
             val a = Defaults.account(name, accounts.size).copy(code = code ?: nextCode(accounts))
-            return a.copy(id = dao.upsertAccount(a)).also { accounts += it; empty += it.id }.id
+            return a.copy(id = dao.upsertAccount(a)).also { accounts += it; empty += it.id; madeAccounts += it.id }.id
         }
 
         suspend fun category(name: String, kind: CategoryKind): Long = categories.getOrPut(kind to name.lowercase()) {
             newCategories++
             val c = Defaults.category(name, kind, categories.size)
-            c.copy(id = dao.upsertCategory(c))
+            c.copy(id = dao.upsertCategory(c)).also { madeCategories += it.id }
         }.id
 
-        val existing = dao.allTxns().groupingBy(::dedupeKey).eachCount().toMutableMap()
-        val fresh = existing.isEmpty()
-        val toInsert = mutableListOf<Txn>()
+        val phoneRows = dao.allTxns()
+        val exact = phoneRows.groupingBy(::dedupeKey).eachCount().toMutableMap()
+        val fresh = phoneRows.isEmpty()
+        val unmatched = mutableListOf<Txn>()
         var skipped = 0
         for (row in rows) {
             val txn = Txn(
@@ -517,15 +558,25 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                 },
                 note = row.note,
             )
-            val key = dedupeKey(txn)
-            val left = existing[key] ?: 0
-            if (left > 0) {
-                existing[key] = left - 1
-                skipped++
-            } else {
-                toInsert += txn
-            }
+            if (exact.take(dedupeKey(txn))) skipped++ else unmatched += txn
         }
+        // After a merge, or a category deleted with its rows moved, the phone holds the file's row under the account or
+        // category that took it over, and this restore made the file's one again. So a row with no exact match takes a
+        // phone row left without one, with its type, day, amount and note, that differs only where the file's account
+        // or category was just made. A row whose account or category was changed by hand still comes back.
+        val leftOver = HashMap<List<Any?>, MutableList<Txn>>()
+        for (t in phoneRows) if (exact.take(dedupeKey(t))) leftOver.getOrPut(looseKey(t)) { mutableListOf() } += t
+        fun tookOver(file: Long?, phone: Long?, made: Set<Long>) = file == phone || (file != null && file in made)
+        val toInsert = unmatched.filterNot { f ->
+            val candidates = leftOver[looseKey(f)].orEmpty()
+            val i = candidates.indexOfFirst { p ->
+                tookOver(f.accountId, p.accountId, madeAccounts) && tookOver(f.toAccountId, p.toAccountId, madeAccounts) &&
+                    tookOver(f.categoryId, p.categoryId, madeCategories)
+            }
+            if (i >= 0) leftOver.getValue(looseKey(f)).removeAt(i)
+            i >= 0
+        }
+        skipped += unmatched.size - toInsert.size
         val kept = mutableSetOf<Long>()
         for (a in config.accounts) {
             val id = account(a.name, a.code)
@@ -570,6 +621,10 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             ))
             newRecurring++
         }
+        // A backup from before categories had trade roles: they go where the update to version 9 put them, now that the
+        // file's regular payments are in, since one in a category keeps it the user's.
+        val held = dao.categories().mapNotNull { it.trade }
+        for (role in TradeRole.entries - held.toSet()) dao.flagTradeCategory(role.name, role.defaultName.lowercase(), role.booked, role.alsoBooked)
         for (f in config.funds) {
             val old = dao.fund(f.symbol) ?: Fund(f.symbol)
             val merged = old.withTyped(old.typed.orElse(f.typed))
@@ -626,7 +681,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
                     )
                 },
                 categories = categories.sortedWith(compareBy({ it.kind }, { it.name.lowercase() }))
-                    .map { CategorySheetRow(it.name, it.kind, it.color, it.icon) },
+                    .map { CategorySheetRow(it.name, it.kind, it.color, it.icon, it.trade) },
                 budgets = dao.budgets().map { BudgetSheetRow(categoryById.getValue(it.categoryId).name, it.monthlyCents) },
                 settings = settings,
                 funds = dao.funds().filter { !it.typed.isEmpty }.map { FundSheetRow(it.symbol, it.typed) },
@@ -655,7 +710,16 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         }
     }
 
-    private fun dedupeKey(t: Txn) = listOf(t.kind, t.date, t.amountCents, t.accountId, t.toAccountId, t.categoryId, t.note.trim())
+    private fun dedupeKey(t: Txn): List<Any?> = listOf(t.kind, t.date, t.amountCents, t.accountId, t.toAccountId, t.categoryId, t.note.trim())
+
+    private fun looseKey(t: Txn): List<Any?> = listOf(t.kind, t.date, t.amountCents, t.note.trim())
+
+    /** Uses up one of the rows counted under [key], if one is left. */
+    private fun MutableMap<List<Any?>, Int>.take(key: List<Any?>): Boolean {
+        val left = this[key] ?: 0
+        if (left > 0) this[key] = left - 1
+        return left > 0
+    }
 
     internal fun close() = db.close()
 
