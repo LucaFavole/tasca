@@ -1,0 +1,78 @@
+id	check	tests	name
+1.1	covered		Full screen on Home, the tab pill and the + button
+1.2	covered		Notification prompt on a fresh install, once
+1.3	covered		Accounts shows Main, the keypad the default categories
+1.4	covered		Turned sideways, Tasca stays upright
+2.1	stand-in		Keypad taps, the amount's pop, Save's confirmation and refusal with the red line's shake
+2.2	stand-in		A saved row slides into Home's list and glows once
+2.3	covered		The note field brings the keyboard up and hides the number keys, then gives them back
+2.4	covered		Eight digits make the amount smaller, never cut off
+2.5	covered		Swipe left deletes with Undo; swipe right does nothing
+2.6	stand-in		Tab to tab, the pill slides and the screen comes in from that side
+2.7	covered		Every screen below the tabs has a back arrow; the swipe from the left edge
+2.8	covered		Each tab's gear opens Settings
+2.9	covered		Light, Dark and System, the colour themes, and Midnight's status bar
+2.10	covered		Italian day headers and months
+3.1	covered		A starting balance of 5000, and a pasted 5.000, give 5.000 €
+3.2	covered		The ± key
+3.3	covered		12,345 is refused with its message; a lone comma shows no error
+3.4	covered		A pasted 1.234,56 € is saved as 1.234,56 €
+3.5	covered		Plan budgets: 1200, 0 refused, empty removes it
+3.6	covered		An account saved untouched keeps its balance
+4.1	stand-in		Receipt scan: the camera permission and the document camera
+4.2	stand-in		A scanned receipt fills the amount, the date and the shop
+4.3	stand-in		Cancelling the camera changes nothing
+4.4	covered		tasca://voice asks for speech recognition, then the microphone
+4.5	stand-in		"3 euro e 50 caffè" gives 3,50 € in Caffè
+4.6	stand-in		Voice: Done, Cancel, and eight seconds of silence
+4.7	covered		The daily reminder arrives with its text
+4.8	covered		A tap and the long-press Add expense, also after a force-quit
+4.9	covered		With Tasca open, the reminder still shows as a banner
+4.10	stand-in		With Vibration off, nothing vibrates
+5.1	covered		Quick add widget: the +, the microphone, and a tap between them
+5.2	covered		Type an expense widget and control
+5.3	stand-in		Add expense control: Control Center, Lock Screen, Action button
+5.4	stand-in		Shortcuts and Siri
+5.5	stand-in		The other widgets say Open Tasca once without a shared folder
+5.6	covered		Clear and Tinted Home Screens
+6.1	covered	TascaUITests/testLinksWhileOpen TascaUITests/testLinksFromAClosedApp	tasca://add, with Tasca in the background and after a force-quit
+6.2	covered	TascaUITests/testLinksWhileOpen	tasca://open
+6.3	covered	TascaUITests/testLinksWhileOpen TascaUITests/testLinksFromAClosedApp	tasca://networth
+7.1	covered		Import the demo file through Files, twice
+7.2	stand-in		Month recap: opening, pages, confetti, the three ways to close
+7.3	covered		Net worth chart: the finger's readout, the ranges, the chips
+7.4	covered		A trade's fee, and none when the field is empty
+7.5	stand-in		Export to Excel, and Cancel shows no message
+7.6	covered		Refresh prices and Update fund data
+7.7	covered		Erase all data
+8.1	covered		Four pillars off, on and off again; the data stays
+8.2	covered		The Pillars page: total, bar, legend, button, cards
+8.3	covered		Long-term has no target
+8.4	covered		Where each one counts opens and closes
+8.5	covered		The overnight-rate ETF may be cash: It's cash and It isn't
+8.6	covered		A pillar card's sheet, closed by a swipe down
+8.7	covered		The everyday account in Default accounts
+8.8	covered		Hide amounts on the Pillars page
+8.9	covered		Targets and choices, from the page and from Settings
+8.10	covered		Monthly spending 2000; 3 months make 6.000 €
+8.11	covered		Liquidity's target in months and as an amount
+8.12	covered		The margin slider
+8.13	covered		Planned expenses' target: Your goals or An amount
+8.14	covered		Where each one counts: Set by you, back to automatic, Leave out
+8.15	covered		Reset to automatic
+8.16	covered		No goals, then a goal of 12.000 €
+8.17	covered		Two goals on the card and in its sheet
+8.18	stand-in		Dragging a goal by its handle; the order is kept
+8.19	covered		A goal due after 10 years counts as long-term
+8.20	covered		Done and Not done yet
+8.21	covered		Delete a goal, then Undo
+8.22	covered		One pillar under: the reminder starts with its line
+8.23	covered		Two pillars out: the reminder names both
+8.24	covered		Idle cash in the reminder
+8.25	covered		Back in range: Tap to check your day alone
+8.26	covered		Hide amounts: no amount in the pillar line
+8.27	covered		Pillars in the reminder off, or Four pillars off: no pillar line
+9.1	covered		The largest text: keypad, Stats' page names, the recap
+9.2	covered		Reduce Motion: tabs at once, no rolling, no confetti
+9.3	covered		VoiceOver: the ± key's name, Stats' selected page
+9.4	stand-in		VoiceOver on the Pillars page and the goals' actions
