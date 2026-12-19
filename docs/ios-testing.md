@@ -220,7 +220,7 @@ The workflow's UI tests already follow these links in the simulator, with the ap
 
 ### Receipt scanner
 
-The document camera does not work in the simulator; there the scan button does nothing.
+The document camera does not work in the simulator; there the scan button says "This iPhone can't scan receipts: type it in" on the keypad.
 
 - [ ] **Camera.** On the iPhone, tap the scan icon on a new expense. iOS asks for the camera with the text "Tasca uses the camera to scan receipts.", then the document camera opens.
 - [ ] **Reading.** Scan a supermarket receipt. A spinner shows while the text is read, then the amount, date and shop fill in, and the category when the shop is known. Scan the same receipt on Android: both give the same amount, date and shop.
@@ -233,7 +233,8 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 - [ ] **Permissions.** The first `tasca://voice` asks for speech recognition, then for the microphone, with the texts from `Info.plist`.
 - [ ] **Listening.** A dialog "Listening…" shows `Es. "15 euro pranzo"`, then the words as you speak. Say "3 euro e 50 caffè" and stop talking. After about a second and a half the dialog closes, and the keypad shows 3,50 € in Caffè.
 - [ ] **Done and Cancel.** Done uses what was heard so far. Cancel closes the dialog and changes nothing. Saying nothing for 8 seconds closes the dialog and changes nothing.
-- [ ] **Refused.** Refuse the speech permission in Settings > Tasca. `tasca://voice` then opens the empty keypad, as Android does when no recognizer is installed.
+- [ ] **Refused.** Refuse the speech permission in Settings > Tasca. `tasca://voice` then opens the empty keypad with "Voice needs the microphone and speech recognition: allow them in Settings" over it, and its Settings opens Tasca's page in the Settings app. Do the same with the microphone permission.
+- [ ] **Microphone in use.** During a phone or FaceTime call, `tasca://voice` opens the empty keypad with "The microphone is in use, as during a call: try again later", and Tasca stays open.
 
 ### Excel import and export
 

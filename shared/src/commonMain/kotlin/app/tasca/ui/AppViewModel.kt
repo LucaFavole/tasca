@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -706,6 +707,14 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     /** A sentence heard by the voice button, read by the keypad when it opens. */
     var spoken: Spoken? = null
 
+    /** Shows [m] once the screens are there to show it: voice entry from a widget can fail before the app has drawn. */
+    fun sayOnceShown(m: Message) {
+        viewModelScope.launch {
+            messages.subscriptionCount.first { it > 0 }
+            messages.emit(m)
+        }
+    }
+
     suspend fun prepareSpoken(text: String) {
         spoken = withContext(Dispatchers.IO) { SpokenParser.parse(text, dao.categories(), today()) }
     }
@@ -792,6 +801,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
 
     /** [write] returns false when the user backed out of saving. */
     fun exportExcel(write: suspend (ByteArray) -> Boolean) = io {
+        // The default accounts by code, which a restore keeps, not by id; one deleted since counts as none, as on the phone.
+        val accounts = dao.accounts().filter { !it.deleted }
+        fun code(id: Long?) = accounts.firstOrNull { it.id == id }?.code.orEmpty()
         val settings = mapOf(
             "currency" to _currency.value, "theme" to _theme.value.name, "colors" to _colors.value.name, "taxRate" to taxRatePct.toString(),
             "reminder" to _reminder.value.toString(), "reminderMinutes" to _reminderMinutes.value.toString(),
@@ -802,6 +814,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             "pillarTargetPlanned" to _pillarTargets.value.planned.encode(),
             "pillarMargins" to PillarTargets.TARGETED.joinToString(",") { _pillarTargets.value.margin(it).toString() },
             "pillarAlerts" to _pillarAlerts.value.toString(),
+            "rent" to _rentChoice.value.encode(dao.categories()),
+            "defaultExpenseAccount" to code(_defaultAccounts.value.expense),
+            "defaultIncomeAccount" to code(_defaultAccounts.value.income),
         )
         val book = ledger.exportBook(_currency.value, settings)
         if (write(Xlsx.write(book))) say("Exported ${book.take(3).sumOf { it.rows.size - 2 }} transactions, with accounts, regular payments, budgets, goals and settings")
@@ -831,6 +846,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             ),
         )
         settings["pillarAlerts"]?.toBooleanStrictOrNull()?.let(::setPillarAlerts)
+        // The rent category by name and the default accounts by code, among those the restore has just made here.
+        settings["rent"]?.let { RentChoice.decode(it, dao.categories()) }?.let(::setRentChoice)
+        val accounts = dao.accounts().filter { !it.deleted }
+        for ((kind, key) in listOf(TxnKind.EXPENSE to "defaultExpenseAccount", TxnKind.INCOME to "defaultIncomeAccount")) {
+            settings[key]?.let { code -> accounts.firstOrNull { it.code == code } }?.let { setDefaultAccount(kind, it.id) }
+        }
     }
 
     fun exportFileName(): String = "tasca_${today()}.xlsx"

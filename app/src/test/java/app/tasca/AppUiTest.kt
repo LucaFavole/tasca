@@ -39,6 +39,7 @@ import kotlinx.datetime.minus
 import androidx.compose.ui.test.hasContentDescription
 import app.tasca.data.CategoryKind
 import app.tasca.ui.Settings
+import app.tasca.ui.VoiceFailure
 import app.tasca.ui.get
 import kotlinx.datetime.yearMonth
 import androidx.lifecycle.Lifecycle
@@ -623,6 +624,16 @@ class RecapHeldByQuickAddTest {
                 compose.waitForIdle()
                 assertTrue("the recap opened beneath voice entry", compose.onAllNodes(hasContentDescription("Close recap")).fetchSemanticsNodes().isEmpty())
             }
+        }
+    }
+
+    @Test fun voiceWithNoSpeechRecognizerSaysSoOverTheKeypad() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        // Starting an activity that nothing on the phone handles then fails, as on a phone with no speech recognizer.
+        shadowOf(app).checkActivities(true)
+        ActivityScenario.launch<MainActivity>(shadowOf(QuickAdd.VOICE.pending(app)).savedIntent).use {
+            compose.waitUntilAtLeastOneExists(hasText("New transaction"), 30_000)
+            compose.waitUntilAtLeastOneExists(hasText(VoiceFailure.UNAVAILABLE.message), 30_000)
         }
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.tasca.ui.Message
+import app.tasca.ui.VoiceFailure
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -23,10 +25,13 @@ import platform.AVFAudio.AVAudioSessionModeMeasurement
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
 import platform.AVFAudio.setActive
 import platform.Foundation.NSLocale
+import platform.Foundation.NSURL
 import platform.Speech.SFSpeechAudioBufferRecognitionRequest
 import platform.Speech.SFSpeechRecognitionTask
 import platform.Speech.SFSpeechRecognizer
 import platform.Speech.SFSpeechRecognizerAuthorizationStatus
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
@@ -42,35 +47,49 @@ internal object Voice {
     private var heard by mutableStateOf<String?>(null)
     private var finish: ((deliver: Boolean) -> Unit)? = null
 
-    // To verify on a Mac: "3 euro e 50 caffè" opens the keypad with 3,50 € in Caffè; a refused permission opens the empty keypad.
-    fun listen(onHeard: (String) -> Unit, onUnavailable: () -> Unit) {
+    // To verify on a Mac: "3 euro e 50 caffè" opens the keypad with 3,50 € in Caffè. A refused permission, or voice
+    // started during a call, opens the empty keypad with a line saying why; the refused one's Settings opens Tasca's page.
+    /** Listens, and hands [onHeard] what was said; [onUnavailable] gets the line to show when it can't listen. */
+    fun listen(onHeard: (String) -> Unit, onUnavailable: (Message) -> Unit) {
         if (heard != null) return
+        val refused = Message(VoiceFailure.REFUSED.message, "Settings", long = true) {
+            UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), options = emptyMap<Any?, Any>(), completionHandler = null)
+        }
         SFSpeechRecognizer.requestAuthorization { status ->
             onMain {
-                if (status != SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusAuthorized) return@onMain onUnavailable()
+                if (status != SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusAuthorized) return@onMain onUnavailable(refused)
                 AVAudioApplication.requestRecordPermissionWithCompletionHandler { granted ->
-                    onMain { if (granted) start(onHeard, onUnavailable) else onUnavailable() }
+                    onMain { if (granted) start(onHeard) { onUnavailable(Message(it.message)) } else onUnavailable(refused) }
                 }
             }
         }
     }
 
-    private fun start(onHeard: (String) -> Unit, onUnavailable: () -> Unit) {
+    private fun start(onHeard: (String) -> Unit, onUnavailable: (VoiceFailure) -> Unit) {
         val recognizer = SFSpeechRecognizer(locale = NSLocale(localeIdentifier = "it-IT"))
-        if (!recognizer.isAvailable()) return onUnavailable()
+        if (!recognizer.isAvailable()) return onUnavailable(VoiceFailure.UNAVAILABLE)
         val audio = AVAudioSession.sharedInstance()
-        audio.setCategory(AVAudioSessionCategoryRecord, mode = AVAudioSessionModeMeasurement, options = AVAudioSessionCategoryOptionDuckOthers, error = null)
-        audio.setActive(true, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null)
+        val release = { audio.setActive(false, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null) }
+        // Another app holding the microphone, as during a call, refuses the session or leaves the input with no format,
+        // and a tap on an input of 0 Hz or no channels raises an exception that closes the app.
+        val ready = audio.setCategory(AVAudioSessionCategoryRecord, mode = AVAudioSessionModeMeasurement, options = AVAudioSessionCategoryOptionDuckOthers, error = null) &&
+            audio.setActive(true, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null)
         val engine = AVAudioEngine()
+        val input = if (ready) engine.inputNode else null
+        val format = input?.outputFormatForBus(0u)?.takeIf { it.sampleRate > 0.0 && it.channelCount > 0u }
+        if (input == null || format == null) {
+            release()
+            return onUnavailable(VoiceFailure.MICROPHONE_BUSY)
+        }
         val request = SFSpeechAudioBufferRecognitionRequest().apply { shouldReportPartialResults = true }
-        val input = engine.inputNode
-        input.installTapOnBus(0u, bufferSize = 1024u, format = input.outputFormatForBus(0u)) { buffer, _ ->
+        input.installTapOnBus(0u, bufferSize = 1024u, format = format) { buffer, _ ->
             buffer?.let { request.appendAudioPCMBuffer(it) }
         }
         engine.prepare()
         if (!engine.startAndReturnError(null)) {
             input.removeTapOnBus(0u)
-            return onUnavailable()
+            release()
+            return onUnavailable(VoiceFailure.MICROPHONE_BUSY)
         }
 
         var task: SFSpeechRecognitionTask? = null
@@ -82,7 +101,7 @@ internal object Voice {
                 input.removeTapOnBus(0u)
                 request.endAudio()
                 task?.cancel()
-                audio.setActive(false, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null)
+                release()
                 heard = null
                 finish = null
                 if (deliver && text.isNotBlank()) onHeard(text.trim())

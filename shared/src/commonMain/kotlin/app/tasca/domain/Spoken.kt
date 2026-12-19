@@ -19,13 +19,33 @@ fun guessCategory(words: List<String>, candidates: List<Category>): Category? {
 }
 
 object SpokenParser {
-    private val INCOME = listOf("entrat", "ricevut", "incass", "guadagn", "stipend", "income", "received", "salary")
+    private val INCOME = listOf("ricevut", "incass", "guadagn", "stipend", "income", "received", "salary")
     private val FILLER = setOf(
         "euro", "euros", "eur", "€", "e", "di", "per", "il", "la", "lo", "un", "una", "ho", "speso", "spesi", "pagato",
-        "ricevuto", "ricevuti", "entrata", "oggi", "ieri", "altroieri", "l'altro", "spent", "paid", "for", "on", "today", "yesterday",
+        "ricevuto", "ricevuti", "oggi", "ieri", "altroieri", "l'altro", "spent", "paid", "for", "on", "today", "yesterday",
     )
-    private val CENTS = Regex("""(\d+)\s*(?:euro|€)\s*e\s*(\d{1,2})\b""")
     private val NUMBER = Regex("""\d[\d.,]*""")
+    private val EURO_AFTER = Regex("""^\s*euro\b""")
+    private val CENTS_AFTER = Regex("""^\s*euro\s+e\s+(\d{1,2})\b""")
+    private val EURO_BEFORE = Regex("""\beuro\s*$""")
+
+    /**
+     * The amount said in [t] and the part of [t] that says it: the number just before "euro", with the cents said
+     * after it as in "3 euro e 5", else the number just after "euro", else the first number. "2 pizze 18 euro" is 18 €.
+     */
+    private fun amount(t: String): Pair<Long, IntRange>? {
+        val numbers = NUMBER.findAll(t).toList()
+        for (n in numbers) {
+            val after = t.substring(n.range.last + 1)
+            if (!EURO_AFTER.containsMatchIn(after)) continue
+            val euros = Money.parse(n.value) ?: continue
+            val cents = CENTS_AFTER.find(after)?.takeIf { euros % 100 == 0L }
+                ?: return euros to n.range
+            return euros + cents.groupValues[1].toLong() to n.range.first..n.range.last + 1 + cents.range.last
+        }
+        val afterEuro = numbers.filter { EURO_BEFORE.containsMatchIn(t.substring(0, it.range.first)) }
+        return (afterEuro + numbers).firstNotNullOfOrNull { n -> Money.parse(n.value)?.let { it to n.range } }
+    }
 
     fun parse(text: String, categories: List<Category>, today: LocalDate): Spoken {
         val t = text.lowercase().replace("€", " euro ").trim()
@@ -33,10 +53,8 @@ object SpokenParser {
         val kind = if (INCOME.any { k -> words.any { it.startsWith(k) } }) TxnKind.INCOME else TxnKind.EXPENSE
         val catKind = if (kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
 
-        val cents = CENTS.find(t)
-        val amount = cents?.let { it.groupValues[1].toLong() * 100 + it.groupValues[2].padEnd(2, '0').toLong() }
-            ?: NUMBER.find(t)?.value?.let(Money::parse)
-        val withoutAmount = (cents?.let { t.removeRange(it.range) } ?: NUMBER.replaceFirst(t, " "))
+        val amount = amount(t)
+        val withoutAmount = amount?.let { t.replaceRange(it.second, " ") } ?: t
 
         val ofKind = categories.filter { it.kind == catKind }
         val category = guessCategory(words, ofKind)
@@ -47,6 +65,6 @@ object SpokenParser {
             else -> today
         }
         val note = withoutAmount.split(Regex("""\s+""")).filter { it.isNotBlank() && it !in FILLER }.joinToString(" ")
-        return Spoken(amount, kind, category?.id, note, date)
+        return Spoken(amount?.first, kind, category?.id, note, date)
     }
 }

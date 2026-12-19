@@ -14,6 +14,7 @@ import app.tasca.io.toByteArray
 import app.tasca.io.toNSData
 import app.tasca.ui.NotificationAsk
 import app.tasca.ui.Platform
+import app.tasca.ui.ScanFailure
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
@@ -66,10 +67,11 @@ internal object IosPlatform : Platform {
     }
 
     @Composable
-    override fun rememberReceiptScanner(onStart: () -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit {
+    override fun rememberReceiptScanner(onStart: () -> Unit, onFailed: (ScanFailure) -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit {
         val start by rememberUpdatedState(onStart)
+        val failed by rememberUpdatedState(onFailed)
         val result by rememberUpdatedState(onResult)
-        return remember { { ReceiptCamera.scan(onStart = { start() }, onResult = { result(it) }) } }
+        return remember { { ReceiptCamera.scan(onStart = { start() }, onFailed = { failed(it) }, onResult = { result(it) }) } }
     }
 
     // To verify on a Mac: the picker offers .xlsx files from Files and iCloud Drive, and importing one works as on Android.
@@ -162,13 +164,17 @@ private object ReceiptCamera {
     private var delegate: CameraDelegate? = null
 
     // To verify on a Mac: the camera opens, and a scanned receipt fills amount, date and shop as on Android.
-    fun scan(onStart: () -> Unit, onResult: (ReceiptScan?) -> Unit) {
-        if (!VNDocumentCameraViewController.supported) return onResult(null)
+    fun scan(onStart: () -> Unit, onFailed: (ScanFailure) -> Unit, onResult: (ReceiptScan?) -> Unit) {
+        if (!VNDocumentCameraViewController.supported) return onFailed(ScanFailure.NO_CAMERA)
         val camera = VNDocumentCameraViewController()
-        val listener = CameraDelegate { scan ->
+        val listener = CameraDelegate { scan, failed ->
             delegate = null
             camera.dismissViewControllerAnimated(true, completion = null)
-            if (scan == null || scan.pageCount == 0uL) onResult(null) else read(scan.imageOfPageAtIndex(0u), onResult)
+            when {
+                failed -> onFailed(ScanFailure.UNREADABLE)
+                scan == null || scan.pageCount == 0uL -> onResult(null)
+                else -> read(scan.imageOfPageAtIndex(0u), onFailed, onResult)
+            }
         }
         delegate = listener
         camera.delegate = listener
@@ -177,15 +183,15 @@ private object ReceiptCamera {
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    private fun read(image: UIImage, onResult: (ReceiptScan?) -> Unit) {
-        val cgImage = image.CGImage ?: return onResult(null)
+    private fun read(image: UIImage, onFailed: (ScanFailure) -> Unit, onResult: (ReceiptScan?) -> Unit) {
+        val cgImage = image.CGImage ?: return onFailed(ScanFailure.UNREADABLE)
         val width = CGImageGetWidth(cgImage).toDouble()
         val height = CGImageGetHeight(cgImage).toDouble()
         var answered = false
         val answer = { scan: ReceiptScan? ->
             if (!answered) {
                 answered = true
-                dispatch_async(dispatch_get_main_queue()) { onResult(scan) }
+                dispatch_async(dispatch_get_main_queue()) { if (scan == null) onFailed(ScanFailure.UNREADABLE) else onResult(scan) }
             }
         }
         val request = VNRecognizeTextRequest { done, error ->
@@ -211,11 +217,12 @@ private fun VNRecognizedTextObservation.line(width: Double, height: Double): Ocr
     }
 }
 
-private class CameraDelegate(private val done: (VNDocumentCameraScan?) -> Unit) : NSObject(), VNDocumentCameraViewControllerDelegateProtocol {
+/** Gets the scan, or null and whether the camera failed rather than being cancelled. */
+private class CameraDelegate(private val done: (scan: VNDocumentCameraScan?, failed: Boolean) -> Unit) : NSObject(), VNDocumentCameraViewControllerDelegateProtocol {
     override fun documentCameraViewController(controller: VNDocumentCameraViewController, didFinishWithScan: VNDocumentCameraScan) =
-        done(didFinishWithScan)
+        done(didFinishWithScan, false)
 
-    override fun documentCameraViewController(controller: VNDocumentCameraViewController, didFailWithError: NSError) = done(null)
+    override fun documentCameraViewController(controller: VNDocumentCameraViewController, didFailWithError: NSError) = done(null, true)
 
-    override fun documentCameraViewControllerDidCancel(controller: VNDocumentCameraViewController) = done(null)
+    override fun documentCameraViewControllerDidCancel(controller: VNDocumentCameraViewController) = done(null, false)
 }

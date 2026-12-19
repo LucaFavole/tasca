@@ -36,6 +36,22 @@ class SpokenTest {
         assertEquals(350L, parse("3 euro e 50 caffè").amountCents)
         assertEquals(2L, parse("3 euro e 50 caffè").categoryId)
         assertEquals(1200L, parse("12 € cinema").amountCents)
+        assertEquals(305L, parse("3 euro e 5").amountCents)
+        assertEquals(120_050L, parse("1.200 euro e 50").amountCents)
+    }
+
+    @Test fun theNumberSaidWithEuroIsTheAmountAndTheOtherStaysInTheNote() {
+        val s = parse("2 pizze 18 euro")
+        assertEquals(1800L, s.amountCents)
+        assertEquals("2 pizze", s.note)
+        assertEquals(1800L, parse("2 pizze € 18").amountCents)
+    }
+
+    @Test fun entrataIsATicketNotIncome() {
+        val s = parse("entrata museo 12 euro")
+        assertEquals(1200L, s.amountCents)
+        assertEquals(TxnKind.EXPENSE, s.kind)
+        assertEquals("entrata museo", s.note)
     }
 
     @Test fun incomeAndYesterday() {

@@ -35,6 +35,7 @@ import app.tasca.ui.AppViewModel
 import app.tasca.ui.NotificationAsk
 import app.tasca.ui.Platform
 import app.tasca.ui.Prefs
+import app.tasca.ui.ScanFailure
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import java.io.File
@@ -58,7 +59,8 @@ internal const val PHONE_HEIGHT = 1828
 internal const val FAKE_VERSION = "9.8.7"
 
 /**
- * A phone with no camera and no files, whose settings allow notifications while [notificationsAllowed] is true. It
+ * A phone with no files, whose camera fails a receipt scan with [scanFailure] or, while that is null, shows and is
+ * cancelled at once, and whose settings allow notifications while [notificationsAllowed] is true. It
  * counts the questions about notifications and the visits to its notification settings. The user refuses each
  * question at once, or, when the phone [grantsWhenAsked], allows notifications a moment later, as from a dialog.
  */
@@ -68,8 +70,16 @@ internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, pri
     /** How many times the app read notifications as blocked while a question was open, before its answer. */
     @Volatile var blockedWhileAsking = 0
     @Volatile private var asking = false
+    @Volatile var scanFailure: ScanFailure? = null
 
-    @Composable override fun rememberReceiptScanner(onStart: () -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit = {}
+    @Composable override fun rememberReceiptScanner(onStart: () -> Unit, onFailed: (ScanFailure) -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit = {
+        val failure = scanFailure
+        if (failure != null) onFailed(failure)
+        else {
+            onStart()
+            onResult(null)
+        }
+    }
     @Composable override fun rememberImportPicker(onPicked: (read: () -> ByteArray) -> Unit): () -> Unit = {}
     @Composable override fun rememberExportPicker(onPicked: (write: suspend (ByteArray) -> Boolean) -> Unit): (String) -> Unit = {}
     @Composable override fun rememberNotificationAsk(onAnswer: () -> Unit): NotificationAsk {
@@ -100,7 +110,7 @@ internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, pri
     override val version = FAKE_VERSION
 }
 
-/** A phone with no camera, no files and notifications allowed. */
+/** A phone whose receipt scans are cancelled, with no files and notifications allowed. */
 internal val NoPlatform: Platform = FakePhone()
 
 /** Settings in a fresh folder of their own. */

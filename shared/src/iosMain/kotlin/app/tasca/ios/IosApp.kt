@@ -139,7 +139,10 @@ object IosApp {
                         openRoute.value = "txn"
                     }
                 },
-                onUnavailable = { openRoute.value = "txn" },
+                onUnavailable = { why ->
+                    openRoute.value = "txn"
+                    model.sayOnceShown(why)
+                },
             )
         }
     }

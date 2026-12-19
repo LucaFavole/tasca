@@ -26,9 +26,11 @@ import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
+import app.tasca.ui.Message
 import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
+import app.tasca.ui.VoiceFailure
 import app.tasca.ui.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -188,6 +190,7 @@ class MainActivity : ComponentActivity() {
             } catch (_: ActivityNotFoundException) {
                 listening = false
                 openRoute.value = "txn"
+                vm.sayOnceShown(Message(VoiceFailure.UNAVAILABLE.message))
             }
         }
     }
