@@ -1,7 +1,7 @@
 import XCTest
 
-/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses
-/// notifications, opens each tab, then hides the amounts.
+/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses speech
+/// recognition and notifications, types a note with the keyboard up, opens each tab, then hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 /// The helpers they use are in UITestSupport/TascaTestCase.swift, shared with the full check's tests.
@@ -53,12 +53,12 @@ final class TascaUITests: TascaTestCase {
         expectNetWorthPage("tasca://networth after the app was closed")
         shot("06c-cold-networth")
 
-        // The simulator has no microphone, so after the permissions the app may fall back to the keypad, as on refusal.
+        // Allowed, listening on a simulator, which has no microphone, may end with nothing heard, and then the app stays
+        // on Home, as a phone does; refused, it always falls back to the keypad.
         app.terminate()
         follow("tasca://voice")
-        allow()
-        allow()
-        XCTAssertTrue(found("Listening…") || found("New transaction"), "tasca://voice shows Listening… or falls back to the keypad")
+        XCTAssertTrue(refuse(within: 15), "tasca://voice asks for speech recognition")
+        expect("New transaction", "tasca://voice with speech recognition refused falls back to the keypad")
         shot("07-cold-voice")
     }
 
