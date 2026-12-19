@@ -150,8 +150,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     ).state(null)
 
     /**
-     * Today, as Home last saw it ([newDay]): the month Home starts on and goes back to, and the one before it, which the
-     * month recap is about.
+     * Today, as the app last saw it ([newDay]): the month Home, Stats and the budgets start on, and the one before it,
+     * which the month recap is about.
      */
     private val recapDay = MutableStateFlow(today())
 
@@ -301,8 +301,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     }.state(false)
 
     /**
-     * Tells Home what day it is, each time it comes back. When the month has changed, Home's month moves to the new
-     * one where Home, or the search that widened it, was on the old one; a period picked by hand stays.
+     * Tells the app what day it is, each time it or Home comes back. When the month has changed, Home's month moves to
+     * the new one where Home, or the search that widened it, was on the old one, and so does the month picked in
+     * Stats; Stats' last few months move on by one. A period or range picked by hand stays.
      */
     fun newDay(day: LocalDate = today()) {
         val old = Period.of(PeriodKind.MONTH, recapDay.value)
@@ -310,6 +311,8 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         if (new != old) {
             if (homePeriod.value == old) homePeriod.value = new
             if (periodBeforeSearch == old) periodBeforeSearch = new
+            statsRange.value.preset?.let { statsRange.value = StatsRange.last(it, day.yearMonth) }
+            if (statsMonth.value == recapDay.value.yearMonth) statsMonth.value = day.yearMonth
         }
         recapDay.value = day
     }
@@ -379,11 +382,12 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         .flatMapLatest { (acc, p) -> dao.monthTotals(p.start, p.end, acc) }
         .state(emptyList())
 
-    val monthBudgetSpend = selectedAccount
-        .flatMapLatest { acc ->
-            val p = Period.of(PeriodKind.MONTH)
-            dao.categoryTotals(TxnKind.EXPENSE, p.start, p.end, acc)
-        }
+    /** The month the app is in, as [newDay] last said. */
+    private val currentMonth = recapDay.map { it.yearMonth }.distinctUntilChanged()
+
+    /** What each category cost this month on every account, for the budgets, which count all spending. */
+    val monthBudgetSpend = currentMonth
+        .flatMapLatest { m -> dao.categoryTotals(TxnKind.EXPENSE, m.firstDay, m.lastDay, null) }
         .state(emptyList())
 
     /** The daily net worth points, oldest first, for the chart in Stats. */
@@ -498,9 +502,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
         .flatMapLatest { (acc, r) -> dao.monthTotals(r.from.firstDay, r.to.lastDay, acc) }
         .state(emptyList())
 
-    val insights = combine(selectedAccount, statsRange, ::Pair)
-        .flatMapLatest { (acc, r) ->
-            val now = today().yearMonth
+    val insights = combine(selectedAccount, statsRange, recapDay, ::Triple)
+        .flatMapLatest { (acc, r, day) ->
+            val now = day.yearMonth
             val from = minOf(r.from, now).firstDay
             val to = maxOf(r.to, now).lastDay
             combine(
@@ -511,7 +515,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
             ) { months, cats, balances, holdings ->
                 val liquid = if (acc == null) balances.sumOf { it.balanceCents } - holdings.sumOf { it.investedCents } else null
                 InsightsCalc.compute(
-                    today(), r.completeMonths(now),
+                    day, r.completeMonths(now),
                     months.filter { it.kind == TxnKind.INCOME }.associate { it.month to it.totalCents },
                     months.filter { it.kind == TxnKind.EXPENSE }.associate { it.month to it.totalCents },
                     cats, liquid,
@@ -524,9 +528,9 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     val statsMonth = MutableStateFlow(today().yearMonth)
 
     /** What each category cost in each month of the Stats range and of [historyMonths]. */
-    val statsCategories = combine(selectedAccount, statsRange, ::Pair)
-        .flatMapLatest { (acc, r) ->
-            val history = historyMonths()
+    val statsCategories = combine(selectedAccount, statsRange, currentMonth, ::Triple)
+        .flatMapLatest { (acc, r, month) ->
+            val history = historyMonths(month.firstDay)
             dao.categoryMonths(minOf(r.from, history.first()).firstDay, maxOf(r.to, history.last()).lastDay, acc)
         }
         .state(emptyList())
@@ -750,7 +754,7 @@ class AppViewModel(private val ledger: Ledger, private val settings: Settings) :
     fun deleteCategory(id: Long, replacement: Long?) = io { ledger.deleteCategory(id, replacement) }
 
     fun saveRecurring(r: Recurring) = io {
-        dao.upsertRecurring(r)
+        ledger.saveRecurring(r)
         val n = ledger.postDueRecurring()
         if (n > 0) say("Recorded $n payment${if (n == 1) "" else "s"} due up to today")
     }

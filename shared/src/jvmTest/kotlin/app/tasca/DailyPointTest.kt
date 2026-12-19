@@ -1,9 +1,14 @@
 package app.tasca
 
 import app.tasca.data.Account
+import app.tasca.data.Category
+import app.tasca.data.CategoryKind
 import app.tasca.data.Holding
 import app.tasca.data.NetWorth
 import app.tasca.data.Quote
+import app.tasca.data.Recurring
+import app.tasca.data.TxnKind
+import app.tasca.domain.Frequency
 import app.tasca.io.HttpResponse
 import app.tasca.ui.DailyPoint
 import app.tasca.ui.PointTries
@@ -24,6 +29,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -179,6 +186,20 @@ class DailyPointTest {
         assertEquals(emptyList(), asked)
         assertNull(settings.current().pointTries)
         assertEquals(listOf(NetWorth(5_000, 0, 0)), figures())
+    }
+
+    @Test fun comingBackPostsThePaymentDueTodayBeforeThePoint() = runTest {
+        val main = ledger.saveAccount(Account(name = "Main", color = 0, initialCents = 5_000))
+        val rent = ledger.dao.upsertCategory(Category(name = "Rent", kind = CategoryKind.EXPENSE, color = 0, icon = "home"))
+        ledger.dao.upsertRecurring(Recurring(
+            name = "Rent", kind = TxnKind.EXPENSE, amountCents = 1_000, accountId = main, categoryId = rent,
+            frequency = Frequency.MONTHLY, startDate = day,
+        ))
+
+        DailyPoint.afterOpen(ledger, settings, Duration.ZERO, object : Clock { override fun now() = at(8) }, TimeZone.UTC)
+
+        assertEquals(listOf(day), ledger.dao.allTxns().map { it.date })
+        assertEquals(listOf(NetWorth(4_000, 0, 0)), figures())
     }
 
     @Test fun aTakeAfterMidnightBelongsToTheNewDay() = runTest {

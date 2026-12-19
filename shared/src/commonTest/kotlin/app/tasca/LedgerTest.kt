@@ -92,6 +92,23 @@ class LedgerTest {
         assertEquals(listOf(LocalDate(2026, 10, 15), LocalDate(2026, 9, 15), LocalDate(2026, 8, 15)), dao.allTxns().map { it.date }.sortedDescending())
     }
 
+    @Test fun anEditSavedAfterAPaymentPostedMeanwhileNeverPostsItAgain() = runTest {
+        ledger.ensureSeeded()
+        val main = dao.accounts().single().id
+        val id = dao.upsertRecurring(Recurring(
+            name = "Affitto", kind = TxnKind.EXPENSE, amountCents = 1_000, accountId = main, categoryId = expenseCategory("Casa"),
+            frequency = Frequency.MONTHLY, startDate = LocalDate(2026, 10, 15),
+        ))
+        ledger.postDueRecurring(LocalDate(2026, 10, 15))
+        val opened = dao.recurring(id)!!
+        // The edit screen stays open until the app comes back on the day the next payment is due.
+        assertEquals(1, ledger.postDueRecurring(LocalDate(2026, 11, 15)))
+        ledger.saveRecurring(opened.copy(amountCents = 1_200))
+        assertEquals(0, ledger.postDueRecurring(LocalDate(2026, 11, 15)))
+        assertEquals(listOf(1_000L, 1_000L), dao.allTxns().map { it.amountCents })
+        assertEquals(LocalDate(2026, 12, 15), dao.recurring(id)!!.nextDate)
+    }
+
     @Test fun deletingAnAccountInUseHidesItAndPausesItsPayments() = runTest {
         ledger.ensureSeeded()
         val unused = ledger.saveAccount(Account(name = "Vuoto", color = 0))

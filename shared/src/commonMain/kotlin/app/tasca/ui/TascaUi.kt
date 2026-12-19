@@ -136,9 +136,13 @@ fun TascaUi(vm: AppViewModel, platform: Platform, openRoute: MutableState<String
     val colors by vm.colors.collectAsStateWithLifecycle()
     val amountsHidden by vm.amountsHidden.collectAsStateWithLifecycle()
     val vibration by vm.vibration.collectAsStateWithLifecycle()
-    // Read again when the app comes back, as the phone's setting may have changed meanwhile.
+    // Read again when the app comes back, as the phone's setting may have changed meanwhile. The day may have changed
+    // too, on whatever screen the app comes back to: Stats and the budgets move to a new month as Home does.
     var resumes by remember { mutableIntStateOf(0) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        resumes++
+        vm.newDay()
+    }
     val reduceMotion = key(resumes) { systemReducesMotion() }
     TascaTheme(theme, colors) {
         CompositionLocalProvider(
