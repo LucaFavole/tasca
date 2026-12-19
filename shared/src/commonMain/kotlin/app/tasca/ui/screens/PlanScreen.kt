@@ -290,7 +290,7 @@ fun EditRecurringScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 }
                 Switch(active, { active = it })
             }
-            if (draft.date < today() && original == null) {
+            if (draft.date < today() && id == null) {
                 Text(
                     "The start date is in the past: occurrences up to today are added right away.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,

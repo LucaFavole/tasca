@@ -341,10 +341,11 @@ private fun AccountDialog(
     var color by rememberSaveable { mutableStateOf(current?.color ?: Palette.at(0)) }
     var icon by rememberSaveable { mutableStateOf(current?.icon ?: "wallet") }
     val cashOnly = investedCents > 0
+    // The balance the field was filled with. Left as it is, it corrects nothing, even after a regular payment was recorded
+    // while the dialog was open.
+    val filledWith = rememberSaveable { current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: "" }
     // A value with its cursor, so that the sign key can keep the cursor after the sign.
-    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(current?.let { Money.plain(it.balanceCents - investedCents).replace('.', ',') } ?: ""))
-    }
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(filledWith)) }
     val balance = field.text
     var styling by rememberSaveable { mutableStateOf(current == null) }
     // Below zero for a card that owes money; empty keeps the balance, or starts a new account at zero.
@@ -397,7 +398,7 @@ private fun AccountDialog(
                     return@TextButton
                 }
                 val base = current?.toAccount() ?: Account(name = "", color = color)
-                onSave(base.copy(name = name.trim(), color = color, icon = icon), entered)
+                onSave(base.copy(name = name.trim(), color = color, icon = icon), entered.takeIf { balance != filledWith })
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

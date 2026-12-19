@@ -14,6 +14,7 @@ import app.tasca.ui.LocalReduceMotion
 import app.tasca.ui.components.rememberHaptics
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -523,11 +524,15 @@ fun ChipRow(items: List<Pair<Long, String>>, selected: Long?, disabled: Long? = 
     val index = items.indexOfFirst { it.first == selected }
     LaunchedEffect(index) {
         if (index < 0) return@LaunchedEffect
-        // Once the row has laid the chip out, so one already in view stays where it is.
+        // Once the row has laid the chip out: one in view stays where it is, one cut off moves only as far as it is
+        // hidden, and one out of sight is brought in.
         val info = snapshotFlow { state.layoutInfo }.first { it.totalItemsCount > index }
         val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
-        val whole = shown != null && shown.offset >= info.viewportStartOffset && shown.offset + shown.size <= info.viewportEndOffset
-        if (!whole) state.scrollToItem(index)
+        when {
+            shown == null -> state.scrollToItem(index)
+            shown.offset < info.viewportStartOffset -> state.scrollBy((shown.offset - info.viewportStartOffset).toFloat())
+            shown.offset + shown.size > info.viewportEndOffset -> state.scrollBy((shown.offset + shown.size - info.viewportEndOffset).toFloat())
+        }
     }
     androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(items.size) { i ->

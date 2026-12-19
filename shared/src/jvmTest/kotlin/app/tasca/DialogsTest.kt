@@ -49,6 +49,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 /**
@@ -196,5 +197,22 @@ class DialogsTest {
         onNode(hasClickAction() and hasText("Sell") and hasAnyAncestor(isDialog())).performClick()
         onNodeWithText("Enter the shares").performScrollTo().assertIsDisplayed()
         png("sell-largest-text")
+    }
+
+    @Test fun aBalanceLeftAsItIsCorrectsNothingWhenAPaymentIsRecordedMeanwhile() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val main = runBlocking { ledger.dao.accounts().first() }
+        fun stored() = runBlocking { ledger.dao.accounts().first { it.id == main.id } }
+        show { AccountsScreen(vm, PaddingValues(), {}, {}, {}, {}) }
+        waitFor(main.name)
+        onNode(hasClickAction() and hasText(main.name)).performClick()
+        waitFor("Current balance")
+        val before = vm.balances.value.first { it.id == main.id }.balanceCents
+        // As a regular payment recorded when the app comes back, with the dialog still open.
+        record(expense())
+        waitUntil(timeoutMillis = 5_000) { vm.balances.value.first { it.id == main.id }.balanceCents == before - 1_250 }
+        onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("Everyday")
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { stored().name == "Everyday" }
+        assertEquals(main.initialCents, stored().initialCents, "the payment still counts")
     }
 }
