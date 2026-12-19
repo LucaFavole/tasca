@@ -38,7 +38,7 @@ id	check	tests	name
 6.1	covered	TascaUITests/testLinksWhileOpen TascaUITests/testLinksFromAClosedApp	tasca://add, with Tasca in the background and after a force-quit
 6.2	covered	TascaUITests/testLinksWhileOpen	tasca://open
 6.3	covered	TascaUITests/testLinksWhileOpen TascaUITests/testLinksFromAClosedApp	tasca://networth
-7.1	covered		Import the demo file through Files, twice
+7.1	covered	HistoryTests/test1ImportTwice	Import the demo file through Files, twice
 7.2	stand-in		Month recap: opening, pages, confetti, the three ways to close
 7.3	covered		Net worth chart: the finger's readout, the ranges, the chips
 7.4	covered		A trade's fee, and none when the field is empty
