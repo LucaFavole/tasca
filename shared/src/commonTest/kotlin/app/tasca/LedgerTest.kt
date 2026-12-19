@@ -2,6 +2,7 @@ package app.tasca
 
 import app.tasca.data.Account
 import app.tasca.data.Budget
+import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Closing
 import app.tasca.data.Defaults
@@ -10,16 +11,19 @@ import app.tasca.data.FundProfile
 import app.tasca.data.LookThrough
 import app.tasca.data.Holding
 import app.tasca.data.Recurring
+import app.tasca.data.TradeRole
 import app.tasca.data.Txn
 import app.tasca.data.TxnKind
 import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
+import app.tasca.domain.Pillars
 import app.tasca.domain.TradeSide
 import app.tasca.io.AccountSheetRow
 import app.tasca.io.Config
 import app.tasca.io.FundSheetRow
 import app.tasca.io.LedgerSheets
 import app.tasca.io.ParsedWorkbook
+import app.tasca.io.RecurringSheetRow
 import app.tasca.io.SheetRow
 import app.tasca.io.Xlsx
 import kotlinx.coroutines.flow.first
@@ -217,6 +221,111 @@ class LedgerTest {
             booked,
         )
         assertTrue(dao.categories().map { it.name }.containsAll(listOf("Commissioni", "Tasse", "Plusvalenze")))
+        assertEquals(
+            mapOf("Commissioni" to TradeRole.FEES, "Tasse" to TradeRole.TAX),
+            dao.categories().filter { it.trade != null }.associate { it.name to it.trade },
+        )
+    }
+
+    @Test fun tradesBookIntoTheirOwnCategoriesAndLeaveTheUsersAlone() = runTest {
+        ledger.ensureSeeded()
+        val main = dao.accounts().single().id
+        val own = dao.upsertCategory(Category(name = "Commissioni", kind = CategoryKind.EXPENSE, color = 0, icon = "other"))
+        dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = 200, date = day, accountId = main, categoryId = own, note = "Canone conto"))
+        dao.upsertHolding(Holding(accountId = main, symbol = "SPYY.DE", name = "SPDR ACWI", quantity = 10.0, investedCents = 150_000))
+        val holding = dao.holdings().single().id
+
+        ledger.trade(holding, TradeSide.SELL, 4.0, 100.0, 100, 0, day)
+        ledger.trade(holding, TradeSide.BUY, 1.0, 100.0, 50, 0, day)
+
+        val fees = dao.categories().single { it.trade == TradeRole.FEES }
+        assertEquals("Commissioni investimenti", fees.name)
+        assertEquals(listOf(100L, 50L), dao.allTxns().filter { it.categoryId == fees.id }.map { it.amountCents }.sortedDescending())
+        assertEquals(listOf(200L), dao.allTxns().filter { it.categoryId == own }.map { it.amountCents })
+        val losses = dao.categories().single { it.trade == TradeRole.LOSSES }
+        assertEquals("Minusvalenze", losses.name)
+        assertEquals(setOf(fees.id, losses.id), Pillars.tradeCategories(dao.categories()), "the user's own Commissioni stays spending")
+    }
+
+    @Test fun aBackupFromBeforeTradeRolesGivesThemOnlyToCategoriesTradesAloneUsed() = runTest {
+        ledger.ensureSeeded()
+        val trades = listOf(
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Commissioni", 100, "Buy SPDR ACWI"),
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Commissioni", 120, "Sell SPDR ACWI"),
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Tasse", 312, "Tax on SPDR ACWI"),
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Tasse", 5_000, "IMU"),
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Minusvalenze", 9_000, "Sold SPDR ACWI"),
+        )
+        ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(trades, "EUR")))))
+        assertEquals(
+            mapOf("Commissioni" to TradeRole.FEES, "Minusvalenze" to TradeRole.LOSSES),
+            dao.categories().filter { it.trade != null }.associate { it.name to it.trade },
+            "Tasse also holds the user's own IMU, so it stays theirs",
+        )
+    }
+
+    @Test fun aBackupsRegularPaymentKeepsItsCategoryTheUsers() = runTest {
+        ledger.ensureSeeded()
+        val tax = listOf(SheetRow(TxnKind.EXPENSE, day, "Main", null, "Tasse", 312, "Tax on SPDR ACWI"))
+        val f24 = RecurringSheetRow("F24", TxnKind.EXPENSE, 10_000, "Main", null, null, null, "Tasse", Frequency.YEARLY, 1, day, null, 0, true)
+        ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(tax, "EUR", Config(recurring = listOf(f24)))))))
+        assertEquals(listOf(null), dao.categories().filter { it.name == "Tasse" }.map { it.trade })
+    }
+
+    @Test fun aBackupKeepsTheTradeRoleOfARenamedCategory() = runTest {
+        ledger.ensureSeeded()
+        dao.upsertCategory(Category(name = "Spese broker", kind = CategoryKind.EXPENSE, color = 0, icon = "other", trade = TradeRole.FEES))
+        val backup = Xlsx.write(ledger.exportBook("EUR"))
+
+        val restored = inMemoryLedger()
+        try {
+            restored.ensureSeeded()
+            restored.import(LedgerSheets.read(Xlsx.read(backup)))
+            assertEquals(listOf("Spese broker"), restored.dao.categories().filter { it.trade == TradeRole.FEES }.map { it.name })
+        } finally {
+            restored.close()
+        }
+    }
+
+    @Test fun restoringABackupFromBeforeAMergeAndACategoryDeleteAddsNoRowTwice() = runTest {
+        ledger.ensureSeeded()
+        ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(rows, "EUR")))))
+        val backup = Xlsx.write(ledger.exportBook("EUR"))
+        val main = dao.accounts().first { it.name == "Main" }.id
+        ledger.deleteAccount(dao.accounts().first { it.name == "Risparmi" }.id, Closing.MergeInto(main), day)
+        ledger.deleteCategory(expenseCategory("Svago"), expenseCategory("Altro"))
+        assertEquals(3, dao.allTxns().size, "the merge dropped the transfer between the two")
+
+        val result = ledger.import(LedgerSheets.read(Xlsx.read(backup)))
+        assertEquals(3, result.skipped, "the Svago expense, now in Main and Altro, among them")
+        // The merged account comes back with the transfer the merge dropped, a limit left to fix by hand.
+        assertEquals(1, result.added)
+        assertEquals(1, dao.allTxns().count { it.kind == TxnKind.TRANSFER })
+    }
+
+    @Test fun aFileFromElsewhereKeepsRowsLikeTheOnesOnThePhone() = runTest {
+        ledger.ensureSeeded()
+        ledger.saveAccount(Account(name = "Contanti", color = 0))
+        val phone = listOf(
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Alimentari", 2_000, ""),
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Caffè", 150, "caffè"),
+        )
+        ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(phone, "EUR")))))
+        val cash = listOf(
+            SheetRow(TxnKind.EXPENSE, day, "Main", null, "Svago", 2_000, ""),
+            SheetRow(TxnKind.EXPENSE, day, "Contanti", null, "Caffè", 150, "caffè"),
+        )
+        val result = ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(cash, "EUR")))))
+        assertEquals(2 to 0, result.added to result.skipped, "their category and account were on the phone already")
+    }
+
+    @Test fun twoRowsAlikeButForTheirAccountAreBothKept() = runTest {
+        ledger.ensureSeeded()
+        val coffee = SheetRow(TxnKind.EXPENSE, day, "Main", null, "Caffè", 150, "caffè")
+        ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(listOf(coffee), "EUR")))))
+        val result = ledger.import(LedgerSheets.read(Xlsx.read(Xlsx.write(LedgerSheets.write(listOf(coffee, coffee.copy(account = "Risparmi")), "EUR")))))
+        assertEquals(1 to 1, result.added to result.skipped)
+        assertEquals(2, dao.allTxns().size)
     }
 
     @Test fun aBackupRestoresIntoAnEmptyLedger() = runTest {

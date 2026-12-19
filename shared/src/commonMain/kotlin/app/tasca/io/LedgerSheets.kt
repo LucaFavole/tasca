@@ -2,6 +2,7 @@ package app.tasca.io
 
 import app.tasca.data.CategoryKind
 import app.tasca.data.NetWorth
+import app.tasca.data.TradeRole
 import app.tasca.data.TypedDetails
 import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
@@ -52,7 +53,8 @@ data class RecurringSheetRow(
     val active: Boolean,
 )
 
-data class CategorySheetRow(val name: String, val kind: CategoryKind, val color: Int, val icon: String)
+/** [trade]: what trades book into the category, if they do; none in a backup from before categories had it. */
+data class CategorySheetRow(val name: String, val kind: CategoryKind, val color: Int, val icon: String, val trade: TradeRole? = null)
 
 /** What the user typed or picked for an instrument; an ISIN an update matched is not backed up, it is matched again. */
 data class FundSheetRow(val symbol: String, val typed: TypedDetails)
@@ -150,7 +152,7 @@ object LedgerSheets {
         "Name", "Type", "Amount", "Account", "Account code", "To account", "To account code", "Category",
         "Frequency", "Every", "Start", "End", "Already posted", "Active",
     )
-    private val CATEGORIES_HEADER = listOf("Category", "Type", "Color", "Icon")
+    private val CATEGORIES_HEADER = listOf("Category", "Type", "Color", "Icon", "Trade")
     private val BUDGETS_HEADER = listOf("Category", "Monthly budget")
     private val SETTINGS_HEADER = listOf("Setting", "Value")
     /**
@@ -226,7 +228,7 @@ object LedgerSheets {
                 )
             }),
             table("Categories", CATEGORIES_HEADER, config.categories.map {
-                listOf(text(it.name), text(it.kind.name), text("#" + it.color.toUInt().toString(16).uppercase().padStart(8, '0')), text(it.icon))
+                listOf(text(it.name), text(it.kind.name), text("#" + it.color.toUInt().toString(16).uppercase().padStart(8, '0')), text(it.icon), text(it.trade?.name))
             }),
             table("Budgets", BUDGETS_HEADER, config.budgets.map { listOf(text(it.category), money(it.monthlyCents)) }),
             table("Settings", SETTINGS_HEADER, config.settings.map { (k, v) -> listOf(text(k), text(v)) }),
@@ -361,7 +363,8 @@ object LedgerSheets {
             val kind = runCatching { CategoryKind.valueOf(r.getOrNull(1)?.text().orEmpty()) }.getOrNull()
             val color = r.getOrNull(2)?.text()?.removePrefix("#")?.toLongOrNull(16)?.toInt()
             val icon = r.getOrNull(3)?.text().orEmpty()
-            if (name.isEmpty() || kind == null || color == null || icon.isEmpty()) null else CategorySheetRow(name, kind, color, icon)
+            val trade = r.getOrNull(4)?.text()?.let { t -> TradeRole.entries.firstOrNull { it.name == t } }
+            if (name.isEmpty() || kind == null || color == null || icon.isEmpty()) null else CategorySheetRow(name, kind, color, icon, trade)
         }
         val budgets = body(sheets, "Budgets", "Category").mapIndexedNotNull { i, r ->
             val name = r.getOrNull(0)?.text().orEmpty()
