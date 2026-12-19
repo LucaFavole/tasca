@@ -124,9 +124,9 @@ final class TascaUITests: TascaTestCase {
         shot("15-typing-sheet")
     }
 
-    /// The note on New transaction, typed with the keyboard up: the top bar stays below the status bar, the note stays
-    /// above the keyboard, and Save sits just above it, with only the keypad's own margin between them. Nothing is saved,
-    /// so the widget.json checks keep their one expense.
+    /// The note on New transaction, typed with the keyboard up and pressed for its menu: the top bar stays below the status
+    /// bar, the note stays above the keyboard, and Save sits just above it, with only the keypad's own margin between
+    /// them. Nothing is saved, so the widget.json checks keep their one expense.
     func testNewTransactionKeyboard() {
         app.launch()
         allow()
@@ -154,12 +154,20 @@ final class TascaUITests: TascaTestCase {
         app.typeText("Caffè")
         // The keyboard has slid in and the screen has made room for it.
         sleep(2)
+        // The suggestions above the keys are an element of their own; the keyboard's frame starts below them.
+        let predictions = app.descendants(matching: .any)["Typing Predictions"]
+        let keyboardTop = predictions.exists ? min(predictions.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
         let save = app.buttons["Save"].firstMatch
         XCTAssertEqual(back.frame.minY, top, accuracy: 1, "with the keyboard up the top bar stays below the status bar")
-        XCTAssertLessThanOrEqual(note.frame.maxY, keyboard.frame.minY, "the note stays above the keyboard")
-        let gap = keyboard.frame.minY - save.frame.maxY
+        XCTAssertLessThanOrEqual(note.frame.maxY, keyboardTop, "the note stays above the keyboard")
+        let gap = keyboardTop - save.frame.maxY
         XCTAssertTrue((0...24).contains(gap), "Save sits just above the keyboard, not \(gap) points above it")
         shot("08-add-keyboard")
+        // The note's menu is what made iOS lift the whole screen, top bar included, while it handled the keyboard itself.
+        note.press(forDuration: 1.2)
+        sleep(1)
+        XCTAssertEqual(back.frame.minY, top, accuracy: 1, "with the note's menu open the top bar stays below the status bar")
+        shot("08b-add-keyboard-menu")
     }
 
     /// Runs last, by its name: it leaves Hide amounts on, and the workflow then checks the widget.json the app wrote.
