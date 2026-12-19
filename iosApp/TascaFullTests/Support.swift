@@ -103,6 +103,7 @@ extension TascaTestCase {
     func retype(_ text: String, into field: XCUIElement, step: String) {
         field.tap()
         sleep(1)
+        keyboardTip()
         note("\(step)-keyboard", "keyboard up after a tap: \(app.keyboards.count > 0)")
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + text)
     }
@@ -132,5 +133,96 @@ extension TascaTestCase {
     func drag(from start: CGVector, to end: CGVector) {
         let from = springboard.coordinate(withNormalizedOffset: start)
         from.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: end))
+    }
+
+    /// The element labelled [label], whatever its type.
+    func labelled(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any)[label].firstMatch
+    }
+
+    /// The first element whose label starts with [text], such as a tappable row, whose label Compose may make of all
+    /// the texts in it.
+    func starting(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    /// What the row of the element labelled [name], or whose label starts with it, shows: its label and the texts
+    /// beside it, joined by " | ". Compose may merge a tappable row into one label, or keep its texts apart.
+    func row(_ name: String) -> String {
+        let anchor = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name)).firstMatch
+        guard anchor.waitForExistence(timeout: 5) else { return "" }
+        let middle = anchor.frame.midY
+        let beside = app.staticTexts.allElementsBoundByIndex.filter { abs($0.frame.midY - middle) < 24 }.map { $0.label }
+        return ([anchor.label] + beside).joined(separator: " | ")
+    }
+
+    /// Empties [field] and types [text] into it. The tap goes left of the middle, past a short entry and clear of a
+    /// button at the field's end, so that the cursor ends up after what is there.
+    func replace(_ field: XCUIElement, with text: String) {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        sleep(1)
+        keyboardTip()
+        let old = (field.value as? String) ?? ""
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
+    }
+
+    /// Puts [text] on the clipboard and pastes it into the empty [field] through the field's own menu, as a person pastes
+    /// from Notes: a tap, a long press, then Paste. Saves the menu under [step].
+    func paste(_ text: String, into field: XCUIElement, step: String) {
+        UIPasteboard.general.string = text
+        field.tap()
+        sleep(1)
+        keyboardTip()
+        field.press(forDuration: 1.2)
+        sleep(1)
+        shot("\(step)-menu")
+        tapFirst(["Paste"], in: app, step: "\(step)-paste")
+        sleep(1)
+    }
+
+    /// Drags the keypad screen's form up until [element] shows above the keypad, at most [times] times, and says whether
+    /// it does. Slowly and from the form's right edge, where no tile takes the touch: step 1's spike found that a swipe
+    /// doesn't move the form. [found] is called after each drag, for what only shows while it is on screen.
+    @discardableResult
+    func bringAboveKeypad(_ element: XCUIElement?, times: Int = 6, found: () -> Void = {}) -> Bool {
+        let keypadTop = app.buttons["7"].frame.minY
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 8, dy: 0))
+        func shown() -> Bool {
+            guard let element = element else { return false }
+            return element.exists && element.isHittable && element.frame.maxY < keypadTop
+        }
+        found()
+        var drags = 0
+        while !shown() && drags < times {
+            edge.withOffset(CGVector(dx: 0, dy: keypadTop - 24))
+                .press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            drags += 1
+            found()
+        }
+        return shown()
+    }
+
+    /// Closes the tip a keyboard shows in place of its keys the first time it comes up on a new simulator, about
+    /// sliding to type, when it shows.
+    func keyboardTip() {
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 3) && tip.isHittable { tip.tap() }
+    }
+
+    /// Launches Tasca with Italy's dates and numbers: the decimal pad's key is then ",", and dates are written in
+    /// Italian. The language stays English, as Tasca's texts and iOS's own Paste are.
+    func launchInItaly() {
+        app.launchArguments = ["-AppleLocale", "it_IT"]
+        app.launch()
+        allow()
+    }
+
+    /// A date [days] days before today, written as Italy writes [format].
+    func italian(_ format: String, daysAgo days: Int = 0) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "it_IT")
+        formatter.dateFormat = format
+        return formatter.string(from: Calendar.current.date(byAdding: .day, value: -days, to: Date())!)
     }
 }

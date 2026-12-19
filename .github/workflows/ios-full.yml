@@ -1,8 +1,8 @@
 # The full iPhone check: in the iOS simulator, all that a simulator can do of the checklist one would follow on an
 # iPhone. Started by hand, before a release; ios.yml stays the light check that runs on every pull request. For now it
-# builds once, runs the light check's UI tests and step 1's spike, which tries what the simulator allows, imports the
-# demo data that an Ubuntu job makes meanwhile, and writes a summary of every item on the run's page. Standard macos-26
-# runners only: the larger ones are billed even here.
+# builds once, then side by side checks sections 1, 2, 3 and 6 of the checklist, runs step 1's spike, which tries what
+# the simulator allows, and imports the demo data that an Ubuntu job makes meanwhile. Last, it writes a summary of every
+# item on the run's page. Standard macos-26 runners only: the larger ones are billed even here.
 name: iOS full check
 
 on:
@@ -95,14 +95,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The Home Screen and reminder spikes run first, then the light check's UI tests on a fresh simulator, as in ios.yml,
-  # then the rest of the spike. Each spike step restarts the simulator, goes on when a step before it failed, and never
-  # fails the job, not even when it runs out of time: what failed, and the screenshots and trees of how far it got, are
-  # the spike's result. Only the light check's tests, items 6.1 to 6.3, can fail it.
+  # The Home Screen and reminder spikes run first, then the rest of the spike on a fresh simulator. Each spike step
+  # restarts the simulator, goes on when a step before it failed, and never fails the job, not even when it runs out of
+  # time: what failed, and the screenshots and trees of how far it got, are the spike's result.
   spike:
-    name: The light check's UI tests, then the spike
+    name: Step 1's spike
     needs: build
-    if: ${{ !startsWith(inputs.only, 'TascaFullTests/HistoryTests') }}
+    if: ${{ inputs.only == '' || inputs.only == 'TascaFullTests' || contains(inputs.only, 'Spike') }}
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -156,7 +155,7 @@ jobs:
         run: bash .github/ios/full/run-tests.sh springboard advisory TascaFullTests/SpringBoardSpike
 
       # On the SpringBoard spike's simulator, where Tasca has been allowed notifications. iOS asks an app only once, and
-      # the light check, later on a fresh simulator, refuses them.
+      # the light check, in the job "everyday" on a simulator of its own, refuses them.
       - name: Spike, the reminder, each way into it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         continue-on-error: true
@@ -165,42 +164,19 @@ jobs:
           bash .github/ios/full/restart.sh
           bash .github/ios/full/run-tests.sh notifications advisory TascaFullTests/NotificationSpike
 
-      # A clean simulator for the rest, with one made-up expense, transaction 1, which the light check's tests open,
-      # and spike.xlsx, which is no workbook, in the Files app's On My iPhone.
+      # A clean simulator for the rest, with one made-up expense and spike.xlsx, which is no workbook, in the Files app's
+      # On My iPhone.
       - name: A fresh simulator with one expense and a file in Files
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           set +e
-          xcrun simctl shutdown "$UDID"
-          xcrun simctl erase "$UDID"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$APP"
-          xcrun simctl launch "$UDID" app.tasca
-          sleep 20
-          xcrun simctl terminate "$UDID" app.tasca
-          data=$(xcrun simctl get_app_container "$UDID" app.tasca data)
-          sqlite3 "$data/Documents/tasca.db" "
-            INSERT INTO txn (kind, amountCents, date, accountId, categoryId, note, createdAt)
-            VALUES ('EXPENSE', 850, CAST(strftime('%s', 'now') AS INTEGER) / 86400,
-                    (SELECT id FROM account WHERE deleted = 0 ORDER BY id LIMIT 1),
-                    (SELECT id FROM category WHERE kind = 'EXPENSE' ORDER BY id LIMIT 1),
-                    'Pizza', CAST(strftime('%s', 'now') AS INTEGER) * 1000);"
+          data=$(bash .github/ios/full/fresh.sh | tail -1)
           # xcodebuild hands TEST_RUNNER_ variables to the test runner without the prefix.
           echo "made up by the spike" > "$RUNNER_TEMP/spike.txt"
           echo "TEST_RUNNER_TASCA_DATA=$data" >> "$GITHUB_ENV"
           echo "TEST_RUNNER_SPIKE_FILE=$RUNNER_TEMP/spike.txt" >> "$GITHUB_ENV"
           printf 'not a workbook\n' > "$RUNNER_TEMP/spike.xlsx"
           bash .github/ios/full/to-files.sh "$RUNNER_TEMP/spike.xlsx" || true
-
-      # As in ios.yml: these tests are items 6.1 to 6.3. The last one leaves Hide amounts on, so it cannot run twice.
-      - name: The light check's UI tests
-        id: light
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 10
-        run: |
-          bash .github/ios/full/restart.sh
-          bash .github/ios/full/run-tests.sh light-check strict TascaUITests
 
       - name: Spike, inside Tasca and around it
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -325,6 +301,115 @@ jobs:
           path: ci-out/results/
           retention-days: 1
 
+  # Sections 1, 2, 3 and 6 of the checklist. Tasca's first launch on the simulator ready.sh erased, then everyday use and
+  # typing amounts with two made-up expenses, and last the light check's UI tests on a fresh simulator, as in ios.yml.
+  # FirstLaunchTests answer the question iOS asks only once, so `only` names that class whole.
+  everyday:
+    name: Sections 1, 2, 3 and 6
+    needs: build
+    if: >-
+      ${{ inputs.only == '' || inputs.only == 'TascaFullTests' || startsWith(inputs.only, 'TascaUITests')
+      || startsWith(inputs.only, 'TascaFullTests/FirstLaunchTests') || startsWith(inputs.only, 'TascaFullTests/EverydayTests')
+      || startsWith(inputs.only, 'TascaFullTests/AmountTests') }}
+    runs-on: macos-26
+    timeout-minutes: 100
+    env:
+      OUT: ${{ github.workspace }}/ci-out
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: ios-full-build
+
+      - name: Unpack the build, pick its Xcode and the newest iPhone simulator
+        id: ready
+        run: bash .github/ios/full/ready.sh
+
+      # Sections 1 to 3 go on when a step runs out of time or a command fails: the summary says which tests failed or
+      # didn't run.
+      - name: Section 1, the first launch
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: bash .github/ios/full/run-tests.sh first-launch advisory TascaFullTests/FirstLaunchTests
+
+      # Today's pizza, which EverydayTests swipe away and back, and a cinema ticket three days ago, whose day header they
+      # read in Italian. Tasca opens once first, in case FirstLaunchTests didn't run.
+      - name: Two made-up expenses
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          xcrun simctl get_app_container "$UDID" app.tasca > /dev/null 2>&1 || xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" app.tasca > /dev/null
+          sleep 15
+          xcrun simctl terminate "$UDID" app.tasca || true
+          data=$(xcrun simctl get_app_container "$UDID" app.tasca data)
+          sqlite3 "$data/Documents/tasca.db" "
+            INSERT INTO txn (kind, amountCents, date, accountId, categoryId, note, createdAt) VALUES
+              ('EXPENSE', 850, CAST(strftime('%s', 'now') AS INTEGER) / 86400,
+               (SELECT id FROM account WHERE deleted = 0 ORDER BY id LIMIT 1),
+               (SELECT id FROM category WHERE name = 'Alimentari'), 'Pizza al taglio',
+               CAST(strftime('%s', 'now') AS INTEGER) * 1000),
+              ('EXPENSE', 1200, CAST(strftime('%s', 'now') AS INTEGER) / 86400 - 3,
+               (SELECT id FROM account WHERE deleted = 0 ORDER BY id LIMIT 1),
+               (SELECT id FROM category WHERE name = 'Svago'), 'Biglietto del cinema',
+               (CAST(strftime('%s', 'now') AS INTEGER) - 3 * 86400) * 1000);"
+
+      # Then the eight digits again at the largest text, and Midnight's status bar with the simulator in dark mode.
+      - name: Section 2, everyday use
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          status=0
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh everyday advisory TascaFullTests/EverydayTests || status=1
+          xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+          bash .github/ios/full/run-tests.sh everyday-largest advisory TascaFullTests/EverydayTests/test04EightDigits || status=1
+          xcrun simctl ui "$UDID" content_size large
+          xcrun simctl ui "$UDID" appearance dark
+          bash .github/ios/full/run-tests.sh everyday-dark advisory TascaFullTests/EverydayTests/test09MidnightStatusBar || status=1
+          xcrun simctl ui "$UDID" appearance light
+          exit "$status"
+
+      # The default text size and light mode first, in case section 2 ran out of time before it put them back.
+      - name: Section 3, typing amounts
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          xcrun simctl ui "$UDID" content_size large
+          xcrun simctl ui "$UDID" appearance light
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh amounts advisory TascaFullTests/AmountTests
+
+      # As in ios.yml: items 6.1 to 6.3, on a simulator where Tasca's notifications were never answered and transaction 1
+      # exists. The last test leaves Hide amounts on, so it cannot run twice.
+      - name: Section 6, the light check's UI tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          bash .github/ios/full/fresh.sh
+          bash .github/ios/full/restart.sh
+          bash .github/ios/full/run-tests.sh light-check strict TascaUITests
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-full-everyday
+          path: |
+            ci-out/
+            !ci-out/results/
+          retention-days: 14
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-full-results-everyday
+          path: ci-out/results/
+          retention-days: 1
+
   # Sections 7 and 8 of the checklist, with the demo data in a Tasca that holds nothing else. For now the import through
   # the Files app, twice, and the month recap it brings. The recap's test needs the import's, so `only` names the class,
   # never the recap's test alone.
@@ -372,10 +457,14 @@ jobs:
 
   summary:
     name: Summary of every item
-    needs: [spike, history]
+    needs: [spike, history, everyday]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Write access to Actions, only here, to delete this run's hand-offs at the end.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -397,3 +486,17 @@ jobs:
           name: ios-full-summary
           path: summary.md
           retention-days: 14
+      # The build and the demo file only pass from job to job. Deleted, they leave the run with its results alone, about
+      # 11 MB instead of 47. Only this run's own, by id. A job of this run can then be run again only in a new run.
+      - name: Delete the hand-offs between jobs
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
+            --jq '.artifacts[] | select(.name == "ios-full-build" or .name == "ios-full-demo") | "\(.id) \(.name) \(.size_in_bytes)"' |
+            while read -r id name size; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" && echo "Deleted $name, $size bytes" ||
+                echo "Could not delete $name"
+            done
