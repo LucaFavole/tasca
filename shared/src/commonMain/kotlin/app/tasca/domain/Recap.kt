@@ -2,7 +2,7 @@ package app.tasca.domain
 
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
-import app.tasca.data.Defaults
+import app.tasca.data.TradeRole
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -166,8 +166,7 @@ fun rentCategory(choice: RentChoice, categories: List<Category>): Category? {
 }
 
 /** The category of losses on sales, the one a sale at a loss records into, which the recap leaves out: not spending. */
-fun lossCategory(categories: List<Category>): Category? =
-    categories.filter { it.kind == CategoryKind.EXPENSE && it.name.trim().equals(Defaults.LOSSES, ignoreCase = true) }.minByOrNull { it.id }
+fun lossCategory(categories: List<Category>): Category? = categories.firstOrNull { it.trade == TradeRole.LOSSES }
 
 /**
  * Among [expenses], by id, the first with a word starting like rent or a mortgage, else like home, else with the home

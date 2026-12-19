@@ -9,6 +9,7 @@ import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.LookThrough
 import app.tasca.data.Quote
+import app.tasca.data.TradeRole
 import app.tasca.data.TypedDetails
 import app.tasca.domain.AccountRole
 import app.tasca.domain.AssetClass
@@ -180,12 +181,13 @@ class PillarsTest {
     }
 
     @Test fun aTradesFeesTaxAndLossesAreLeftOutOfTheSpendingButNotItsGains() {
-        fun category(id: Long, name: String, kind: CategoryKind = CategoryKind.EXPENSE) = Category(id, name, kind, 0, "other")
+        fun category(id: Long, name: String, trade: TradeRole? = null, kind: CategoryKind = CategoryKind.EXPENSE) =
+            Category(id, name, kind, 0, "other", trade)
         val categories = listOf(
-            category(1, "Commissioni"), category(2, "Tasse "), category(3, "minusvalenze"),
-            category(4, "Plusvalenze", CategoryKind.INCOME), category(5, "Tasse", CategoryKind.INCOME), category(6, "Casa"),
+            category(1, "Commissioni investimenti", TradeRole.FEES), category(2, "Tasse", TradeRole.TAX), category(3, "Perdite", TradeRole.LOSSES),
+            category(4, "Plusvalenze", kind = CategoryKind.INCOME), category(5, "Commissioni"), category(6, "Casa"),
         )
-        assertEquals(setOf(1L, 2L, 3L), Pillars.tradeCategories(categories))
+        assertEquals(setOf(1L, 2L, 3L), Pillars.tradeCategories(categories), "the user's own Commissioni is spending")
     }
 
     // Accounts

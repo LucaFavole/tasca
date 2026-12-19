@@ -1,6 +1,7 @@
 package app.tasca
 
 import app.tasca.data.CategoryKind
+import app.tasca.data.TradeRole
 import app.tasca.data.TxnKind
 import app.tasca.data.TypedDetails
 import app.tasca.domain.Frequency
@@ -105,7 +106,10 @@ class ExcelTest {
                 RecurringSheetRow("Data", TxnKind.TRANSFER, 20_000, "Main", "A1", "risparmi", "A2", null,
                     Frequency.WEEKLY, 2, LocalDate(2026, 3, 1), LocalDate(2026, 12, 31), 15, false),
             ),
-            categories = listOf(CategorySheetRow("Casa", CategoryKind.EXPENSE, 0xFF6C63FF.toInt(), "home")),
+            categories = listOf(
+                CategorySheetRow("Casa", CategoryKind.EXPENSE, 0xFF6C63FF.toInt(), "home"),
+                CategorySheetRow("Spese broker", CategoryKind.EXPENSE, 0, "invest", TradeRole.FEES),
+            ),
             budgets = listOf(BudgetSheetRow("Casa", 90_000)),
             settings = mapOf("currency" to "EUR", "theme" to "DARK", "taxRate" to "26.0", "reminder" to "true"),
         )

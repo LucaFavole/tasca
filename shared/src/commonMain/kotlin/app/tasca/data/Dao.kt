@@ -21,6 +21,15 @@ private const val BALANCE = """
       FROM txn t WHERE t.accountId = a.id OR t.toAccountId = a.id), 0)
 """
 
+/**
+ * [LedgerDao.flagTradeCategory]. The migration to version 9 runs it too, binding its parameters by position: role, name,
+ * booked, alsoBooked.
+ */
+internal const val FLAG_TRADE_CATEGORY = "UPDATE category SET trade = :role WHERE id = (SELECT c.id FROM category c " +
+    "WHERE c.kind = 'EXPENSE' AND lower(trim(c.name)) = :name AND EXISTS (SELECT 1 FROM txn WHERE categoryId = c.id) " +
+    "AND NOT EXISTS (SELECT 1 FROM txn WHERE categoryId = c.id AND NOT (note GLOB :booked OR note GLOB :alsoBooked)) " +
+    "AND NOT EXISTS (SELECT 1 FROM recurring WHERE categoryId = c.id) ORDER BY c.id LIMIT 1)"
+
 private const val BALANCES = "SELECT a.id, a.name, a.color, a.icon, a.initialCents, a.deleted, a.code, $BALANCE AS balance, a.pillar FROM account a ORDER BY a.deleted, a.id"
 
 @Dao
@@ -83,6 +92,13 @@ interface LedgerDao {
     @Query("DELETE FROM category WHERE id = :id") suspend fun deleteCategory(id: Long)
     @Query("SELECT COUNT(*) FROM txn WHERE categoryId = :id") suspend fun categoryUsage(id: Long): Int
     @Query("SELECT COUNT(*) FROM recurring WHERE categoryId = :id") suspend fun categoryRecurring(id: Long): Int
+
+    /**
+     * Gives [role] to the first expense category called [name], lowercase, with spaces at its ends ignored, when it has
+     * transactions, each with a note a trade writes ([booked] or [alsoBooked] match it in a GLOB), and no regular
+     * payment: a category the user filled with their own spending under that name stays theirs.
+     */
+    @Query(FLAG_TRADE_CATEGORY) suspend fun flagTradeCategory(role: String, name: String, booked: String, alsoBooked: String): Int
     @Query("UPDATE txn SET categoryId = :to WHERE categoryId = :from") suspend fun moveCategory(from: Long, to: Long)
 
     @Upsert suspend fun upsertTxn(t: Txn): Long

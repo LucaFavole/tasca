@@ -76,6 +76,7 @@ import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
 import app.tasca.data.Palette
+import app.tasca.data.TradeRole
 import app.tasca.domain.Money
 import app.tasca.domain.RentChoice
 import app.tasca.io.LedgerSheets
@@ -486,6 +487,13 @@ fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (In
 /** The id the category dialog opens on for a category not saved yet. */
 private const val NEW_CATEGORY = 0L
 
+/** What trades book into a category with [role], told in its edit dialog: the role can't be seen anywhere else. */
+private fun tradeNote(role: TradeRole) = when (role) {
+    TradeRole.FEES -> "Trades book their fees here."
+    TradeRole.TAX -> "Trades book the tax on their gains here."
+    TradeRole.LOSSES -> "Trades book their losses here."
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
@@ -530,6 +538,9 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
                         name, { name = it }, label = { Text("Name") }, singleLine = true, isError = taken,
                         supportingText = if (taken) { { Text("A category called ${name.trim()} already exists") } } else null,
                     )
+                    c.trade?.let {
+                        Text(tradeNote(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     StylePicker(icon, color, { icon = it }, { color = it })
                     if (c.id != NEW_CATEGORY) TextButton(onClick = {
                         scope.launch { deleting = c to vm.categoryUsage(c.id); editingId = null }

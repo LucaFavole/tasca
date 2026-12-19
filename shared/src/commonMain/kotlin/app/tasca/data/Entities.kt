@@ -49,7 +49,21 @@ data class Category(
     val kind: CategoryKind,
     val color: Int,
     val icon: String,
+    /** What trades book into this expense category, if they do: costs of investing, not of living. At most one category has each. */
+    val trade: TradeRole? = null,
 )
+
+/**
+ * The expense categories a trade books into: its [FEES], the [TAX] on a sale's gain and a sale's [LOSSES]. Each is
+ * made by the first trade that needs it, under its [defaultName] when no category has that name yet. Before categories
+ * carried this, they were found by that name: one counts as a trade's when every transaction in it has a note a trade
+ * writes, starting as [booked] or [alsoBooked] match in a SQL GLOB.
+ */
+enum class TradeRole(val defaultName: String, val booked: String, val alsoBooked: String = booked) {
+    FEES(Defaults.FEES, "Buy *", "Sell *"),
+    TAX(Defaults.TAX, "Tax on *"),
+    LOSSES(Defaults.LOSSES, "Sold *"),
+}
 
 /**
  * One money movement. Amount is always positive; [kind] gives the direction.

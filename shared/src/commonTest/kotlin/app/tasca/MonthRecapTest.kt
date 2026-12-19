@@ -3,6 +3,7 @@ package app.tasca
 import app.tasca.data.Category
 import app.tasca.data.CategoryKind
 import app.tasca.data.Defaults
+import app.tasca.data.TradeRole
 import app.tasca.domain.CategoryMonth
 import app.tasca.domain.Fall
 import app.tasca.domain.MonthRecap
@@ -30,7 +31,7 @@ class MonthRecapTest {
 
     private val nov = YearMonth(2026, 11)
     private val casa = Category(1, "Casa", CategoryKind.EXPENSE, 0, "home")
-    private val losses = Category(9, "Minusvalenze", CategoryKind.EXPENSE, 0, "invest")
+    private val losses = Category(9, "Minusvalenze", CategoryKind.EXPENSE, 0, "invest", TradeRole.LOSSES)
 
     private fun row(month: YearMonth, id: Long, name: String, cents: Long, count: Int) =
         CategoryMonth(month.toString(), id, name, 0, "category", cents, count)
@@ -182,10 +183,9 @@ class MonthRecapTest {
         assertNull(rentCategory(RentChoice.NoRent, defaults))
     }
 
-    @Test fun theLossCategoryIsTheExpenseOneTheSalesRecordInto() {
+    @Test fun theLossCategoryIsTheOneTheSalesRecordInto() {
         assertEquals(losses, lossCategory(listOf(expense(2, "Alimentari"), losses)))
-        assertEquals("minusvalenze", lossCategory(listOf(losses.copy(name = "minusvalenze")))?.name)
-        assertEquals("Minusvalenze ", lossCategory(listOf(losses.copy(name = "Minusvalenze ")))?.name, "a space typed after the name")
-        assertNull(lossCategory(listOf(Category(9, "Minusvalenze", CategoryKind.INCOME, 0, "invest"), expense(2, "Alimentari"))))
+        assertEquals("Perdite", lossCategory(listOf(losses.copy(name = "Perdite")))?.name, "renamed by the user")
+        assertNull(lossCategory(listOf(losses.copy(trade = null), expense(2, "Alimentari"))), "the user's own category with that name")
     }
 }

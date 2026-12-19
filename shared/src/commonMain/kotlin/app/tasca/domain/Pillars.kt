@@ -2,8 +2,6 @@ package app.tasca.domain
 
 import app.tasca.data.AccountBalance
 import app.tasca.data.Category
-import app.tasca.data.CategoryKind
-import app.tasca.data.Defaults
 import app.tasca.data.Fund
 import app.tasca.data.Goal
 import app.tasca.data.Holding
@@ -282,10 +280,7 @@ object Pillars {
     }
 
     /** The expense categories a trade books into, which are investment costs rather than living ones: fees, tax and losses. */
-    fun tradeCategories(categories: List<Category>): Set<Long> {
-        val names = setOf(Defaults.FEES, Defaults.TAX, Defaults.LOSSES).map { it.lowercase() }
-        return categories.filter { it.kind == CategoryKind.EXPENSE && it.name.trim().lowercase() in names }.mapTo(HashSet()) { it.id }
-    }
+    fun tradeCategories(categories: List<Category>): Set<Long> = categories.filter { it.trade != null }.mapTo(HashSet()) { it.id }
 
     /**
      * The monthly spending, from [rows] as `dao.categoryMonths` gives them for every account over [spendingWindow],
