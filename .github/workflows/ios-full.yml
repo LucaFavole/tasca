@@ -11,9 +11,6 @@ on:
         description: "Only the tests inside this -only-testing filter, such as TascaFullTests/AppSpike or TascaUITests/TascaUITests/testTabs. Empty: all."
         required: false
         default: ""
-  # TEMPORARY, removed before merging: a new workflow can only be started by hand once it is on main.
-  pull_request:
-    paths: [.github/workflows/ios-full.yml, .github/ios/full/**, iosApp/TascaFullTests/**]
 
 permissions:
   contents: read
