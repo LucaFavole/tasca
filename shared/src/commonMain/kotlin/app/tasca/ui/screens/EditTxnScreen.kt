@@ -611,12 +611,15 @@ internal class KeysFold(private val form: ScrollState, private val large: Boolea
 
 @Composable
 internal fun rememberKeysFold(form: ScrollState): KeysFold {
-    val large = LocalDensity.current.fontScale >= FOLD_KEYS_FROM
+    val large = LocalDensity.current.fontScale >= LARGE_TEXT_FROM
     return remember(form, large) { KeysFold(form, large) }
 }
 
-/** The text size from which the keys fold: iOS's accessibility sizes and Android's largest ones. */
-private const val FOLD_KEYS_FROM = 1.5f
+/**
+ * The text size from which a screen gives up side-by-side room for the text: the keypad's keys fold, and a dialog's
+ * fields that share a row go one under the other. iOS's accessibility sizes and Android's largest ones.
+ */
+internal const val LARGE_TEXT_FROM = 1.5f
 
 /**
  * The keys, the line that says why Save did nothing, and Save. Each key and Save can be felt: a key as a light tap,

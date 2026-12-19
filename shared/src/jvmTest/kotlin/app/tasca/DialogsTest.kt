@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -51,6 +52,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Dialogs that say why they can't do something, instead of closing on it or offering a button that does nothing, and
@@ -194,6 +196,8 @@ class DialogsTest {
         waitFor("Sell")
         onNode(hasClickAction() and hasText("Sell")).performScrollTo().performClick()
         waitFor("Tax on gain %")
+        fun field(label: String) = onNode(hasSetTextAction() and hasText(label) and hasAnyAncestor(isDialog())).getUnclippedBoundsInRoot()
+        assertTrue(field("Tax on gain %").top >= field("Fee").bottom, "the tax rate goes under the fee, with the room for its label")
         onNode(hasClickAction() and hasText("Sell") and hasAnyAncestor(isDialog())).performClick()
         onNodeWithText("Enter the shares").performScrollTo().assertIsDisplayed()
         png("sell-largest-text")

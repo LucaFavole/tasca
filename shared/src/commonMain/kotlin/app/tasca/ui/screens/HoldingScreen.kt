@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -430,16 +431,26 @@ private fun TradeDialog(
                     price, { price = it }, label = { Text("Price per share") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val feeField: @Composable (Modifier) -> Unit = { modifier ->
                     OutlinedTextField(
-                        fee, { fee = it; feeTried = false }, Modifier.weight(1f), label = { Text("Fee") }, singleLine = true, isError = feeError,
+                        fee, { fee = it; feeTried = false }, modifier, label = { Text("Fee") }, singleLine = true, isError = feeError,
                         supportingText = if (feeError) { { Text("An amount, or 0") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
-                    if (!buy) OutlinedTextField(
-                        taxRate, { taxRate = it }, Modifier.weight(1f), label = { Text("Tax on gain %") }, singleLine = true,
+                }
+                val taxField: @Composable (Modifier) -> Unit = { modifier ->
+                    OutlinedTextField(
+                        taxRate, { taxRate = it }, modifier, label = { Text("Tax on gain %") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
+                }
+                // At large text half a row is too narrow for the tax rate's label, which would wrap over the border.
+                if (LocalDensity.current.fontScale >= LARGE_TEXT_FROM) {
+                    feeField(Modifier.fillMaxWidth())
+                    if (!buy) taxField(Modifier.fillMaxWidth())
+                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    feeField(Modifier.weight(1f))
+                    if (!buy) taxField(Modifier.weight(1f))
                 }
                 val s = parseDecimal(shares)
                 val p = parseDecimal(price)
