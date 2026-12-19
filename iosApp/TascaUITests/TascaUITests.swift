@@ -1,7 +1,7 @@
 import XCTest
 
-/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses speech
-/// recognition and notifications, types a note with the keyboard up, opens each tab, then hides the amounts.
+/// Follows Tasca's tasca:// links in the simulator, with the app running and after it was closed, refuses
+/// notifications, types a note with the keyboard up, opens each tab, then hides the amounts.
 /// Each step saves a screenshot to the result bundle, which the workflow exports. The workflow first writes one
 /// expense, transaction 1, on a fresh install; without it the tests that open tasca://txn/1 fail.
 /// The helpers they use are in UITestSupport/TascaTestCase.swift, shared with the full check's tests.
@@ -53,12 +53,16 @@ final class TascaUITests: TascaTestCase {
         expectNetWorthPage("tasca://networth after the app was closed")
         shot("06c-cold-networth")
 
-        // Allowed, listening on a simulator, which has no microphone, may end with nothing heard, and then the app stays
-        // on Home, as a phone does; refused, it always falls back to the keypad.
+        // On a simulator, which has no microphone, listening may not start, and the app falls back to the keypad, or may
+        // end with nothing heard, and the app stays on Home, as a phone does. Both permissions stay allowed for the full
+        // check's voice spike, which runs next on the same simulator.
         app.terminate()
         follow("tasca://voice")
-        XCTAssertTrue(refuse(within: 15), "tasca://voice asks for speech recognition")
-        expect("New transaction", "tasca://voice with speech recognition refused falls back to the keypad")
+        XCTAssertTrue(allow(within: 15), "tasca://voice asks for speech recognition")
+        XCTAssertTrue(allow(within: 10), "then for the microphone")
+        let settled = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN %@", ["Listening…", "New transaction", "Search"])).firstMatch
+        XCTAssertTrue(settled.waitForExistence(timeout: 15), "tasca://voice listens, falls back to the keypad, or leaves Home")
         shot("07-cold-voice")
     }
 
