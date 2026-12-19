@@ -46,10 +46,10 @@ class KeypadFoldTest {
     }
 
     /** New transaction, or a new regular payment when [regular]. */
-    private fun ComposeUiTest.keypad(fontScale: Float, regular: Boolean = false) {
+    private fun ComposeUiTest.keypad(fontScale: Float, regular: Boolean = false, theme: ThemeMode = ThemeMode.LIGHT) {
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(PX_PER_DP, fontScale)) {
-                TascaTheme(ThemeMode.LIGHT) {
+                TascaTheme(theme) {
                     Surface { ShowAmounts { if (regular) EditRecurringScreen(vm, null) {} else EditTxnScreen(vm, NoPlatform, null) {} } }
                 }
             }
@@ -87,6 +87,14 @@ class KeypadFoldTest {
         assertFalse(keysShown(), "scrolled down again, they fold again")
         repeat(6) { if (!keysShown()) scrollForm(up = false) }
         assertTrue(keysShown(), "scrolled back past the top, they come back")
+    }
+
+    @Test fun inTheDarkThemeTheKeysFoldAlike() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        keypad(2f, theme = ThemeMode.DARK)
+        png("keypad-fold-largest-text-open-dark")
+        scrollForm(up = true)
+        assertFalse(keysShown(), "scrolled down, the keys fold")
+        png("keypad-fold-largest-text-folded-dark")
     }
 
     @Test fun aRegularPaymentsKeysFoldTooAtTheLargestText() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {

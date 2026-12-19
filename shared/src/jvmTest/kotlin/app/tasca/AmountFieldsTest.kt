@@ -254,6 +254,7 @@ class AmountFieldsTest {
         for ((i, entry) in listOf("1.234,56" to 123_456L, "5.000" to 500_000L, "12,5" to 1_250L, "" to null).withIndex()) {
             val (typed, fee) = entry
             waitFor("Buy more")
+            if (i == 0) png("holding-shares-label")
             onNodeWithText("Buy more").performClick()
             waitFor("Price per share")
             typeInDialog("Shares", "1")

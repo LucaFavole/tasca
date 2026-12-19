@@ -195,5 +195,6 @@ class DialogsTest {
         waitFor("Tax on gain %")
         onNode(hasClickAction() and hasText("Sell") and hasAnyAncestor(isDialog())).performClick()
         onNodeWithText("Enter the shares").performScrollTo().assertIsDisplayed()
+        png("sell-largest-text")
     }
 }
