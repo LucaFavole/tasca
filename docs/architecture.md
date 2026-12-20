@@ -168,7 +168,7 @@ Both phones open a screen the same way: they set `openRoute`, a route for `Tasca
 | --- | --- | --- |
 | `quickAdd` = `OPEN` | The reminder notification, the balance widget, the recent activity widget's title | The app as it was. |
 | `quickAdd` = `KEYPAD` | Quick add's +, the reminder's Add expense action | The keypad for a new expense. |
-| `quickAdd` = `VOICE` | Quick add's microphone | Voice recognition in Italian, then the keypad filled in. Without a recognizer, the empty keypad, with "Voice isn't available right now: type it in". |
+| `quickAdd` = `VOICE` | Quick add's microphone | Voice recognition in Italian, then the keypad filled in. Without a recognizer, or when it fails, the empty keypad, with "Voice isn't available right now: type it in". |
 | `txn` = id | A row of the recent activity widget | That transaction. |
 | `investments`, with `chart` | A breakdown widget | Investments on Breakdown, with that donut large. |
 | `netWorth` | The net worth widget | Stats, on its Net worth page. |

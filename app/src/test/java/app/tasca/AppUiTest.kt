@@ -4,6 +4,7 @@ import app.tasca.ui.BreakdownChart
 import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
@@ -587,7 +588,7 @@ private fun seedLastMonth(app: Application): kotlinx.datetime.YearMonth {
 /**
  * Opened from quick add's +, Tasca shows the keypad and, back on Home after it, no recap: that's not what it was opened
  * for. The recap opens once Tasca comes back from the background with nothing asked for. Quick add's voice entry on a
- * phone with no speech recognizer opens the keypad with a line saying so.
+ * phone with no speech recognizer, or when the recognizer fails, opens the keypad with a line saying so.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -633,6 +634,20 @@ class RecapHeldByQuickAddTest {
         // Starting an activity that nothing on the phone handles then fails, as on a phone with no speech recognizer.
         shadowOf(app).checkActivities(true)
         ActivityScenario.launch<MainActivity>(shadowOf(QuickAdd.VOICE.pending(app)).savedIntent).use {
+            compose.waitUntilAtLeastOneExists(hasText("New transaction"), 30_000)
+            compose.waitUntilAtLeastOneExists(hasText(VoiceFailure.UNAVAILABLE.message), 30_000)
+        }
+    }
+
+    @Test fun voiceWithARecognizerErrorSaysSoOverTheKeypad() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        ActivityScenario.launch<MainActivity>(shadowOf(QuickAdd.VOICE.pending(app)).savedIntent).use { scenario ->
+            scenario.onActivity {
+                val asked = shadowOf(it).nextStartedActivityForResult
+                assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, asked.intent.action)
+                // As when the recognizer has no network.
+                shadowOf(it).receiveResult(asked.intent, RecognizerIntent.RESULT_NETWORK_ERROR, null)
+            }
             compose.waitUntilAtLeastOneExists(hasText("New transaction"), 30_000)
             compose.waitUntilAtLeastOneExists(hasText(VoiceFailure.UNAVAILABLE.message), 30_000)
         }

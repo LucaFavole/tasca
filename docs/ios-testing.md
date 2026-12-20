@@ -235,6 +235,7 @@ If the total is wrong on every receipt, print the rows from `receiptRows` in `Re
 - [ ] **Done and Cancel.** Done uses what was heard so far. Cancel closes the dialog and changes nothing. Saying nothing for 8 seconds closes the dialog and changes nothing.
 - [ ] **Refused.** Refuse the speech permission in Settings > Tasca. `tasca://voice` then opens the empty keypad with "Voice needs the microphone and speech recognition: allow them in Settings" over it, and its Settings opens Tasca's page in the Settings app. Do the same with the microphone permission.
 - [ ] **Microphone in use.** During a phone or FaceTime call, `tasca://voice` opens the empty keypad with "The microphone is in use, as during a call: try again later", and Tasca stays open.
+- [ ] **Recognition fails.** If recognition fails before a word is heard, as it can in Airplane mode on an iPhone that doesn't recognize Italian on its own, the dialog closes and the empty keypad opens with "Voice isn't available right now: type it in".
 
 ### Excel import and export
 

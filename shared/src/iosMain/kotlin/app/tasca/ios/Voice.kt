@@ -48,8 +48,9 @@ internal object Voice {
     private var heard by mutableStateOf<String?>(null)
     private var finish: ((deliver: Boolean) -> Unit)? = null
 
-    // To verify on a Mac: "3 euro e 50 caffè" opens the keypad with 3,50 € in Caffè. A refused permission, or voice
-    // started during a call, opens the empty keypad with a line saying why; the refused one's Settings opens Tasca's page.
+    // To verify on a Mac: "3 euro e 50 caffè" opens the keypad with 3,50 € in Caffè. A refused permission, voice
+    // started during a call, or recognition failing before a word, opens the empty keypad with a line saying why; the
+    // refused one's Settings opens Tasca's page.
     /** Listens, and hands [onHeard] what was said; [onUnavailable] gets the line to show when it can't listen. */
     fun listen(onHeard: (String) -> Unit, onUnavailable: (Message) -> Unit) {
         if (heard != null) return
@@ -122,7 +123,15 @@ internal object Voice {
             onMain {
                 if (heard == null) return@onMain
                 result?.let { heard = it.bestTranscription.formattedString }
-                if (error != null || result?.isFinal() == true) done(true) else stopAfter(PAUSE_MS)
+                when {
+                    // Failing before a word was heard, as with no network for the recognizer.
+                    error != null && heard.isNullOrBlank() -> {
+                        done(false)
+                        onUnavailable(VoiceFailure.UNAVAILABLE)
+                    }
+                    error != null || result?.isFinal() == true -> done(true)
+                    else -> stopAfter(PAUSE_MS)
+                }
             }
         }
     }
