@@ -66,6 +66,7 @@ import app.tasca.ui.money
 import app.tasca.ui.signedMoney
 import app.tasca.ui.percent
 import app.tasca.ui.plainDecimal
+import app.tasca.ui.quantity
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 
@@ -454,15 +455,21 @@ private fun TradeDialog(
                 }
                 val s = parseDecimal(shares)
                 val p = parseDecimal(price)
-                val f = feeCents ?: 0
-                val r = parseDecimal(taxRate) ?: 0.0
-                if (!buy && s != null && p != null && s > 0 && s <= h.quantity + 1e-6) {
-                    val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, f, r)
-                    val outcome = "Gain ${signedMoney(o.gainCents)} · tax ${money(o.taxCents)} · you receive ${money(o.receivedCents)}"
-                    AmountsText(
-                        outcome,
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    )
+                val outcome = when {
+                    s == null || p == null || s <= 0 -> null
+                    // The shares as Tasca reads them, then what leaves the account's cash, fee included. Shares read
+                    // otherwise than meant, such as "1.125" typed on a number pad with only a dot, which is 1125, show in both.
+                    buy -> if (p > 0 && feeCents != null) {
+                        "${quantity(s)} ${if (s == 1.0) "share" else "shares"} · Total ${money(Trade.cents(s, p) + feeCents)}"
+                    } else null
+                    s <= h.quantity + 1e-6 -> {
+                        val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, feeCents ?: 0, parseDecimal(taxRate) ?: 0.0)
+                        "Gain ${signedMoney(o.gainCents)} · tax ${money(o.taxCents)} · you receive ${money(o.receivedCents)}"
+                    }
+                    else -> null
+                }
+                outcome?.let {
+                    AmountsText(it, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
                 Text(
                     if (buy) "Paid from this account's cash. If you sent new money to the broker, record that transfer first."
