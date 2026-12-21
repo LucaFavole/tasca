@@ -487,7 +487,7 @@ jobs:
           path: summary.md
           retention-days: 14
       # The build and the demo file only pass from job to job. Deleted, they leave the run with its results alone, about
-      # 11 MB instead of 47. Only this run's own, by id. A job of this run can then be run again only in a new run.
+      # 16 MB instead of 53. Only this run's own, by id. A job of this run can then be run again only in a new run.
       - name: Delete the hand-offs between jobs
         if: always()
         continue-on-error: true
