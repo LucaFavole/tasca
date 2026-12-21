@@ -277,7 +277,10 @@ final class EverydayTests: TascaTestCase {
         open("Add transaction", showing: "New transaction")
     }
 
-    /// Opens Settings from Home's gear and scrolls to Appearance's mode buttons, below its colour themes.
+    /// Opens Settings from Home's gear and scrolls to Appearance's mode buttons, below its colour themes. The swipe that
+    /// brings them up can carry the first row of themes, Violet's, under the top bar, where their names are hidden, so
+    /// slow drags down bring that row back. They go down the cards' right margin: the list stops 16 points from the
+    /// screen's edge, and the buttons 16 points inside the cards.
     private func openAppearance() {
         guard let gear = hittable("Settings", in: app) else {
             XCTFail("no gear on screen")
@@ -286,6 +289,15 @@ final class EverydayTests: TascaTestCase {
         gear.tap()
         expect("Default accounts", "Settings")
         scroll(to: labelled("Dark"))
+        let violet = labelled("Violet")
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 24, dy: 0))
+        var drags = 0
+        while !(violet.exists && violet.isHittable) && drags < 3 {
+            edge.withOffset(CGVector(dx: 0, dy: 300))
+                .press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 430)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            drags += 1
+        }
+        note("appearance", "every theme on screen after \(drags) drags down: \(violet.exists && violet.isHittable)")
     }
 
     /// How light the screen's background is, from 0 to 1: at its left edge, halfway down, where lists leave a margin.
