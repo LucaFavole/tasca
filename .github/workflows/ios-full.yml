@@ -440,6 +440,17 @@ jobs:
       - name: The demo data, imported
         timeout-minutes: 15
         run: bash .github/ios/full/run-tests.sh history strict TascaFullTests/HistoryTests
+      # Tasca's own log while the tests ran, with what UIKit says when it refuses to show a Files picker. The tests note
+      # the clock time of each tap on Import from Excel.
+      - name: Tasca's log
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$OUT/logs"
+          xcrun simctl spawn "$UDID" log show --last 30m --info --style compact --predicate 'process == "Tasca"' > "$OUT/logs/tasca.log" || true
+          wc -c "$OUT/logs/tasca.log"
+          grep -iE "present|picker" "$OUT/logs/tasca.log" | tail -50 || true
       - uses: actions/upload-artifact@v5
         if: always()
         with:

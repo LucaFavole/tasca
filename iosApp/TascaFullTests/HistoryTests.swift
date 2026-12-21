@@ -47,14 +47,16 @@ final class HistoryTests: TascaTestCase {
         let row = containing("Import from Excel", in: app)
         scroll(to: row)
         row.tap()
+        // The clock time, to find the tap in Tasca's own log, which the workflow saves.
+        note("\(step)-tapped", "Import from Excel tapped at \(Date())")
         // The picker opens on Recents, or in the folder it showed last, slowly the first time: 21 seconds after the tap on
         // a slow runner. Browse is there either way: the tab, or the folder's back button. Both lead to the list of places.
         // Once a second import's tap opened no picker at all, so after a long wait one more tap follows, and its note
         // tells whether that keeps happening.
         if !tapFirst(["Browse"], in: app, step: "\(step)-browse", timeout: 40, mustFind: false) {
             shot("\(step)-no-picker")
-            note("\(step)-tapped-again", "no picker 40 seconds after a tap on Import from Excel, so a second tap")
             row.tap()
+            note("\(step)-tapped-again", "no picker 40 seconds after a tap on Import from Excel, so a second tap at \(Date())")
             guard tapFirst(["Browse"], in: app, step: "\(step)-browse-again", timeout: 40) else { return "" }
         }
         tapFirst(["On My iPhone"], in: app, step: "\(step)-on-my-iphone", timeout: 5, mustFind: false)
