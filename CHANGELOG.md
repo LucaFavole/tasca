@@ -45,6 +45,7 @@ What changed in Tasca, newest first. The layout follows [Keep a Changelog](https
 - On iPhone, a "Type an expense" widget and control open Tasca on the typing sheet, with the keyboard up, the line that says what Send will save and the category suggestions, the same sheet as Android's typing widget.
 
 ### Changed
+- Before you confirm, Buy more shows the shares as Tasca reads them and the total the purchase takes from the account's cash, fee included, such as "1.125 shares · Total 110.701,00 €". Shares Tasca reads otherwise than you meant, such as "1.125" typed on a number pad with only a dot, which is 1125, show at once. ([#81](https://github.com/LucaFavole/tasca/pull/81))
 - At the largest text sizes, from 150 %, the keypad's keys fold away while the form above them scrolls down, so the categories get the room, on a transaction and on a regular payment. Save stays, and a tap on the amount or scrolling back to the top brings the keys back. ([#77](https://github.com/LucaFavole/tasca/pull/77))
 - The keypad's note is a field named "Note", or "Name" on a regular payment, instead of a heading above it. A new category's name, a holding's Shares and Average buy price, the symbol search and a budget's Amount are named the same way, so TalkBack and VoiceOver still name a field once it holds text. ([#77](https://github.com/LucaFavole/tasca/pull/77))
 - Stats' Net worth chart has no title of its own, which repeated the page's tab. ([#69](https://github.com/LucaFavole/tasca/pull/69))
