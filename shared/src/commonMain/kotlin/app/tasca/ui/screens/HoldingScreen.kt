@@ -458,9 +458,11 @@ private fun TradeDialog(
                 val outcome = when {
                     s == null || p == null || s <= 0 -> null
                     // The shares as Tasca reads them, then what leaves the account's cash, fee included. Shares read
-                    // otherwise than meant, such as "1.125" typed on a number pad with only a dot, which is 1125, show in both.
+                    // otherwise than meant, such as "1.125" typed on a number pad with only a dot, which is 1125, show in
+                    // the total, and in the shares too on a phone that writes 1125 as "1,125".
                     buy -> if (p > 0 && feeCents != null) {
-                        "${quantity(s)} ${if (s == 1.0) "share" else "shares"} · Total ${money(Trade.cents(s, p) + feeCents)}"
+                        val read = quantity(s)
+                        "$read ${if (read == "1") "share" else "shares"} · Total ${money(Trade.cents(s, p) + feeCents)}"
                     } else null
                     s <= h.quantity + 1e-6 -> {
                         val o = Trade.sale(Trade.apply(side, h.quantity, h.investedCents, s, p), s, p, feeCents ?: 0, parseDecimal(taxRate) ?: 0.0)
