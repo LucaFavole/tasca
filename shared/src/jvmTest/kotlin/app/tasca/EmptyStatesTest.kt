@@ -345,9 +345,14 @@ class EmptyStatesTest {
         waitFor(noExpenses)
         mainClock.advanceTimeBy(1_000)
         // Home goes to the pizza's month, then back to this month as the arrows would: the coin in the frame it is back.
-        fun backToThisMonth(): Float {
+        fun backToThisMonth(newLaunch: Boolean = false): Float {
             vm.setHomePeriod(Period.of(PeriodKind.MONTH, yearAgo))
-            waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(noExpenses, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            // Until the drawing is gone. Its sentence names the pizza's month in the next frame, but the drawing stays
+            // until the database answers for that month: back to this month before then, the same drawing would stay,
+            // its coin in place.
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("No expenses", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            // The app starts anew only now, with no drawing left whose start could still mark the coin as dropped.
+            if (newLaunch) coinDropped = false
             mainClock.autoAdvance = false
             vm.setHomePeriod(month)
             stepUntil(noExpenses)
@@ -356,8 +361,7 @@ class EmptyStatesTest {
             return coin
         }
         assertTrue(backToThisMonth() > coinShare, "the second drawing shows its coin in place from its first frame")
-        coinDropped = false
-        assertTrue(backToThisMonth() < coinShare, "after a new launch, the first drawing's coin starts out of sight")
+        assertTrue(backToThisMonth(newLaunch = true) < coinShare, "after a new launch, the first drawing's coin starts out of sight")
     }
 
     @Test fun whileMotionIsReducedTheCoinIsInPlaceFromTheFirstFrame() {
