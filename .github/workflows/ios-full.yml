@@ -333,7 +333,7 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 12
-        run: bash .github/ios/full/run-tests.sh first-launch advisory TascaFullTests/FirstLaunchTests
+        run: bash .github/ios/full/run-tests.sh first-launch strict TascaFullTests/FirstLaunchTests
 
       # Today's pizza, which EverydayTests swipe away and back, and a cinema ticket three days ago, whose day header they
       # read in Italian. Tasca opens once first, in case FirstLaunchTests didn't run.
@@ -365,12 +365,12 @@ jobs:
         run: |
           status=0
           bash .github/ios/full/restart.sh
-          bash .github/ios/full/run-tests.sh everyday advisory TascaFullTests/EverydayTests || status=1
+          bash .github/ios/full/run-tests.sh everyday retry TascaFullTests/EverydayTests || status=1
           xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
-          bash .github/ios/full/run-tests.sh everyday-largest advisory TascaFullTests/EverydayTests/test04EightDigits || status=1
+          bash .github/ios/full/run-tests.sh everyday-largest retry TascaFullTests/EverydayTests/test04EightDigits || status=1
           xcrun simctl ui "$UDID" content_size large
           xcrun simctl ui "$UDID" appearance dark
-          bash .github/ios/full/run-tests.sh everyday-dark advisory TascaFullTests/EverydayTests/test09MidnightStatusBar || status=1
+          bash .github/ios/full/run-tests.sh everyday-dark retry TascaFullTests/EverydayTests/test09MidnightStatusBar || status=1
           xcrun simctl ui "$UDID" appearance light
           exit "$status"
 
@@ -383,7 +383,7 @@ jobs:
           xcrun simctl ui "$UDID" content_size large
           xcrun simctl ui "$UDID" appearance light
           bash .github/ios/full/restart.sh
-          bash .github/ios/full/run-tests.sh amounts advisory TascaFullTests/AmountTests
+          bash .github/ios/full/run-tests.sh amounts retry TascaFullTests/AmountTests
 
       # As in ios.yml: items 6.1 to 6.3, on a simulator where Tasca's notifications were never answered and transaction 1
       # exists. The last test leaves Hide amounts on, so it cannot run twice.
