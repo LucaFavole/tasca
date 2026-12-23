@@ -146,6 +146,9 @@ object MonthRecap {
     }
 }
 
+private const val RENT_GUESSED = "guessed"
+private const val RENT_NONE = "none"
+
 /** Which expense category holds the rent that the recap leaves out. */
 sealed interface RentChoice {
     /** Never picked: [rentCategory] guesses it. */
@@ -153,6 +156,25 @@ sealed interface RentChoice {
     /** "None" picked: rent counts like any expense. */
     data object NoRent : RentChoice
     data class Picked(val categoryId: Long) : RentChoice
+
+    /**
+     * This choice as a backup's Settings sheet keeps it: "guessed", "none", or the picked category's name, since ids
+     * differ on another phone. A picked category that is gone is "guessed", as [rentCategory] reads it. [decode] reads it back.
+     */
+    fun encode(categories: List<Category>): String = when (this) {
+        Guessed -> RENT_GUESSED
+        NoRent -> RENT_NONE
+        is Picked -> categories.firstOrNull { it.id == categoryId && it.kind == CategoryKind.EXPENSE }?.name ?: RENT_GUESSED
+    }
+
+    companion object {
+        /** The choice [text] names among [categories], as [encode] writes it; null for a category that isn't one of their expenses. */
+        fun decode(text: String, categories: List<Category>): RentChoice? = when (val t = text.trim()) {
+            RENT_GUESSED -> Guessed
+            RENT_NONE -> NoRent
+            else -> categories.firstOrNull { it.kind == CategoryKind.EXPENSE && it.name.equals(t, ignoreCase = true) }?.let { Picked(it.id) }
+        }
+    }
 }
 
 /** The rent category that [choice] names among [categories]: the picked one, or a guess when none was picked or the picked one is gone. */

@@ -222,7 +222,7 @@ fun EditTxnScreen(vm: AppViewModel, platform: Platform, txnId: Long?, initialKin
     var error by remember { mutableStateOf<String?>(null) }
     val selected by vm.selectedAccount.collectAsStateWithLifecycle()
     var reading by remember { mutableStateOf(false) }
-    val scanReceipt = platform.rememberReceiptScanner(onStart = { reading = true }) { r ->
+    val scanReceipt = platform.rememberReceiptScanner(onStart = { reading = true }, onFailed = { reading = false; error = it.message }) { r ->
         reading = false
         if (r != null) error = draft.load(r, vm.categories.value)
     }

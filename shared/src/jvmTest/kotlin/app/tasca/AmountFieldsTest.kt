@@ -34,9 +34,11 @@ import app.tasca.data.CategoryKind
 import app.tasca.data.Goal
 import app.tasca.data.Holding
 import app.tasca.data.TxnKind
+import app.tasca.domain.Money
 import app.tasca.domain.today
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
+import app.tasca.ui.formatQuantity
 import app.tasca.ui.screens.AccountsScreen
 import app.tasca.ui.screens.EditHoldingScreen
 import app.tasca.ui.screens.GoalsScreen
@@ -55,7 +57,7 @@ import kotlin.test.assertEquals
 /**
  * The fields where an amount is typed by hand read it as the keypad and the pillars' settings do: "5.000" is
  * 5.000 €, not 5 €, "1.234,56" and "12,5" keep their cents, and what doesn't read as an amount says so and can't be
- * saved. Amounts are made up.
+ * saved. Buy more shows the shares as read and its total before it buys, so that shares read otherwise than meant show. Amounts are made up.
  */
 @OptIn(ExperimentalTestApi::class)
 class AmountFieldsTest {
@@ -285,5 +287,43 @@ class AmountFieldsTest {
             onNode(hasClickAction() and hasText("Buy")).assertIsNotEnabled()
         }
         assertEquals(10.0 + 4, runBlocking { ledger.dao.holdings().single().quantity }, "nothing bought with an unreadable fee")
+    }
+
+    @Test fun buyMoreShowsTheTotalBeforeItsBought() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val broker = runBlocking { ledger.saveAccount(Account(name = "Broker", color = 0, initialCents = 10_000_00)) }
+        runBlocking { ledger.dao.upsertHolding(Holding(accountId = broker, symbol = "VWCE.DE", name = "All-World", quantity = 10.0, investedCents = 1_000_00)) }
+        val holding = runBlocking { ledger.dao.holdings().single().id }
+        fun ComposeUiTest.totals() = onAllNodes(hasText("Total ", substring = true) and hasAnyAncestor(isDialog()))
+        fun line(shares: Double, cents: Long) = "${formatQuantity(shares)} shares · Total ${Money.format(cents)}"
+        show { EditHoldingScreen(vm, holding) {} }
+        waitFor("Buy more")
+        onNodeWithText("Buy more").performClick()
+        waitFor("Price per share")
+        type("Price per share", "98,40")
+        waitForIdle()
+        totals().assertCountEquals(0)
+
+        // The fee starts at 1 €.
+        typeInDialog("Shares", "1")
+        waitFor("1 share · Total ${Money.format(99_40)}")
+        typeInDialog("Shares", "1,125")
+        waitFor(line(1.125, 111_70))
+        png("buy-total")
+        // An English iPhone's number pad has only a dot: "1.125" is 1125 shares, as "1.200" is 1.200 €.
+        typeInDialog("Shares", "1.125")
+        waitFor(line(1125.0, 110_701_00))
+        png("buy-total-dot")
+        type("Fee", "abc")
+        waitFor("An amount, or 0")
+        totals().assertCountEquals(0)
+
+        type("Fee", "1")
+        typeInDialog("Shares", "1,125")
+        waitFor(line(1.125, 111_70))
+        onNode(hasClickAction() and hasText("Buy")).performClick()
+        waitStored("bought") { ledger.dao.holdings().single().quantity == 11.125 }
+        val cost = runBlocking { ledger.dao.holdings().single().investedCents } - 1_000_00
+        val fee = runBlocking { ledger.dao.allTxns().single { it.kind == TxnKind.EXPENSE }.amountCents }
+        assertEquals(111_70L, cost + fee, "the cash the buy took is the total it showed")
     }
 }

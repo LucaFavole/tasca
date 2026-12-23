@@ -26,9 +26,11 @@ import app.tasca.domain.Money
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
+import app.tasca.ui.Message
 import app.tasca.ui.NET_WORTH_ROUTE
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
+import app.tasca.ui.VoiceFailure
 import app.tasca.ui.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +121,12 @@ class MainActivity : ComponentActivity() {
     private var linked = false
     private val listen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         listening = false
+        // An error code of the recognizer's own, such as no network or no microphone, as against Back or Cancel.
+        if (result.resultCode != RESULT_OK && result.resultCode != RESULT_CANCELED) {
+            openRoute.value = "txn"
+            vm.sayOnceShown(Message(VoiceFailure.UNAVAILABLE.message))
+            return@registerForActivityResult
+        }
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@registerForActivityResult
         lifecycleScope.launch {
             vm.prepareSpoken(heard)
@@ -188,6 +196,7 @@ class MainActivity : ComponentActivity() {
             } catch (_: ActivityNotFoundException) {
                 listening = false
                 openRoute.value = "txn"
+                vm.sayOnceShown(Message(VoiceFailure.UNAVAILABLE.message))
             }
         }
     }
