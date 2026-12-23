@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.tasca.domain.ReceiptScan
 import app.tasca.ui.NotificationAsk
 import app.tasca.ui.Platform
+import app.tasca.ui.ScanFailure
 import app.tasca.ui.rememberReceiptScanner as rememberMlKitScanner
 
 /** The shared screens' doors on Android: ML Kit for receipts, the system file picker, the notification permission. */
@@ -16,8 +17,8 @@ object AndroidPlatform : Platform {
     private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
     @Composable
-    override fun rememberReceiptScanner(onStart: () -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit =
-        rememberMlKitScanner(onStart, onResult)
+    override fun rememberReceiptScanner(onStart: () -> Unit, onFailed: (ScanFailure) -> Unit, onResult: (ReceiptScan?) -> Unit): () -> Unit =
+        rememberMlKitScanner(onStart, onFailed, onResult)
 
     @Composable
     override fun rememberImportPicker(onPicked: (read: () -> ByteArray) -> Unit): () -> Unit {
