@@ -1,11 +1,24 @@
 package app.tasca.ios
 
 import app.tasca.ui.DEFAULT_REMINDER_MINUTES
+import app.tasca.ui.REMINDERS_AHEAD
 import app.tasca.ui.REMINDER_TITLE
 import app.tasca.ui.ReminderBooking
 import app.tasca.ui.reminderBody
+import app.tasca.ui.reminderTimes
 import kotlinx.coroutines.suspendCancellableCoroutine
-import platform.Foundation.NSDateComponents
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import platform.Foundation.NSCalendar
+import platform.Foundation.NSCalendarUnitDay
+import platform.Foundation.NSCalendarUnitHour
+import platform.Foundation.NSCalendarUnitMinute
+import platform.Foundation.NSCalendarUnitMonth
+import platform.Foundation.NSCalendarUnitYear
+import platform.Foundation.NSDate
+import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
@@ -35,10 +48,14 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import kotlin.coroutines.resume
+import kotlin.time.Clock
 
 /** The daily reminder, with the texts and the "Add expense" action of Android's Reminder in Daily.kt. */
 internal object Reminder {
+    /** The reminders' category, and the identifier of the one repeating request that older versions booked. */
     private const val ID = "reminder"
+    /** One identifier for each reminder booked ahead, the next to come first. */
+    private val ids = List(REMINDERS_AHEAD) { "$ID-$it" }
     const val ADD = "add"
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
     /** The center keeps only a weak reference to its delegate. */
@@ -58,14 +75,20 @@ internal object Reminder {
     }
 
     // To verify on a Mac: with the reminder on and notifications allowed, it arrives every day at the time picked in Settings, 23:00 unless changed; off removes it.
+    // To verify on a Mac: a reminder with the pillars' line, left unopened, has the usual line the next day.
     /**
-     * Adds or removes the repeating request. A request with the same identifier replaces the one pending, so booking
-     * again, with a new pillars line, leaves one reminder at the same time, and this can run on every launch.
+     * Books the next [REMINDERS_AHEAD] reminders, or removes them. iOS shows a request as it was booked and runs no
+     * code as it comes, so each day has a request of its own, and only the next to come is led by the pillars' line,
+     * which may no longer hold the day after. The app books them all again as it comes back and whenever the line or
+     * the time changes. A request with the same identifier replaces the one pending, so booking again leaves one
+     * reminder a day, and this can run on every launch. Unopened for [REMINDERS_AHEAD] days, the reminders stop.
      */
     fun schedule(booking: ReminderBooking) {
         booked = booking
-        if (!booking.on) return center.removePendingNotificationRequestsWithIdentifiers(listOf(ID))
-        center.addNotificationRequest(request(booking.minutes, booking.alert), withCompletionHandler = null)
+        center.removePendingNotificationRequestsWithIdentifiers(if (booking.on) listOf(ID) else ids + ID)
+        if (!booking.on) return
+        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+        for (request in requests(booking.minutes, booking.alert, now)) center.addNotificationRequest(request, withCompletionHandler = null)
     }
 
     /** Books the last reminder again, as the app comes back. */
@@ -79,20 +102,27 @@ internal object Reminder {
     fun again(last: ReminderBooking?, allowed: Boolean): ReminderBooking? =
         if (allowed) (last ?: ReminderBooking(true, DEFAULT_REMINDER_MINUTES, null)).copy(on = true) else last
 
-    /** The repeating request at [minutes] after midnight, its text led by the pillars' [alert] while there is one. */
-    fun request(minutes: Int, alert: String?): UNNotificationRequest {
+    /**
+     * The reminders booked at [now]: one a day at [minutes] after midnight, on the phone's clock wherever it is, the
+     * first led by the pillars' [alert] while there is one.
+     */
+    fun requests(minutes: Int, alert: String?, now: LocalDateTime): List<UNNotificationRequest> =
+        reminderTimes(now, minutes).mapIndexed { i, at -> request(ids[i], at, if (i == 0) alert else null) }
+
+    private fun request(id: String, at: LocalDateTime, alert: String?): UNNotificationRequest {
         val content = UNMutableNotificationContent().apply {
             setTitle(REMINDER_TITLE)
             setBody(reminderBody(alert))
             setCategoryIdentifier(ID)
             setSound(UNNotificationSound.defaultSound)
         }
-        val at = NSDateComponents().apply {
-            hour = (minutes / 60).toLong()
-            minute = (minutes % 60).toLong()
-        }
-        val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(at, repeats = true)
-        return UNNotificationRequest.requestWithIdentifier(ID, content, trigger)
+        // The date in the phone's own calendar, which the trigger reads it in and may not be the Gregorian one, as in
+        // Thailand or Japan. With no time zone, the trigger follows the phone's.
+        val instant = at.toInstant(TimeZone.currentSystemDefault())
+        val units = NSCalendarUnitYear or NSCalendarUnitMonth or NSCalendarUnitDay or NSCalendarUnitHour or NSCalendarUnitMinute
+        val date = NSCalendar.currentCalendar.components(units, fromDate = NSDate.dateWithTimeIntervalSince1970(instant.epochSeconds.toDouble()))
+        val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(date, repeats = false)
+        return UNNotificationRequest.requestWithIdentifier(id, content, trigger)
     }
 
     // To verify on a Mac: the first time the reminder needs it, iOS asks; refusing leaves the reminder on, and Settings

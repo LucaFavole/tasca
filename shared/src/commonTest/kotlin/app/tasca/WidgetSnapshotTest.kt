@@ -20,6 +20,7 @@ import app.tasca.domain.Sector
 import app.tasca.domain.today
 import app.tasca.ui.DefaultAccounts
 import app.tasca.ui.amountText
+import app.tasca.ui.screens.relativeDay
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.look
 import app.tasca.ui.widgetSnapshot
@@ -27,10 +28,12 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
@@ -114,7 +117,7 @@ class WidgetSnapshotTest {
 
         val json = snapshot(DefaultAccounts(expense = card))
 
-        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "netWorthChart", "hidden", "updated"), json.keys.toList())
+        assertEquals(listOf("defaultId", "accounts", "total", "netWorth", "recent", "days", "breakdown", "netWorthChart", "hidden", "updated"), json.keys.toList())
         assertEquals(JsonPrimitive(false), json["hidden"])
         assertEquals(JsonPrimitive(card), json["defaultId"])
         assertEquals(buildJsonArray { add(account(main, "Main", 10_000)); add(account(card, "Carta", -1_250)) }, json["accounts"])
@@ -127,22 +130,28 @@ class WidgetSnapshotTest {
         val main = ledger.saveAccount(Account(name = "Main", color = 0))
         val food = ledger.dao.upsertCategory(Category(name = "Cibo", kind = CategoryKind.EXPENSE, color = 0, icon = "cart"))
         val ids = (1..7).map { n ->
-            ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = n * 100L, date = today(), accountId = main, categoryId = food, note = "n$n"))
+            ledger.dao.upsertTxn(Txn(kind = TxnKind.EXPENSE, amountCents = n * 100L, date = day, accountId = main, categoryId = food, note = "n$n"))
         }
 
-        val recent = snapshot(DefaultAccounts())["recent"]!!.jsonArray
+        val json = snapshot(DefaultAccounts())
+        val recent = json["recent"]!!.jsonArray
 
         assertEquals(ids.reversed().take(6), recent.map { it.jsonObject["id"]!!.jsonPrimitive.long })
+        assertEquals(buildJsonArray { for (d in listOf("2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17")) add(d) }, json["days"])
+        // The row of the day written, then as the widget reads it on each day after, without the app.
+        val dated = "Main · " + relativeDay(day, on = day.plus(2, DateTimeUnit.DAY))
         assertEquals(
             buildJsonObject {
                 put("id", ids.last())
                 put("name", "n7")
                 put("detail", "Main · Today")
+                put("details", buildJsonArray { for (d in listOf("Main · Today", "Main · Yesterday", dated, dated)) add(d) })
                 put("amount", "−" + Money.format(700))
                 put("kind", "EXPENSE")
             },
             recent.first(),
         )
+        assertTrue(dated.contains("14"), dated)
     }
 
     @Test fun withAmountsHiddenOnlyTheDefaultAccountAndTransactionsStillShow() = runTest {
