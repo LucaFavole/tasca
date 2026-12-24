@@ -41,7 +41,7 @@ class BackupSettingsTest {
 
     /**
      * [from]'s backup restored onto [to], a phone with no transactions: the view model there once the restore is done,
-     * and the settings file once it satisfies [restored].
+     * and the settings once they satisfy [restored].
      */
     private fun ComposeUiTest.restore(from: AppViewModel, to: Ledger, restored: (Prefs) -> Boolean): Pair<AppViewModel, Prefs> {
         val backup = AtomicReference<ByteArray?>()
