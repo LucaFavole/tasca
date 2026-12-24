@@ -439,16 +439,16 @@ object LedgerSheets {
     }
 
     /**
-     * A date in a cell, from 1900 to 2999 ([Period.FAR]), which a backup writes as a serial and reads back. A number is
-     * a date serial, except eight digits that make a date read as yyyyMMdd, such as 20261009, which is how a date typed
-     * without separators stays in a spreadsheet.
+     * A date in a cell, up to 31 December 2999 ([Period.FAR]), so that any date read comes back from the backup that
+     * writes it as a serial. A number is a date serial, except eight digits that make a date read as yyyyMMdd, such as
+     * 20261009, which is how a date typed without separators stays in a spreadsheet.
      */
     private fun dateOf(c: Cell): LocalDate? = when (c) {
         is Cell.Date -> c.value
-        is Cell.Num -> compactDate(c.value) ?: c.value.takeIf { it >= 1 && it < LAST_SERIAL }?.let(Xlsx::serialToDate)
+        is Cell.Num -> compactDate(c.value) ?: c.value.takeIf { it >= FIRST_SERIAL_DAY && it < LAST_SERIAL }?.let(Xlsx::serialToDate)
         is Cell.Text -> parseDate(c.value.trim().split(' ', 'T').first())
         Cell.Empty -> null
-    }?.takeIf { it.year in 1900..Period.FAR.year }
+    }?.takeIf { it <= Period.FAR }
 
     /**
      * "2027-09" as written, or any date in the month: a spreadsheet turns a retyped "2027-09" into a date. A number is
@@ -463,6 +463,9 @@ object LedgerSheets {
 
     /** 1 January 2000 as a spreadsheet's date serial. */
     private const val FIRST_SERIAL = 36_526.0
+
+    /** 1 January of the year 1, the first day a text date can be, as a spreadsheet's date serial. */
+    private val FIRST_SERIAL_DAY = Xlsx.dateToSerial(LocalDate(1, 1, 1)).toDouble()
 
     /** The day after [Period.FAR] as a spreadsheet's date serial: no date of Tasca's is that late. */
     private val LAST_SERIAL = Xlsx.dateToSerial(Period.FAR) + 1.0
