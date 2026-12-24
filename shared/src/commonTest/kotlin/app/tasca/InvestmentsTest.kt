@@ -14,6 +14,7 @@ import app.tasca.io.Yahoo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -176,6 +177,15 @@ class InvestmentsTest {
         assertEquals(0.0, p.quantity, 0.0)
         assertEquals(0, p.investedCents)
         assertEquals(Trade.cents(12.345678, 250.0) - 333_333, p.realizedCents)
+    }
+
+    /** A trade fits up to 999.999.999,99, the largest amount Tasca reads, so its sums can't overflow. */
+    @Test fun aTradeFitsUpToTheLargestAmount() {
+        assertTrue(Trade.fits(1.0, 999_999_999.99))
+        assertTrue(Trade.fits(99_999_999_999.0, 0.01))
+        assertFalse(Trade.fits(1.0, 1_000_000_000.0), "one cent over")
+        assertFalse(Trade.fits(1e17, 1.0))
+        assertFalse(Trade.fits(1e200, 1e200), "a product past what a Double holds")
     }
 
     @Test fun cannotSellMoreThanHeld() {

@@ -259,6 +259,19 @@ class PillarsSettingsTest {
         assertEquals(2, count("3 months · ${eur(5_850_00)} · ±10%"), "Liquidity's and now the emergency fund's")
     }
 
+    @Test fun liquidityGoesDownToOneMonth() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        openFromThePage(vm)
+        tap("Liquidity")
+        waitFor("3 months of spending")
+        repeat(2) { tapIcon("Fewer months") }
+        waitFor("1 month of spending")
+        onNodeWithContentDescription("Fewer months").assertIsNotEnabled()
+        tap("Save")
+        waitUntil(timeoutMillis = 5_000) { vm.pillarTargets.value.liquidity == Target.Months(1) }
+        waitFor("1 month · ${eur(1_950_00)} · ±10%")
+    }
+
     @Test fun anAccountCanBePutInAPillarByHandAndGoBackToAutomatic() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         val vm = pillarsOn()
         openFromThePage(vm)

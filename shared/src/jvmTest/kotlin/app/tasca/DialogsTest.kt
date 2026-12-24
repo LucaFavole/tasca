@@ -122,6 +122,14 @@ class DialogsTest {
         onNodeWithText("Delete").assertIsNotEnabled()
     }
 
+    @Test fun aCategoryWithOneTransactionSaysSoInTheSingular() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val doomed = expense()
+        record(doomed)
+        show { CategoriesScreen(vm) {} }
+        deleteCategory(runBlocking { ledger.dao.categories().first { it.id == doomed }.name })
+        waitFor("1 transaction uses it. Move it to:")
+    }
+
     @Test fun atTheLargestTextTheDeleteDialogScrollsToEveryCategory() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         runBlocking { (1..30).forEach { ledger.dao.upsertCategory(Defaults.category("Made-up %02d".format(it), CategoryKind.EXPENSE, 100 + it)) } }
         val doomed = expense()

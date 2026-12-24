@@ -57,7 +57,8 @@ import kotlin.test.assertEquals
 /**
  * The fields where an amount is typed by hand read it as the keypad and the pillars' settings do: "5.000" is
  * 5.000 €, not 5 €, "1.234,56" and "12,5" keep their cents, and what doesn't read as an amount says so and can't be
- * saved. Buy more shows the shares as read and its total before it buys, so that shares read otherwise than meant show. Amounts are made up.
+ * saved. Buy more shows the shares as read and its total before it buys, so that shares read otherwise than meant show.
+ * A trade or a holding worth more than the largest amount Tasca reads is refused. Amounts are made up.
  */
 @OptIn(ExperimentalTestApi::class)
 class AmountFieldsTest {
@@ -325,5 +326,65 @@ class AmountFieldsTest {
         val cost = runBlocking { ledger.dao.holdings().single().investedCents } - 1_000_00
         val fee = runBlocking { ledger.dao.allTxns().single { it.kind == TxnKind.EXPENSE }.amountCents }
         assertEquals(111_70L, cost + fee, "the cash the buy took is the total it showed")
+    }
+
+    @Test fun aTradeWorthMoreThanTheLargestAmountIsRefused() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val broker = runBlocking { ledger.saveAccount(Account(name = "Broker", color = 0, initialCents = 10_000_00)) }
+        runBlocking { ledger.dao.upsertHolding(Holding(accountId = broker, symbol = "VWCE.DE", name = "All-World", quantity = 10.0, investedCents = 1_000_00)) }
+        val holding = runBlocking { ledger.dao.holdings().single().id }
+        val over = "That's over ${Money.format(999_999_999_00, compact = true)}: check the shares and the"
+        fun ComposeUiTest.confirm(name: String) = onNode(hasClickAction() and hasText(name) and hasAnyAncestor(isDialog()))
+        show { EditHoldingScreen(vm, holding) {} }
+
+        waitFor("Buy more")
+        onNodeWithText("Buy more").performClick()
+        waitFor("Price per share")
+        type("Price per share", "1")
+        typeInDialog("Shares", "100000000000000000")
+        waitFor("$over price")
+        onAllNodes(hasText("Total ", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        confirm("Buy").assertIsNotEnabled()
+        png("buy-too-big")
+        typeInDialog("Shares", "2")
+        waitFor("2 shares · Total ${Money.format(3_00)}")
+        noError("$over price")
+        confirm("Buy").assertIsEnabled()
+        onNodeWithText("Cancel").performClick()
+
+        waitFor("Sell")
+        onNodeWithText("Sell").performClick()
+        waitFor("Price per share")
+        typeInDialog("Shares", "10")
+        type("Price per share", "100000000000000000")
+        waitFor("$over price")
+        onAllNodesWithText("you receive", substring = true).assertCountEquals(0)
+        confirm("Sell").assertIsNotEnabled()
+        png("sell-too-big")
+        onNodeWithText("Cancel").performClick()
+
+        // The holding's own numbers, corrected by hand.
+        waitFor("Buy more")
+        type("Shares", "100000000000000000")
+        onNode(hasSetTextAction() and hasText("Average buy price", substring = true)).performTextReplacement("1")
+        waitForIdle()
+        onAllNodesWithText("Total paid", substring = true).assertCountEquals(0)
+        onNodeWithText("Save").performClick()
+        waitFor("$over average price")
+        png("holding-too-big")
+        assertEquals(10.0 to 1_000_00L, runBlocking { ledger.dao.holdings().single().let { it.quantity to it.investedCents } })
+        assertEquals(emptyList(), runBlocking { ledger.dao.allTxns().filter { it.kind == TxnKind.EXPENSE } }, "no fee booked")
+    }
+
+    /** Buys that each fit can add up to more than the largest amount; the stored cost is kept, not refused. */
+    @Test fun aHoldingThatCostMoreThanTheLargestAmountCanStillMove() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val broker = runBlocking { ledger.saveAccount(Account(name = "Broker", color = 0)) }
+        runBlocking { ledger.dao.upsertHolding(Holding(accountId = broker, symbol = "VWCE.DE", name = "All-World", quantity = 20_000_000.0, investedCents = 2_000_000_000_00)) }
+        val holding = runBlocking { ledger.dao.holdings().single().id }
+        show { EditHoldingScreen(vm, holding) {} }
+        waitFor("Total paid ${Money.format(2_000_000_000_00)}")
+        onNodeWithText("Main").performClick()
+        onNodeWithText("Save").performClick()
+        waitStored("moved") { ledger.dao.holdings().single().accountId != broker }
+        assertEquals(2_000_000_000_00L, runBlocking { ledger.dao.holdings().single().investedCents })
     }
 }
