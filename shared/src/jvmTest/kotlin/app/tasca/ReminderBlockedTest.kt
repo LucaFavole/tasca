@@ -31,11 +31,13 @@ import kotlin.test.assertTrue
 
 /**
  * The daily reminder while the phone's settings block notifications: its switch keeps what the user chose, and
- * Settings says why nothing arrives and opens where to allow it, until notifications are allowed again.
+ * Settings says why nothing arrives and opens where to allow it, until notifications are allowed again. While Android
+ * may hold it up to an hour, without exact alarms, Settings says so quietly and opens where to allow them.
  */
 @OptIn(ExperimentalTestApi::class)
 class ReminderBlockedTest {
     private val blocked = "Notifications are off for Tasca in the phone's settings."
+    private val late = "May arrive up to an hour late."
     private val reminderSwitch = isToggleable() and hasContentDescription("Daily reminder")
 
     /** The app's lifecycle, which the test moves as the phone does when the user leaves Tasca and comes back. */
@@ -142,16 +144,55 @@ class ReminderBlockedTest {
         assertEquals(1, phone.asked)
     }
 
-    /** Settings with the reminder blocked, in light and dark, for -Pscreenshots. */
+    @Test fun withoutExactAlarmsSettingsSaysTheReminderMayBeLate() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val settings = tempSettings()
+        val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, settings)
+        val phone = FakePhone().apply { exactAllowed = false }
+        val app = AppLifecycle()
+        settings(vm, phone, app)
+
+        // On and allowed, but not at its exact time: the line and its button.
+        waitFor(late)
+        onNodeWithText("Allow exact time").performClick()
+        assertEquals(1, phone.exactSettingsOpened)
+
+        // Exact alarms allowed in the phone's settings: back in Tasca the line goes.
+        phone.exactAllowed = true
+        runOnUiThread { app.leaveAndComeBack() }
+        waitForNo(late)
+        onNodeWithText("Allow exact time").assertDoesNotExist()
+
+        // With notifications blocked too, nothing arrives at all, and that is all Settings says.
+        phone.exactAllowed = false
+        phone.notificationsAllowed = false
+        runOnUiThread { app.leaveAndComeBack() }
+        waitFor(blocked)
+        onNodeWithText(late).assertDoesNotExist()
+
+        // Off, there is nothing to say.
+        phone.notificationsAllowed = true
+        onNode(reminderSwitch).performClick()
+        settings.awaitStored { !it.reminder }
+        waitForNo(blocked)
+        onNodeWithText(late).assertDoesNotExist()
+        assertEquals(0, phone.asked)
+    }
+
+    /** Settings with the reminder blocked, and with it late, in light and dark, for -Pscreenshots. */
     @Test fun pictures() {
-        for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
-            val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, tempSettings())
-            settings(vm, FakePhone(notificationsAllowed = false), AppLifecycle(), theme)
-            waitFor(blocked)
-            // Down to the foot, which shows the reminder's card and the version too.
-            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("no ads, no tracking", substring = true))
-            waitForIdle()
-            png("settings-reminder-blocked-${theme.name.lowercase()}")
+        for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            for ((name, phone, line) in listOf(
+                Triple("blocked", FakePhone(notificationsAllowed = false), blocked),
+                Triple("late", FakePhone().apply { exactAllowed = false }, late),
+            )) runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+                val vm = AppViewModel(inMemoryLedger { _, _ -> error("offline") }, tempSettings())
+                settings(vm, phone, AppLifecycle(), theme)
+                waitFor(line)
+                // Down to the foot, which shows the reminder's card and the version too.
+                onNode(hasScrollToNodeAction()).performScrollToNode(hasText("no ads, no tracking", substring = true))
+                waitForIdle()
+                png("settings-reminder-$name-${theme.name.lowercase()}")
+            }
         }
     }
 }

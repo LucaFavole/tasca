@@ -76,7 +76,7 @@ class RecentWidget : AppWidgetProvider() {
 
         private fun row(context: Context, paint: WidgetPaint, t: RecentRow) = RemoteViews(context.packageName, R.layout.widget_recent_row).apply {
             setTextViewText(R.id.name, t.name)
-            setTextViewText(R.id.detail, t.detail)
+            setTextViewText(R.id.detail, t.detail())
             setTextViewText(R.id.amount, t.amount)
             with(paint) {
                 text(R.id.name) { it.text }

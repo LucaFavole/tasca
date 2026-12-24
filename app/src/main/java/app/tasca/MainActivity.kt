@@ -17,7 +17,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import app.tasca.data.Ledger
 import app.tasca.domain.CategoryGuesser
@@ -28,6 +27,7 @@ import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
 import app.tasca.ui.Message
 import app.tasca.ui.NET_WORTH_ROUTE
+import app.tasca.ui.Prefs
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.VoiceFailure
@@ -36,11 +36,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -55,12 +55,14 @@ class TascaApp : Application() {
         if (android.util.Log.isLoggable("TascaGuess", android.util.Log.DEBUG)) {
             CategoryGuesser.timing = { what, nanos -> android.util.Log.d("TascaGuess", "$what ${nanos / 1_000} µs") }
         }
+        // Jobs of older versions: regular payments now go with the 23:00 job, and the reminder is an alarm.
         WorkManager.getInstance(this).cancelUniqueWork("recurring")
+        WorkManager.getInstance(this).cancelUniqueWork(Reminder.OLD_WORK)
         Daily.schedule(this)
         scope.launch {
-            // At launch a reminder already booked is kept; turning it on or off, or a new time, books it again or removes it.
-            Settings.get(this@TascaApp).prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().withIndex().collect { (change, _) ->
-                runCatching { Reminder.schedule(this@TascaApp, if (change == 0) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE) }
+            // Each launch books the reminder again, and so do turning it on and a new time; turning it off removes it.
+            Settings.get(this@TascaApp).prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().collect {
+                runCatching { Reminder.schedule(this@TascaApp) }
             }
         }
         scope.launch {
@@ -71,10 +73,7 @@ class TascaApp : Application() {
                 runCatching { NetWorthWidget.refresh(this@TascaApp) }
             }
         }
-        scope.launch {
-            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange) }
-                .distinctUntilChanged().drop(1).collect { repaintWidgets() }
-        }
+        scope.launch { repaintWidgetsOnChanges(this@TascaApp, Settings.get(this@TascaApp).prefs) }
     }
 
     /**
@@ -90,17 +89,27 @@ class TascaApp : Application() {
     /** A new wallpaper changes the Wallpaper theme's colours, and before Android 12 widgets can't follow dark mode alone. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        scope.launch { repaintWidgets() }
+        scope.launch { repaintWidgets(this@TascaApp) }
     }
+}
 
-    private suspend fun repaintWidgets() {
-        runCatching { LeftWidget.refresh(this) }
-        runCatching { RecentWidget.refresh(this) }
-        runCatching { QuickAddWidget.refresh(this) }
-        runCatching { TypingWidget.refresh(this) }
-        runCatching { BreakdownWidget.refresh(this) }
-        runCatching { NetWorthWidget.refresh(this) }
-    }
+/**
+ * Repaints the widgets each time [prefs] change a setting they show: the theme, the colours, Hide amounts, the default
+ * accounts, the net worth range or the currency. A new currency's amounts follow [Money.currency], which is set before
+ * the setting is stored.
+ */
+internal suspend fun repaintWidgetsOnChanges(context: Context, prefs: Flow<Prefs>) {
+    prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange, it.currency) }
+        .distinctUntilChanged().drop(1).collect { repaintWidgets(context) }
+}
+
+private suspend fun repaintWidgets(context: Context) {
+    runCatching { LeftWidget.refresh(context) }
+    runCatching { RecentWidget.refresh(context) }
+    runCatching { QuickAddWidget.refresh(context) }
+    runCatching { TypingWidget.refresh(context) }
+    runCatching { BreakdownWidget.refresh(context) }
+    runCatching { NetWorthWidget.refresh(context) }
 }
 
 /** Money is shown in the stored currency from the start: the widgets and the daily job run without the screens. */

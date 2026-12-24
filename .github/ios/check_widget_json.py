@@ -1,7 +1,9 @@
 """Checks the widget.json the app wrote on a fresh install (widget-fresh.json) and after the made-up expense, which is
 transaction 1 (widget-seeded.json). Exits 1 on any difference. Usage: python3 check_widget_json.py <folder>"""
+import datetime
 import json
 import pathlib
+import re
 import sys
 
 folder = pathlib.Path(sys.argv[1])
@@ -16,7 +18,7 @@ def load(name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "breakdown", "netWorthChart", "hidden", "updated"]
+KEYS = ["defaultId", "accounts", "total", "netWorth", "recent", "days", "breakdown", "netWorthChart", "hidden", "updated"]
 CHART_KEYS = ["range", "message", "x", "values", "low", "high", "lowLabel", "highLabel", "description", "color"]
 # This install has no investments, so each donut of the breakdown widget is its message, with amounts hidden too.
 NO_DONUT = {"message": "No investments yet", "parts": []}
@@ -27,6 +29,33 @@ BREAKDOWN = {
 }
 PIZZA = {"id": 1, "name": "Pizza", "detail": "Main · Today", "amount": "\u22128,50\u00a0€", "kind": "EXPENSE"}
 MAIN = "-8,50\u00a0€"
+
+
+def check_days(name, snapshot):
+    """The days the recent rows' lines are written for: the day written and the 3 after, one a day."""
+    written = snapshot["days"]
+    try:
+        if not all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in written):
+            raise ValueError
+        days = [datetime.date.fromisoformat(d) for d in written]
+    except (TypeError, ValueError):
+        return [f"{name}: days is {written!r}, expected yyyy-MM-dd dates"]
+    if len(days) != 4 or any((b - a).days != 1 for a, b in zip(days, days[1:])):
+        return [f"{name}: days is {snapshot['days']}, expected the day written and the 3 after"]
+    return []
+
+
+def check_pizza(name, recent):
+    """The made-up expense, of the day written: its line reads Today, then Yesterday, then its date for good."""
+    got = dict(recent[0]) if recent else None
+    details = got.pop("details", None) if got else None
+    found = [] if got == PIZZA else [f"{name}: recent[0] is {got!r}, expected {PIZZA!r} with its details"]
+    four = details if isinstance(details, list) and len(details) == 4 else [None] * 4
+    later = four[2] if isinstance(four[2], str) else ""
+    if four[:2] != ["Main · Today", "Main · Yesterday"] or four[3] != later \
+            or not later.startswith("Main · ") or later.endswith(("Today", "Yesterday", "Tomorrow")):
+        found.append(f"{name}: recent[0] details are {details!r}, expected Today, Yesterday, then its date twice")
+    return found
 
 
 def check_chart(name, chart, hidden):
@@ -74,9 +103,9 @@ if "--hidden" in sys.argv:
             for name, figure in [("total", hidden["total"]), ("netWorth", hidden["netWorth"])]:
                 if figure.get("amount") != masked or figure.get("amountCents") != -850:
                     problems.append(f"hidden: {name} is {figure}, expected {masked!r} and -850 cents")
-            got = hidden["recent"][0] if hidden["recent"] else None
-            if got != PIZZA:
-                problems.append(f"hidden: recent[0] is {got!r}, expected {PIZZA!r}, since single transactions always show")
+            # Single transactions always show their amounts.
+            problems.extend(check_pizza("hidden", hidden["recent"]))
+            problems.extend(check_days("hidden", hidden))
             problems.extend(check_chart("hidden", hidden["netWorthChart"], hidden=True))
     print("\n".join(problems) or "the widget.json written with amounts hidden passed")
     sys.exit(1 if problems else 0)
@@ -102,14 +131,13 @@ for name, snapshot in [("fresh", fresh), ("seeded", seeded)]:
         if set(snapshot[figure]) != {"amount", "amountCents"}:
             problems.append(f"{name}: {figure} is {snapshot[figure]}, expected amount and amountCents")
     problems.extend(check_chart(name, snapshot["netWorthChart"], hidden=False))
+    problems.extend(check_days(name, snapshot))
 
 if fresh is not None and fresh.get("recent") != []:
     problems.append(f"fresh: recent should be empty, is {fresh.get('recent')}")
 
 if seeded is not None and list(seeded) == KEYS:
-    got = seeded["recent"][0] if seeded["recent"] else None
-    if got != PIZZA:
-        problems.append(f"seeded: recent[0] is {got!r}, expected {PIZZA!r}")
+    problems.extend(check_pizza("seeded", seeded["recent"]))
     main = seeded["accounts"][0] if seeded["accounts"] else {}
     if main.get("amount") != MAIN or main.get("amountCents") != -850:
         problems.append(f"seeded: Main is {main}, expected {MAIN!r} and -850 cents")

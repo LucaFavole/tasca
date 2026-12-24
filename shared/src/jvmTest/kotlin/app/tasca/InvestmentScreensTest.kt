@@ -62,7 +62,6 @@ import app.tasca.io.HttpResponse
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.LocalAmountsHidden
 import app.tasca.ui.OTHER_OR_NO_DATA
-import app.tasca.ui.Settings
 import app.tasca.ui.fundRefreshMessage
 import app.tasca.ui.screens.EditHoldingScreen
 import app.tasca.ui.screens.InvestmentDashboard
@@ -75,7 +74,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import java.io.File
-import java.nio.file.Files
 import javax.imageio.ImageIO
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
@@ -653,7 +651,7 @@ class InvestmentScreensTest {
             fund?.let { ledger.dao.upsertFund(it) }
             h?.id
         }
-        val vm = AppViewModel(ledger, Settings.at(Files.createTempDirectory("settings").resolve("s.preferences_pb").toString()))
+        val vm = AppViewModel(ledger, tempSettings())
 
         fun fund(symbol: String) = runBlocking { ledger.dao.fund(symbol) }
         fun holding() = runBlocking { ledger.dao.holding(id!!) }

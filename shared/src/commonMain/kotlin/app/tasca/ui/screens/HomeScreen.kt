@@ -433,12 +433,10 @@ fun PeriodBar(period: Period, onChange: (Period) -> Unit) {
     }
 }
 
-fun relativeDay(d: LocalDate): String {
-    val today = today()
-    return when (d) {
-        today -> "Today"
-        today.plus(1, DateTimeUnit.DAY) -> "Tomorrow"
-        today.minus(1, DateTimeUnit.DAY) -> "Yesterday"
-        else -> formatDate(d.atTime(0, 0), "EEE d MMM")
-    }
+/** [d] as read [on] a day: "Today", "Tomorrow", "Yesterday" or "Mon 21 Dec". */
+fun relativeDay(d: LocalDate, on: LocalDate = today()): String = when (d) {
+    on -> "Today"
+    on.plus(1, DateTimeUnit.DAY) -> "Tomorrow"
+    on.minus(1, DateTimeUnit.DAY) -> "Yesterday"
+    else -> formatDate(d.atTime(0, 0), "EEE d MMM")
 }

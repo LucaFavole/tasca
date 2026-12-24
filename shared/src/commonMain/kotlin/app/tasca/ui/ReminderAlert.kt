@@ -14,7 +14,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 
 // The daily reminder's texts, the same on both phones, with the line the pillars add while one is out of range.
 
@@ -34,6 +38,19 @@ suspend fun LedgerDao.reminderAlert(prefs: Prefs, today: LocalDate): String? =
 
 /** The iPhone's daily reminder as it is booked: whether it is [on], at [minutes] after midnight, with the pillars' [alert]. */
 data class ReminderBooking(val on: Boolean, val minutes: Int, val alert: String?)
+
+/** How many reminders the iPhone books ahead: iOS keeps up to 64 waiting, and the reminder is Tasca's only one. */
+const val REMINDERS_AHEAD = 60
+
+/**
+ * When the next [count] reminders come, one a day at [minutes] after midnight on the phone's clock: from today while
+ * today's is still to come at [now], from tomorrow once it has.
+ */
+fun reminderTimes(now: LocalDateTime, minutes: Int, count: Int = REMINDERS_AHEAD): List<LocalDateTime> {
+    val time = LocalTime(minutes / 60, minutes % 60)
+    val first = if (time > now.time) now.date else now.date.plus(1, DateTimeUnit.DAY)
+    return List(count) { LocalDateTime(first.plus(it, DateTimeUnit.DAY), time) }
+}
 
 /**
  * The reminder to book, again each time [prefs] or [days] change what it says or when. The pillars are worked out only

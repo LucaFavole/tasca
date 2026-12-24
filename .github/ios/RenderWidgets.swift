@@ -80,6 +80,19 @@ struct RenderWidgets {
         let short = BalanceView(entry: BalanceEntry(date: .now, snapshot: balance, account: nil)).environment(\.dynamicTypeSize, .accessibility5)
         try save(short, small, "balance-default-small-largest-accessibility-text")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: recent)), medium, "recent-medium")
+        // The same file drawn at the midnight after the day it was written, as the widget's timeline does without the
+        // app: the expense of that day reads Yesterday.
+        let isoDay = DateFormatter()
+        isoDay.locale = Locale(identifier: "en_US_POSIX")
+        isoDay.calendar = Calendar(identifier: .gregorian)
+        isoDay.timeZone = .current
+        isoDay.dateFormat = "yyyy-MM-dd"
+        guard let writtenOn = recent.days?.first.flatMap(isoDay.date(from:)) else { throw RenderError(name: "widget.json has no days") }
+        let nextDay = RecentEntry(date: Calendar.current.date(byAdding: .day, value: 1, to: writtenOn)!, snapshot: recent)
+        guard let first = recent.recent.first, first.line(on: nextDay.day, days: recent.days) == "Main · Yesterday" else {
+            throw RenderError(name: "recent-next-day: the first row does not read Main · Yesterday")
+        }
+        try save(RecentView(entry: nextDay), medium, "recent-next-day")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: .sample)), medium, "recent-sample-medium")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: RecentSnapshot(recent: []))), medium, "recent-empty")
         try save(RecentView(entry: RecentEntry(date: .now, snapshot: nil)), medium, "recent-before-first-launch")

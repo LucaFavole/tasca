@@ -13,7 +13,9 @@ import app.tasca.ui.components.noDataGrey
 import app.tasca.ui.theme.ColorTheme
 import app.tasca.ui.theme.look
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -27,7 +29,10 @@ import kotlin.time.Instant
 /**
  * The widget.json the iOS widgets read, since a widget extension has no database. For the balance widget: every
  * account it can show, the Total, the Net worth and the default expense account, which a widget with no pick shows.
- * For the recent activity widget: the latest [RECENT] transactions. The texts are those of the Android widgets.
+ * For the recent activity widget: the latest [RECENT] transactions, with the texts of the Android widgets. A row's
+ * "detail", "Main · Today", is as read on [today], and its "details" as read on each of "days": [today] and the
+ * [DAYS_AHEAD] after, as yyyy-MM-dd. The widget draws its coming days ahead, when no Kotlin runs, and picks the text
+ * of the day it shows, so "Today" turns into "Yesterday" at midnight without the app.
  * With [hidden], the "amount" of the Total, of the Net worth and of every account but the default one is "**** €" and
  * "hidden" is true, so the balance widget drops the colour that tells a debt from savings; "amountCents" stays real,
  * since the file never leaves the App Group. The default account and the recent transactions always show their amounts.
@@ -47,6 +52,7 @@ suspend fun widgetSnapshot(
 ): String {
     val accounts = ledger.dao.balances().first()
     val recent = ledger.recentRows(RECENT)
+    val days = List(DAYS_AHEAD + 1) { today.plus(it, DateTimeUnit.DAY) }
     val main = defaultAccount(defaults, accounts, TxnKind.EXPENSE)
     val donuts = BreakdownChart.entries.map { it to it.widget(ledger.dao) }
     val worth = ledger.widgetNetWorth(range, today, hidden)
@@ -69,11 +75,13 @@ suspend fun widgetSnapshot(
             for (r in recent) addJsonObject {
                 put("id", r.id)
                 put("name", r.name)
-                put("detail", r.detail)
+                put("detail", r.detail(today))
+                putJsonArray("details") { for (day in days) add(r.detail(day)) }
                 put("amount", r.amount)
                 put("kind", r.kind.name)
             }
         }
+        putJsonArray("days") { for (day in days) add(day.toString()) }
         putJsonObject("breakdown") {
             for ((chart, donut) in donuts) putJsonObject(chart.name.lowercase()) { donut(chart, donut, colors) }
         }
@@ -141,3 +149,9 @@ private fun Color.hex(): String = "#" + (toArgb() and 0xFFFFFF).toString(16).pad
 
 /** WidgetKit lists cannot scroll, so the iOS recent activity widget shows this many rows; Android's scrolls through 30. */
 private const val RECENT = 6
+
+/**
+ * The days after the one written that the recent rows' texts are written for. A row dated up to tomorrow reads its
+ * date for good by the third; the widget keeps the last day's texts after it, until the app writes again.
+ */
+private const val DAYS_AHEAD = 3
