@@ -123,6 +123,8 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
     fun shares(typed: Double) = if (existing != null && quantity == seededQuantity) existing.quantity else typed
     fun cost(shares: Double, avg: Double) =
         if (existing != null && avgPrice == seededPrice) existing.investedCents else Trade.cents(shares, avg)
+    // A cost worked out from what is typed must stay within what Tasca reads; a stored one is kept as it is.
+    fun costFits(shares: Double, avg: Double) = existing != null && avgPrice == seededPrice || Trade.fits(shares, avg)
     // While the price is left as it was filled, new shares keep what was paid, as after a split, and it shows their new average.
     fun typeShares(text: String) {
         quantity = text
@@ -183,7 +185,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                 )
                 val qty = parseDecimal(quantity)
                 val avg = parseDecimal(avgPrice)
-                if (qty != null && avg != null) {
+                if (qty != null && avg != null && costFits(shares(qty), avg)) {
                     val paid = "Total paid ${money(cost(shares(qty), avg))}"
                     AmountsText(
                         paid,
@@ -207,6 +209,7 @@ fun EditHoldingScreen(vm: AppViewModel, id: Long?, onDone: () -> Unit) {
                         accountId == null -> "Pick an account"
                         qty == null || qty <= 0 -> "Enter how many shares"
                         avg == null || avg < 0 -> "Enter the average buy price"
+                        !costFits(shares(qty), avg) -> tooBigTrade("average price")
                         showFund && isin.isNotBlank() && Isin.parse(isin) == null -> "The ISIN isn't valid. Correct it or clear it."
                         showFund && typed == null -> "Enter the TER as a percent between 0 and 20, such as 0,22, or clear it."
                         else -> null
@@ -400,6 +403,10 @@ private fun SymbolSearch(vm: AppViewModel, onPick: (SymbolHit) -> Unit) {
     }
 }
 
+/** Said for a trade worth more than [Money.MAX_CENTS], the largest amount Tasca reads; [price] names the price's field. */
+private fun tooBigTrade(price: String) =
+    "That's over ${Money.format(Money.MAX_CENTS - Money.MAX_CENTS % 100, compact = true)}: check the shares and the $price"
+
 @Composable
 private fun TradeDialog(
     side: TradeSide,
@@ -418,6 +425,11 @@ private fun TradeDialog(
     val feeCents = Money.parseSigned(fee.ifBlank { "0" })?.takeIf { it >= 0 }
     var feeTried by rememberSaveable { mutableStateOf(false) }
     val feeError = feeCents == null && (feeTried || !Money.mayBecome(fee, signed = false))
+    val tooBig = run {
+        val s = parseDecimal(shares)
+        val p = parseDecimal(price)
+        s != null && p != null && !Trade.fits(s, p)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (buy) "Buy more" else "Sell", maxLines = 1) },
@@ -456,7 +468,7 @@ private fun TradeDialog(
                 val s = parseDecimal(shares)
                 val p = parseDecimal(price)
                 val outcome = when {
-                    s == null || p == null || s <= 0 -> null
+                    s == null || p == null || s <= 0 || tooBig -> null
                     // The shares as Tasca reads them, then what leaves the account's cash, fee included. Shares read
                     // otherwise than meant, such as "1.125" typed on a number pad with only a dot, which is 1125, show in
                     // the total, and in the shares too on a phone that writes 1125 as "1,125".
@@ -473,6 +485,7 @@ private fun TradeDialog(
                 outcome?.let {
                     AmountsText(it, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
+                if (tooBig) Text(tooBigTrade("price"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 Text(
                     if (buy) "Paid from this account's cash. If you sent new money to the broker, record that transfer first."
                     else "Goes to this account's cash. Gain, fee and tax are recorded for you. The tax applies only to a gain, after the fee.",
@@ -482,7 +495,7 @@ private fun TradeDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !feeError, onClick = {
+            TextButton(enabled = !feeError && !tooBig, onClick = {
                 val s = parseDecimal(shares)
                 val p = parseDecimal(price)
                 val f = feeCents ?: run {
