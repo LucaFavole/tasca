@@ -16,6 +16,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -37,6 +38,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import java.time.Duration
 import java.time.LocalTime
@@ -129,26 +132,44 @@ object Reminder {
     internal const val FIRE = "app.tasca.action.REMINDER"
     /** The WorkManager job that showed the reminder before it moved to an alarm, which Doze held for hours. */
     const val OLD_WORK = "reminder"
+    /** The key of the time the alarm is booked for, in milliseconds since 1970. */
+    private const val BOOKED = "booked"
+    /** One booking at a time, so a ring and a change in Settings at once can't leave the older one booked. */
+    private val booking = Mutex()
 
     suspend fun isOn(context: Context) = Settings.get(context).current().reminder
 
     /**
-     * Books the next reminder for the time picked in Settings, in the phone's time zone now, or removes the one
-     * booked when the reminder is off. Booking replaces the alarm booked before. With [keep], as at every launch, an
-     * alarm already booked stays, so a reminder that comes a little late isn't moved to the next day.
+     * Books the reminder for the time picked in Settings, on the phone's clock at [now], or removes it when the
+     * reminder is off. Today's reminder, due and not come yet, is left to come, or booked again after a restart, so it
+     * comes at once rather than the next day; otherwise, and once it [rang], the next one is booked. Booking replaces
+     * the alarm booked before, so booking again, as each launch, a restart of the phone, a new time zone and exact
+     * alarms being allowed do, also brings back an alarm the phone dropped while keeping Tasca's handle on it, as a
+     * force stop does.
      */
-    suspend fun schedule(context: Context, keep: Boolean = false) {
+    suspend fun schedule(context: Context, rang: Boolean = false, now: ZonedDateTime = ZonedDateTime.now()) =
+        booking.withLock { book(context, rang, now) }
+
+    private suspend fun book(context: Context, rang: Boolean, now: ZonedDateTime) {
         val prefs = Settings.get(context).current()
         val alarms = context.getSystemService(AlarmManager::class.java)
+        val store = context.getSharedPreferences("reminder", Context.MODE_PRIVATE)
         if (!prefs.reminder) {
             alarm(context, create = false)?.let {
                 alarms.cancel(it)
                 it.cancel()
             }
+            store.edit(commit = true) { remove(BOOKED) }
             return
         }
-        if (keep && alarm(context, create = false) != null) return
-        val at = nextAt(ZonedDateTime.now(), LocalTime.of(prefs.reminderMinutes / 60, prefs.reminderMinutes % 60)).toInstant().toEpochMilli()
+        val time = LocalTime.of(prefs.reminderMinutes / 60, prefs.reminderMinutes % 60)
+        val today = now.with(time)
+        val due = !rang && !today.isAfter(now) && store.getLong(BOOKED, 0) == today.toInstant().toEpochMilli()
+        // While Tasca has a handle on it, the reminder due is on its way: Android is holding it, or it is ringing now
+        // and starting the app. With none, as after a restart, the phone dropped it, and booked again it comes at once.
+        if (due && alarm(context, create = false) != null) return
+        val at = (if (due) today else nextAt(now, time)).toInstant().toEpochMilli()
+        store.edit(commit = true) { putLong(BOOKED, at) }
         val alarm = alarm(context, create = true)!!
         // Both come in Doze too. Without exact alarms Android may hold the reminder for up to about an hour.
         try {
@@ -160,22 +181,23 @@ object Reminder {
         }
     }
 
-    /** The reminder's alarm; null when none is booked and [create] is false. */
+    /** Tasca's handle on the reminder's alarm; null when there is none and [create] is false. */
     private fun alarm(context: Context, create: Boolean): PendingIntent? = PendingIntent.getBroadcast(
         context, 0, Intent(context, ReminderReceiver::class.java).setAction(FIRE),
         PendingIntent.FLAG_IMMUTABLE or if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE,
     )
 
     /**
-     * What the alarm does: books the next reminder first, so that nothing after it can leave none booked, then shows
-     * this one while the reminder is on, led by the pillars' line from [alert] while one is out of range and that
-     * line is on.
+     * What the alarm does as it rings at [now]: books the next reminder first, so that nothing after it can leave
+     * none booked, then shows this one while the reminder is on, led by the pillars' line from [alert] while one is
+     * out of range and that line is on.
      */
     internal suspend fun fire(
         context: Context,
+        now: ZonedDateTime = ZonedDateTime.now(),
         alert: suspend (Context) -> String? = { c -> Ledger.get(c).dao.reminderAlert(Settings.get(c).current(), today()) },
     ) {
-        schedule(context)
+        schedule(context, rang = true, now = now)
         if (isOn(context)) show(context, pillarsLine(context, alert))
     }
 

@@ -69,38 +69,51 @@ class DailyJobsTest {
     /** The reminder's alarms: one while it is on, none while it is off. */
     private fun reminderAlarms() = alarms.scheduledAlarms.filter { shadowOf(it.operation).savedIntent.action == Reminder.FIRE }
     private fun reminderAlarm() = reminderAlarms().single()
+    /** Tasca's handle on the reminder's alarm, which rings it. */
+    private fun handle() = reminderAlarm().operation!!
 
     /** When the reminder's alarm rings, on the clock of [zone]. */
     private fun ringsAt(zone: ZoneId = ZoneId.systemDefault()): ZonedDateTime = Instant.ofEpochMilli(reminderAlarm().triggerAtMs).atZone(zone)
 
     /** Sends [action] as the phone does, and waits for the receiver to be [done]. */
-    private fun phoneSends(action: String, done: () -> Boolean) {
-        context.sendBroadcast(Intent(action).setPackage(context.packageName))
+    private fun phoneSends(action: String, done: () -> Boolean) =
+        receives(action, done) { context.sendBroadcast(Intent(action).setPackage(context.packageName)) }
+
+    /** Runs [send], then waits for the receiver, which works in the background, to be [done]. */
+    private fun receives(what: String, done: () -> Boolean, send: () -> Unit) {
+        send()
         shadowOf(Looper.getMainLooper()).idle()
         val end = System.currentTimeMillis() + 10_000
         while (!done()) {
-            check(System.currentTimeMillis() < end) { "$action changed nothing" }
+            check(System.currentTimeMillis() < end) { "$what changed nothing" }
             Thread.sleep(20)
         }
+    }
+
+    /** What the phone does to the reminder's alarm and Tasca's handle on it, as after a restart. */
+    private fun restart() {
+        val handle = handle()
+        context.getSystemService(AlarmManager::class.java).cancel(handle)
+        handle.cancel()
     }
 
     @Test fun changingTheReminderTimeMovesTheReminderAndLeavesThePaymentsJobAlone() = runBlocking {
         Settings.get(context).update { it.copy(reminder = true, reminderMinutes = 23 * 60) }
         Daily.schedule(context)
-        Reminder.schedule(context, keep = true)
+        Reminder.schedule(context)
         val payments = booked("daily")
         val first = ringsAt()
         assertEquals(LocalTime.of(23, 0), first.toLocalTime())
         assertTrue("within the next day", first.isAfter(ZonedDateTime.now()) && first.isBefore(ZonedDateTime.now().plusDays(1)))
 
-        // Booking again, as every launch does, keeps both, even with a new time, which only Settings books.
-        Settings.get(context).update { it.copy(reminderMinutes = 11 * 60) }
+        // Booking again, as every launch does, keeps both.
         Daily.schedule(context)
-        Reminder.schedule(context, keep = true)
+        Reminder.schedule(context)
         assertEquals(payments.id, booked("daily").id)
         assertEquals(first, ringsAt())
 
-        // The new time, booked from Settings: the reminder moves to 11:00, and the payments job stays as it was.
+        // A new time moves the reminder to 11:00, and the payments job stays as it was.
+        Settings.get(context).update { it.copy(reminderMinutes = 11 * 60) }
         Reminder.schedule(context)
         assertEquals(LocalTime.of(11, 0), ringsAt().toLocalTime())
         assertEquals("the payments job is the one booked before", payments.id, booked("daily").id)
@@ -111,7 +124,7 @@ class DailyJobsTest {
         shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         settings.update { it.copy(reminder = true, reminderMinutes = 23 * 60) }
         Daily.schedule(context)
-        Reminder.schedule(context, keep = true)
+        Reminder.schedule(context)
         val payments = booked("daily")
         reminderAlarm()
 
@@ -120,11 +133,9 @@ class DailyJobsTest {
         assertEquals("off, no reminder waits", 0, reminderAlarms().size)
         assertEquals("the payments job is the one booked before", payments.id, booked("daily").id)
 
-        // A new time while it is off books nothing, and neither does the next launch, as after a restart of the phone.
+        // A new time while it is off books nothing, and neither does the next launch, which books the same way.
         settings.update { it.copy(reminderMinutes = 11 * 60) }
         Reminder.schedule(context)
-        assertEquals(0, reminderAlarms().size)
-        Reminder.schedule(context, keep = true)
         assertEquals(0, reminderAlarms().size)
 
         // An alarm that rang as it was turned off shows nothing and books no next one.
@@ -159,6 +170,57 @@ class DailyJobsTest {
         } finally {
             TimeZone.setDefault(zone)
         }
+    }
+
+    /** The alarm's own ring, through the receiver: the reminder shows, and the next one waits. */
+    @Test fun theAlarmShowsTheReminderAndBooksTheNext() = runBlocking {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        Settings.get(context).update { it.copy(reminder = true, reminderMinutes = 21 * 60) }
+        Reminder.schedule(context)
+        receives("the alarm", { shown() == 1 }) { handle().send() }
+        assertEquals(LocalTime.of(21, 0), ringsAt().toLocalTime())
+    }
+
+    /**
+     * The phone can drop the alarm and leave Tasca its handle on it, as a force stop does: booking again, as the next
+     * launch does, brings it back at its time.
+     */
+    @Test fun anAlarmThePhoneDroppedIsBookedAgain() = runBlocking {
+        Settings.get(context).update { it.copy(reminder = true, reminderMinutes = 21 * 60) }
+        Reminder.schedule(context)
+        val first = reminderAlarm().triggerAtMs
+        context.getSystemService(AlarmManager::class.java).cancel(handle())
+        assertEquals(0, reminderAlarms().size)
+        Reminder.schedule(context)
+        assertEquals(first, reminderAlarm().triggerAtMs)
+    }
+
+    /**
+     * Today's reminder, due and not come yet, as Android may hold it, isn't moved to the next day by booking again:
+     * it is left to come, or, after a restart that dropped it, booked again at its time so it comes at once. Only
+     * its ring books the next day's, and a day's reminder that never came doesn't carry over to the next day.
+     */
+    @Test fun todaysReminderStillToComeKeepsItsTime() = runBlocking {
+        Settings.get(context).update { it.copy(reminder = true, reminderMinutes = 21 * 60) }
+        val evening = ZonedDateTime.of(2026, 6, 10, 21, 0, 0, 0, ZoneId.systemDefault())
+        Reminder.schedule(context, now = evening.withHour(20))
+        assertEquals(evening, ringsAt())
+
+        Reminder.schedule(context, now = evening.plusMinutes(10))
+        assertEquals("on its way, left as it is", evening, ringsAt())
+        restart()
+        Reminder.schedule(context, now = evening.plusMinutes(10))
+        assertEquals("dropped, it comes at once", evening, ringsAt())
+
+        Reminder.fire(context, now = evening.plusMinutes(10)) { null }
+        assertEquals("it rang: tomorrow's waits", evening.plusDays(1), ringsAt())
+        Reminder.schedule(context, now = evening.plusMinutes(20))
+        assertEquals(evening.plusDays(1), ringsAt())
+
+        // Phone off from before tomorrow's time until the morning after.
+        restart()
+        Reminder.schedule(context, now = evening.plusDays(2).withHour(8))
+        assertEquals(evening.plusDays(2), ringsAt())
     }
 
     @Test fun aRestartOfThePhoneBooksTheReminderAgain() = runBlocking {
