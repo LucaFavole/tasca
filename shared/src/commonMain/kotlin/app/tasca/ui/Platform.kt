@@ -56,6 +56,15 @@ interface Platform {
 /**
  * Whether the reminder may show a notification, and a way to ask the user for that. While the phone's settings block
  * notifications, [blocked] says so in the phone's own words and [openSettings] leads to where they can be allowed:
- * Tasca's notification settings, or the question itself on an iPhone that has never asked it.
+ * Tasca's notification settings, or the question itself on an iPhone that has never asked it. [late] is true while
+ * the phone may hold the reminder past its time, as Android does for up to about an hour unless the user allows
+ * exact alarms, which [allowExact] leads to. An iPhone is never late.
  */
-class NotificationAsk(val allowed: suspend () -> Boolean, val ask: () -> Unit, val blocked: String, val openSettings: () -> Unit)
+class NotificationAsk(
+    val allowed: suspend () -> Boolean,
+    val ask: () -> Unit,
+    val blocked: String,
+    val openSettings: () -> Unit,
+    val late: () -> Boolean = { false },
+    val allowExact: () -> Unit = {},
+)

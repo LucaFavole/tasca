@@ -12,7 +12,10 @@ import app.tasca.ui.Platform
 import app.tasca.ui.ScanFailure
 import app.tasca.ui.rememberReceiptScanner as rememberMlKitScanner
 
-/** The shared screens' doors on Android: ML Kit for receipts, the system file picker, the notification permission. */
+/**
+ * The shared screens' doors on Android: ML Kit for receipts, the system file picker, the notification permission and
+ * exact alarms.
+ */
 object AndroidPlatform : Platform {
     private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -48,6 +51,8 @@ object AndroidPlatform : Platform {
             ask = { if (Build.VERSION.SDK_INT < 33) onAnswer() else launcher.launch(Manifest.permission.POST_NOTIFICATIONS) },
             blocked = "Notifications are off for Tasca in the phone's settings.",
             openSettings = { Reminder.openSettings(context) },
+            late = { !Reminder.exact(context) },
+            allowExact = { Reminder.openExactSettings(context) },
         )
     }
 

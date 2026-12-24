@@ -17,7 +17,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import app.tasca.data.Ledger
 import app.tasca.domain.CategoryGuesser
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -57,12 +55,14 @@ class TascaApp : Application() {
         if (android.util.Log.isLoggable("TascaGuess", android.util.Log.DEBUG)) {
             CategoryGuesser.timing = { what, nanos -> android.util.Log.d("TascaGuess", "$what ${nanos / 1_000} µs") }
         }
+        // Jobs of older versions: regular payments now go with the 23:00 job, and the reminder is an alarm.
         WorkManager.getInstance(this).cancelUniqueWork("recurring")
+        WorkManager.getInstance(this).cancelUniqueWork(Reminder.OLD_WORK)
         Daily.schedule(this)
         scope.launch {
-            // At launch a reminder already booked is kept; turning it on or off, or a new time, books it again or removes it.
-            Settings.get(this@TascaApp).prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().withIndex().collect { (change, _) ->
-                runCatching { Reminder.schedule(this@TascaApp, if (change == 0) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE) }
+            // Each launch books the reminder again, and so do turning it on and a new time; turning it off removes it.
+            Settings.get(this@TascaApp).prefs.map { it.reminder to it.reminderMinutes }.distinctUntilChanged().collect {
+                runCatching { Reminder.schedule(this@TascaApp) }
             }
         }
         scope.launch {

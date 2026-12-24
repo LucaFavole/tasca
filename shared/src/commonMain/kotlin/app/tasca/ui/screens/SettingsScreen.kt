@@ -147,6 +147,7 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
     val notifications = platform.rememberNotificationAsk(onAnswer = { notificationChecks++ })
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notificationChecks++ }
     val blocked by produceState(false, reminder, notificationChecks) { value = reminder && !notifications.allowed() }
+    val late by produceState(false, reminder, notificationChecks) { value = reminder && notifications.late() }
     val importer = platform.rememberImportPicker(vm::importExcel)
     val exporter = platform.rememberExportPicker(vm::exportExcel)
     val scope = rememberCoroutineScope()
@@ -300,6 +301,14 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
                         )
                         // The button's own padding lines its word up with the line above.
                         TextButton(onClick = notifications.openSettings, modifier = Modifier.padding(start = 4.dp)) { Text("Open Settings") }
+                    } else if (late) {
+                        // It still comes, so this stays quiet: a plain line, and where to put the reminder back on time.
+                        Text(
+                            "May arrive up to an hour late.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        TextButton(onClick = notifications.allowExact, modifier = Modifier.padding(start = 4.dp)) { Text("Allow exact time") }
                     }
                 }
             }
