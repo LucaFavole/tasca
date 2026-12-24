@@ -30,7 +30,7 @@ class ReminderRequestTest {
             assertEquals("reminder", it.content.categoryIdentifier)
             trigger.dateComponents.let { d -> listOf(d.year, d.month, d.day, d.hour, d.minute) }
         }
-        assertEquals("today's has come", listOf(2026L, 12L, 31L, 22L, 30L), dates[0])
+        assertEquals(listOf(2026L, 12L, 31L, 22L, 30L), dates[0], "today's has come")
         assertEquals(listOf(2027L, 1L, 1L, 22L, 30L), dates[1])
         assertEquals("$line\n$REMINDER_LINE", requests[0].content.body)
         assertEquals(listOf(REMINDER_LINE), requests.drop(1).map { it.content.body }.distinct())

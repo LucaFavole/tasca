@@ -1,5 +1,6 @@
 package app.tasca
 
+import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.widget.TextView
@@ -10,6 +11,11 @@ import app.tasca.data.get
 import app.tasca.domain.Money
 import app.tasca.ui.Settings
 import app.tasca.ui.get
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,32 +24,31 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * A new currency picked in Settings shows on the widgets at once, without waiting for a change in the ledger or the
- * 23:00 job. The app itself repaints them, so this runs Tasca's own Application.
+ * A new currency picked in Settings shows on the widgets at once, as a new theme does, without waiting for a change
+ * in the ledger or the 23:00 job.
  */
 @RunWith(AndroidJUnit4::class)
-@Config(application = TascaApp::class, sdk = [34])
+@Config(application = Application::class, sdk = [34])
 class CurrencyWidgetTest {
     @Test fun aNewCurrencyShowsOnTheWidgetsAtOnce() = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
-        val settings = Settings.get(context)
         Ledger.get(context).ensureSeeded()
         val widgets = shadowOf(AppWidgetManager.getInstance(context))
         val id = widgets.createWidget(LeftWidget::class.java, R.layout.widget_left)
         fun amount() = widgets.getViewFor(id).findViewById<TextView>(R.id.amount).text.toString()
-        val euros = Money.format(0)
-        awaitShown(euros, ::amount)
-        // The repaint after the ledger first opens comes half a second later; let it pass, so only the new currency
-        // can repaint the widget below.
-        Thread.sleep(1_500)
+        awaitShown(Money.format(0), ::amount)
+
+        // The settings as the app watches them, from before the change.
+        val prefs = MutableStateFlow(Settings.get(context).current())
+        val watching = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { repaintWidgetsOnChanges(context, prefs) }
         try {
-            // As Settings › Currency does: the amounts' currency at once, then the stored one, which the app watches.
+            // As Settings › Currency does: the amounts' currency at once, then the stored one.
             Money.currency = "USD"
-            settings.update { it.copy(currency = "USD") }
+            prefs.update { it.copy(currency = "USD") }
             awaitShown(Money.format(0), ::amount)
         } finally {
+            watching.cancel()
             Money.currency = "EUR"
-            settings.update { it.copy(currency = "EUR") }
         }
     }
 

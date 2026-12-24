@@ -3,6 +3,7 @@ transaction 1 (widget-seeded.json). Exits 1 on any difference. Usage: python3 ch
 import datetime
 import json
 import pathlib
+import re
 import sys
 
 folder = pathlib.Path(sys.argv[1])
@@ -32,10 +33,13 @@ MAIN = "-8,50\u00a0€"
 
 def check_days(name, snapshot):
     """The days the recent rows' lines are written for: the day written and the 3 after, one a day."""
+    written = snapshot["days"]
     try:
-        days = [datetime.date.fromisoformat(d) for d in snapshot["days"]]
+        if not all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in written):
+            raise ValueError
+        days = [datetime.date.fromisoformat(d) for d in written]
     except (TypeError, ValueError):
-        return [f"{name}: days is {snapshot['days']!r}, expected yyyy-MM-dd dates"]
+        return [f"{name}: days is {written!r}, expected yyyy-MM-dd dates"]
     if len(days) != 4 or any((b - a).days != 1 for a, b in zip(days, days[1:])):
         return [f"{name}: days is {snapshot['days']}, expected the day written and the 3 after"]
     return []
@@ -46,8 +50,9 @@ def check_pizza(name, recent):
     got = dict(recent[0]) if recent else None
     details = got.pop("details", None) if got else None
     found = [] if got == PIZZA else [f"{name}: recent[0] is {got!r}, expected {PIZZA!r} with its details"]
-    later = details[2] if isinstance(details, list) and len(details) == 4 else ""
-    if details is None or details[:2] != ["Main · Today", "Main · Yesterday"] or details[3] != later \
+    four = details if isinstance(details, list) and len(details) == 4 else [None] * 4
+    later = four[2] if isinstance(four[2], str) else ""
+    if four[:2] != ["Main · Today", "Main · Yesterday"] or four[3] != later \
             or not later.startswith("Main · ") or later.endswith(("Today", "Yesterday", "Tomorrow")):
         found.append(f"{name}: recent[0] details are {details!r}, expected Today, Yesterday, then its date twice")
     return found

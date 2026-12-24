@@ -28,6 +28,7 @@ import app.tasca.ui.DailyPoint
 import app.tasca.ui.INVESTMENTS_ROUTE
 import app.tasca.ui.Message
 import app.tasca.ui.NET_WORTH_ROUTE
+import app.tasca.ui.Prefs
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import app.tasca.ui.VoiceFailure
@@ -36,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -71,10 +73,7 @@ class TascaApp : Application() {
                 runCatching { NetWorthWidget.refresh(this@TascaApp) }
             }
         }
-        scope.launch {
-            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange, it.currency) }
-                .distinctUntilChanged().drop(1).collect { repaintWidgets() }
-        }
+        scope.launch { repaintWidgetsOnChanges(this@TascaApp, Settings.get(this@TascaApp).prefs) }
     }
 
     /**
@@ -90,17 +89,27 @@ class TascaApp : Application() {
     /** A new wallpaper changes the Wallpaper theme's colours, and before Android 12 widgets can't follow dark mode alone. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        scope.launch { repaintWidgets() }
+        scope.launch { repaintWidgets(this@TascaApp) }
     }
+}
 
-    private suspend fun repaintWidgets() {
-        runCatching { LeftWidget.refresh(this) }
-        runCatching { RecentWidget.refresh(this) }
-        runCatching { QuickAddWidget.refresh(this) }
-        runCatching { TypingWidget.refresh(this) }
-        runCatching { BreakdownWidget.refresh(this) }
-        runCatching { NetWorthWidget.refresh(this) }
-    }
+/**
+ * Repaints the widgets each time [prefs] change a setting they show: the theme, the colours, Hide amounts, the default
+ * accounts, the net worth range or the currency. A new currency's amounts follow [Money.currency], which is set before
+ * the setting is stored.
+ */
+internal suspend fun repaintWidgetsOnChanges(context: Context, prefs: Flow<Prefs>) {
+    prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange, it.currency) }
+        .distinctUntilChanged().drop(1).collect { repaintWidgets(context) }
+}
+
+private suspend fun repaintWidgets(context: Context) {
+    runCatching { LeftWidget.refresh(context) }
+    runCatching { RecentWidget.refresh(context) }
+    runCatching { QuickAddWidget.refresh(context) }
+    runCatching { TypingWidget.refresh(context) }
+    runCatching { BreakdownWidget.refresh(context) }
+    runCatching { NetWorthWidget.refresh(context) }
 }
 
 /** Money is shown in the stored currency from the start: the widgets and the daily job run without the screens. */

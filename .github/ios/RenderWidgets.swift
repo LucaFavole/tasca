@@ -83,11 +83,12 @@ struct RenderWidgets {
         // The same file drawn at the midnight after the day it was written, as the widget's timeline does without the
         // app: the expense of that day reads Yesterday.
         let isoDay = DateFormatter()
+        isoDay.locale = Locale(identifier: "en_US_POSIX")
         isoDay.calendar = Calendar(identifier: .gregorian)
         isoDay.timeZone = .current
         isoDay.dateFormat = "yyyy-MM-dd"
-        guard let written = recent.days?.first.flatMap(isoDay.date(from:)) else { throw RenderError(name: "widget.json has no days") }
-        let nextDay = RecentEntry(date: Calendar.current.date(byAdding: .day, value: 1, to: written)!, snapshot: recent)
+        guard let writtenOn = recent.days?.first.flatMap(isoDay.date(from:)) else { throw RenderError(name: "widget.json has no days") }
+        let nextDay = RecentEntry(date: Calendar.current.date(byAdding: .day, value: 1, to: writtenOn)!, snapshot: recent)
         guard let first = recent.recent.first, first.line(on: nextDay.day, days: recent.days) == "Main · Yesterday" else {
             throw RenderError(name: "recent-next-day: the first row does not read Main · Yesterday")
         }

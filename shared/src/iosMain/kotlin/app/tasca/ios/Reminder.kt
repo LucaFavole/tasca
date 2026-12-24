@@ -9,9 +9,16 @@ import app.tasca.ui.reminderTimes
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.number
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
-import platform.Foundation.NSDateComponents
+import platform.Foundation.NSCalendar
+import platform.Foundation.NSCalendarUnitDay
+import platform.Foundation.NSCalendarUnitHour
+import platform.Foundation.NSCalendarUnitMinute
+import platform.Foundation.NSCalendarUnitMonth
+import platform.Foundation.NSCalendarUnitYear
+import platform.Foundation.NSDate
+import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
@@ -109,14 +116,11 @@ internal object Reminder {
             setCategoryIdentifier(ID)
             setSound(UNNotificationSound.defaultSound)
         }
-        // With no time zone, the trigger follows the phone's.
-        val date = NSDateComponents().apply {
-            year = at.year.toLong()
-            month = at.month.number.toLong()
-            day = at.day.toLong()
-            hour = at.hour.toLong()
-            minute = at.minute.toLong()
-        }
+        // The date in the phone's own calendar, which the trigger reads it in and may not be the Gregorian one, as in
+        // Thailand or Japan. With no time zone, the trigger follows the phone's.
+        val instant = at.toInstant(TimeZone.currentSystemDefault())
+        val units = NSCalendarUnitYear or NSCalendarUnitMonth or NSCalendarUnitDay or NSCalendarUnitHour or NSCalendarUnitMinute
+        val date = NSCalendar.currentCalendar.components(units, fromDate = NSDate.dateWithTimeIntervalSince1970(instant.epochSeconds.toDouble()))
         val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(date, repeats = false)
         return UNNotificationRequest.requestWithIdentifier(id, content, trigger)
     }
