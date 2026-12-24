@@ -8,10 +8,13 @@ import app.tasca.data.TxnKind
 import app.tasca.domain.Frequency
 import app.tasca.domain.Isin
 import app.tasca.domain.Money
+import app.tasca.domain.Period
+import app.tasca.domain.parseDecimal
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 import kotlin.math.abs
+import kotlin.math.floor
 
 /** One transaction as it appears in a spreadsheet: accounts and categories by name. */
 data class SheetRow(
@@ -283,6 +286,8 @@ object LedgerSheets {
                 val date = dateOf(cell(Field.DATE)) ?: return@forEachIndexed problems.plusAssign("$where: unreadable date")
                 val signed = amountOf(cell(Field.AMOUNT)) ?: return@forEachIndexed problems.plusAssign("$where: unreadable amount")
                 if (signed == 0L) return@forEachIndexed problems.plusAssign("$where: zero amount skipped")
+                // A sheet named for its kind holds positive amounts, as Tasca and the old app write them.
+                if (signed < 0 && kindOf(sheet.name) != null) return@forEachIndexed problems.plusAssign("$where: negative amount skipped")
                 val kind = sheetKind ?: kindOf(text(Field.TYPE)) ?: if (signed < 0) TxnKind.EXPENSE else TxnKind.INCOME
                 val note = text(Field.NOTE)
                 val row = if (kind == TxnKind.TRANSFER) {
@@ -324,11 +329,14 @@ object LedgerSheets {
             )
         }
         val holdings = body(sheets, "Investments", "Account").mapIndexedNotNull { i, r ->
-            val qty = r.getOrNull(3)?.num()
+            val qty = r.getOrNull(3)?.let(::sharesOf)
             val paid = r.getOrNull(4)?.let(::amountOf)
             val account = r.getOrNull(0)?.text().orEmpty()
             val symbol = r.getOrNull(1)?.text().orEmpty()
-            if (account.isNotEmpty() && symbol.isNotEmpty() && paid == null) problems += "Investments row ${i + 3}: unreadable amount"
+            if (account.isNotEmpty() && symbol.isNotEmpty()) when {
+                qty == null -> problems += "Investments row ${i + 3}: unreadable shares"
+                paid == null -> problems += "Investments row ${i + 3}: unreadable amount"
+            }
             if (account.isEmpty() || symbol.isEmpty() || qty == null || paid == null) null
             else HoldingSheetRow(
                 account, symbol, r.getOrNull(2)?.text().orEmpty().ifEmpty { symbol }, qty, paid,
@@ -430,9 +438,13 @@ object LedgerSheets {
         }
     }
 
+    /**
+     * A date in a cell. A number is a date serial up to 31 December 2999 ([Period.FAR]), except eight digits that make
+     * a date read as yyyyMMdd, such as 20261009, which is how a date typed without separators stays in a spreadsheet.
+     */
     private fun dateOf(c: Cell): LocalDate? = when (c) {
         is Cell.Date -> c.value
-        is Cell.Num -> Xlsx.serialToDate(c.value)
+        is Cell.Num -> compactDate(c.value) ?: c.value.takeIf { it >= 1 && it < LAST_SERIAL }?.let(Xlsx::serialToDate)
         is Cell.Text -> parseDate(c.value.trim().split(' ', 'T').first())
         Cell.Empty -> null
     }
@@ -450,6 +462,23 @@ object LedgerSheets {
 
     /** 1 January 2000 as a spreadsheet's date serial. */
     private const val FIRST_SERIAL = 36_526.0
+
+    /** The day after [Period.FAR] as a spreadsheet's date serial: no date of Tasca's is that late. */
+    private val LAST_SERIAL = Xlsx.dateToSerial(Period.FAR) + 1.0
+
+    /** [n] written as yyyyMMdd, such as 20261009, when it is a whole number that makes a real date between 1900 and 2999. */
+    private fun compactDate(n: Double): LocalDate? {
+        if (n != floor(n) || n < 19_000_101 || n > 29_991_231) return null
+        val digits = n.toLong()
+        return runCatching { LocalDate((digits / 10_000).toInt(), (digits / 100 % 100).toInt(), (digits % 100).toInt()) }.getOrNull()
+    }
+
+    /** A number of shares above zero: a number, or text read as the Shares field reads it, such as "12,5" or "1.234,5". */
+    private fun sharesOf(c: Cell): Double? = when (c) {
+        is Cell.Num -> c.value
+        is Cell.Text -> parseDecimal(c.value)
+        else -> null
+    }?.takeIf { it.isFinite() && it > 0 }
 
     /** A money amount in a cell, under a billion either way, as [parseAmount] reads text; null for anything else. */
     private fun amountOf(c: Cell): Long? = when (c) {

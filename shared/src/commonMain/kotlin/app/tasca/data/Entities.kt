@@ -11,6 +11,7 @@ import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Frequency
 import app.tasca.domain.Isin
+import app.tasca.domain.Money
 import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -188,7 +189,12 @@ data class Quote(
     val rateToApp: Double,
     val fetchedAt: Long,
 ) {
-    fun valueCents(quantity: Double): Long = (quantity * price * rateToApp * 100).roundToLong()
+    /**
+     * What [quantity] shares are worth in the app currency, at most [Money.MAX_CENTS] either way, so that adding up
+     * holdings can't overflow, whatever number of shares a hand-edited file or a typing slip stored.
+     */
+    fun valueCents(quantity: Double): Long =
+        (quantity * price * rateToApp * 100).roundToLong().coerceIn(-Money.MAX_CENTS, Money.MAX_CENTS)
 }
 
 /**

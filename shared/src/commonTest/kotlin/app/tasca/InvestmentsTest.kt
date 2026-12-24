@@ -2,9 +2,11 @@ package app.tasca
 
 import app.tasca.data.FundProfile
 import app.tasca.data.Holding
+import app.tasca.data.NetWorth
 import app.tasca.data.Portfolio
 import app.tasca.data.Quote
 import app.tasca.domain.AssetClass
+import app.tasca.domain.Money
 import app.tasca.domain.Sector
 import app.tasca.domain.Trade
 import app.tasca.domain.TradeSide
@@ -143,6 +145,16 @@ class InvestmentsTest {
     @Test fun anUnknownSymbolHasAnEmptyProfileAndARefusedCrumbFails() {
         assertEquals(FundProfile(), Yahoo.parseFundProfile(UNKNOWN_JSON))
         assertEquals("Invalid Crumb", assertFailsWith<SessionRefused> { Yahoo.parseFundProfile(INVALID_CRUMB_JSON) }.message)
+    }
+
+    /** A holding is worth at most the largest amount Tasca reads, so absurd ones still add up without wrapping. */
+    @Test fun anAbsurdNumberOfSharesIsWorthAtMostTheLargestAmount() {
+        val holdings = listOf(Holding(1, 1, "VWRA.L", "All-World", 1e17, 10_000), Holding(2, 1, "VWRA.L", "All-World", 1e17, 10_000))
+        val quotes = mapOf("VWRA.L" to Quote("VWRA.L", 100.0, 99.0, "EUR", 1.0, 0))
+        val p = Portfolio.of(holdings, quotes)
+        assertEquals(2 * Money.MAX_CENTS, p.valueCents)
+        assertTrue(p.gainCents > 0)
+        assertEquals(2 * Money.MAX_CENTS, NetWorth.of(emptyList(), p).netWorthCents)
     }
 
     @Test fun gainIsValueInAppCurrencyMinusCost() {
