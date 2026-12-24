@@ -60,13 +60,16 @@ internal const val FAKE_VERSION = "9.8.7"
 
 /**
  * A phone with no files, whose camera shows and then fails a receipt scan with [scanFailure] or, while that is null,
- * is cancelled, and whose settings allow notifications while [notificationsAllowed] is true. It
- * counts the questions about notifications and the visits to its notification settings. The user refuses each
- * question at once, or, when the phone [grantsWhenAsked], allows notifications a moment later, as from a dialog.
+ * is cancelled, and whose settings allow notifications while [notificationsAllowed] is true and exact alarms while
+ * [exactAllowed] is. It counts the questions about notifications and the visits to its notification and exact alarm
+ * settings. The user refuses each question at once, or, when the phone [grantsWhenAsked], allows notifications a
+ * moment later, as from a dialog.
  */
 internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, private val grantsWhenAsked: Boolean = false) : Platform {
     @Volatile var asked = 0
     @Volatile var settingsOpened = 0
+    @Volatile var exactAllowed = true
+    @Volatile var exactSettingsOpened = 0
     /** How many times the app read notifications as blocked while a question was open, before its answer. */
     @Volatile var blockedWhileAsking = 0
     @Volatile private var asking = false
@@ -102,6 +105,8 @@ internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, pri
             },
             blocked = "Notifications are off for Tasca in the phone's settings.",
             openSettings = { settingsOpened++ },
+            late = { !exactAllowed },
+            allowExact = { exactSettingsOpened++ },
         )
     }
     override val version = FAKE_VERSION
