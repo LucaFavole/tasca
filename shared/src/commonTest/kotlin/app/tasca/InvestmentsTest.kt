@@ -154,7 +154,8 @@ class InvestmentsTest {
         val p = Portfolio.of(holdings, quotes)
         assertEquals(2 * Money.MAX_CENTS, p.valueCents)
         assertTrue(p.gainCents > 0)
-        assertEquals(2 * Money.MAX_CENTS, NetWorth.of(emptyList(), p).netWorthCents)
+        // With no account balances, what the holdings cost counts as cash already spent.
+        assertEquals(2 * Money.MAX_CENTS - 20_000, NetWorth.of(emptyList(), p).netWorthCents)
     }
 
     @Test fun gainIsValueInAppCurrencyMinusCost() {
