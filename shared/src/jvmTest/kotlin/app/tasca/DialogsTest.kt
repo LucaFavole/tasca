@@ -89,8 +89,7 @@ class DialogsTest {
         waitFor(name)
         onNode(hasClickAction() and hasText(name)).performClick()
         waitFor("Edit category")
-        // At the largest text the dialog scrolls to it, below the colours and icons.
-        onNodeWithText("Delete category").performScrollTo().performClick()
+        onNodeWithText("Delete category").performClick()
         waitFor("Delete $name?")
     }
 

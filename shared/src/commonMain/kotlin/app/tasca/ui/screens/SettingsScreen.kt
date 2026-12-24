@@ -470,7 +470,7 @@ private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
 fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Colour", style = MaterialTheme.typography.labelLarge)
-        FlowRow(Modifier.selectableGroup()) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Palette.names.forEach { (c, name) ->
                 StyleChoice(name, c == color, { onColor(c) }) {
                     Box(
@@ -481,7 +481,7 @@ fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (In
             }
         }
         Text("Icon", style = MaterialTheme.typography.labelLarge)
-        FlowRow(Modifier.selectableGroup()) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AppIcons.all.forEach { (k, i) ->
                 StyleChoice(i.name, k == icon, { onIcon(k) }) { IconBubble(k, Color(color), 36.dp, selected = k == icon) }
             }
@@ -489,15 +489,15 @@ fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (In
     }
 }
 
-/** A colour or an icon of [StylePicker], which a screen reader calls [name], in a 48 dp touch area around [look]. */
+/**
+ * A colour or an icon of [StylePicker], which a screen reader calls [name]. Smaller than 48 dp, it still takes touches
+ * up to 48 dp across: Compose widens a touch target to its minimum size, and in the gaps the nearest choice wins.
+ */
 @Composable
 private fun StyleChoice(name: String, selected: Boolean, onClick: () -> Unit, look: @Composable () -> Unit) {
-    Box(
-        Modifier.size(48.dp).clip(CircleShape)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .semantics { contentDescription = name },
-        contentAlignment = Alignment.Center,
-    ) { look() }
+    Box(Modifier.clip(CircleShape).selectable(selected, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }) {
+        look()
+    }
 }
 
 /** The id the category dialog opens on for a category not saved yet. */
