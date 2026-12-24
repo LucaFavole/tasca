@@ -1,10 +1,15 @@
 package app.tasca.data
 
 object Palette {
-    val colors: List<Int> = listOf(
-        0xFF6C63FF, 0xFFFF6B6B, 0xFF4ECDC4, 0xFFFFB347, 0xFFA66CFF, 0xFF3DDC97, 0xFFFF8FAB, 0xFF5DA9E9,
-        0xFFE9C46A, 0xFF2A9D8F, 0xFFF4A261, 0xFF8D99AE, 0xFFB5179E, 0xFF06D6A0, 0xFFEF476F, 0xFF118AB2,
-    ).map { it.toInt() }
+    /** The colours a category or an account can take, in the picker's order, each with the name a screen reader says for it. */
+    val names: Map<Int, String> = listOf(
+        0xFF6C63FF to "Indigo", 0xFFFF6B6B to "Coral", 0xFF4ECDC4 to "Turquoise", 0xFFFFB347 to "Orange",
+        0xFFA66CFF to "Purple", 0xFF3DDC97 to "Mint", 0xFFFF8FAB to "Pink", 0xFF5DA9E9 to "Sky blue",
+        0xFFE9C46A to "Mustard", 0xFF2A9D8F to "Teal", 0xFFF4A261 to "Apricot", 0xFF8D99AE to "Grey",
+        0xFFB5179E to "Magenta", 0xFF06D6A0 to "Emerald", 0xFFEF476F to "Raspberry", 0xFF118AB2 to "Ocean blue",
+    ).associate { (c, name) -> c.toInt() to name }
+
+    val colors: List<Int> = names.keys.toList()
 
     fun at(i: Int): Int = colors[i.mod(colors.size)]
 }

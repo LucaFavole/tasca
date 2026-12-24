@@ -23,6 +23,12 @@ object Trade {
     fun cents(quantity: Double, unitPrice: Double): Long = (quantity * unitPrice * 100).roundToLong()
 
     /**
+     * Whether [shares] at [unitPrice] come to at most [Money.MAX_CENTS], the largest amount Tasca reads. A trade that
+     * fits, with a fee that fits too, keeps every sum a trade adds up far from overflowing.
+     */
+    fun fits(shares: Double, unitPrice: Double): Boolean = cents(shares, unitPrice) <= Money.MAX_CENTS
+
+    /**
      * Buying adds to the cost; selling removes the sold shares' share of the cost at the average price,
      * and the difference to what the sale brought in is the realised result. Fees are not part of either:
      * they are booked separately as an expense.

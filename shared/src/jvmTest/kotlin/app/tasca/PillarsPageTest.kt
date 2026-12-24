@@ -288,6 +288,20 @@ class PillarsPageTest {
         assertEquals(0, count("null", substring = true))
     }
 
+    @Test fun aOneMonthTargetSaysMonthInTheSingular() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
+        val vm = pillarsOn()
+        vm.setPillarTargets(PillarTargets(liquidity = Target.Months(1)))
+        stats(vm)
+        waitFor("of ${eur(1_950_00)} · 1 month")
+        onNode(hasText("of ${eur(1_950_00)} · 1 month") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("What fills it")
+        assertEquals(1, count(" of ${eur(1_950_00)} · 1 month", substring = true), "what fills it says the target too")
+        vm.setAmountsHidden(true)
+        waitFor("of 1 month")
+        assertEquals(1, count("% of 1 month", substring = true), "what fills it, with amounts hidden")
+        assertEquals(0, count("1 months", substring = true))
+    }
+
     @Test fun withNothingToSortThePageSaysSo() = runDesktopComposeUiTest(PHONE_WIDTH, PHONE_HEIGHT) {
         // Main at zero and no investments.
         val ledger = inMemoryLedger().also { runBlocking { it.ensureSeeded() } }
