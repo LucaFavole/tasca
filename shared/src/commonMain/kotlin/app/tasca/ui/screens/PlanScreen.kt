@@ -173,7 +173,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit, onEditRecurring: (Long?) ->
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(Modifier.verticalScroll(rememberScrollState())) {
                     categories.filter { it.kind == CategoryKind.EXPENSE && budgets.none { b -> b.categoryId == it.id } }.forEach { c ->
-                        CategoryTile(c, false) { pickBudget = false; budgetForId = c.id }
+                        CategoryTile(c) { pickBudget = false; budgetForId = c.id }
                     }
                 }
             },

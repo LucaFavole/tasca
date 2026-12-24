@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -85,6 +87,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import app.tasca.ui.motionSpring
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -445,7 +448,7 @@ fun DraftFields(vm: AppViewModel, draft: TxnDraft, showDate: Boolean = true, onS
                 draft.guessed = false
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ofKind.forEach { c ->
                 CategoryTile(c, draft.categoryId == c.id) { draft.categoryId = c.id; draft.guessed = false }
             }
@@ -556,16 +559,21 @@ fun SuggestedCategories(suggested: List<Category>, selected: Long?, onSelect: (L
     }
 }
 
+/**
+ * A category's bubble and name. Given [selected], the tile is one choice among the tiles around it and says whether
+ * it is the one picked; without it, the tile is a plain button.
+ */
 @Composable
-fun CategoryTile(c: Category, selected: Boolean, onClick: () -> Unit) {
+fun CategoryTile(c: Category, selected: Boolean? = null, onClick: () -> Unit) {
+    val tap = if (selected == null) Modifier.clickable(onClick = onClick) else Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
     Column(
-        Modifier.width(90.dp).clickable(onClick = onClick).padding(4.dp),
+        Modifier.width(90.dp).then(tap).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconBubble(c.icon, Color(c.color), 44.dp, selected)
+        IconBubble(c.icon, Color(c.color), 44.dp, selected == true)
         Text(
             c.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center,
+            fontWeight = if (selected == true) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center,
         )
     }
 }

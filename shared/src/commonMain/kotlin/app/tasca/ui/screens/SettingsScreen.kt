@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -410,14 +413,15 @@ fun SettingsScreen(vm: AppViewModel, platform: Platform, onBack: () -> Unit, onC
 @Composable
 private fun ThemePicker(selected: ColorTheme, onPick: (ColorTheme) -> Unit) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         availableColorThemes().chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { t ->
                     val look = t.scheme(dark)
                     val ring = if (t == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                     Column(
-                        Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable { onPick(t) }.padding(vertical = 6.dp),
+                        Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
+                            .selectable(t == selected, role = Role.RadioButton) { onPick(t) }.padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
@@ -466,22 +470,34 @@ private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
 fun StylePicker(icon: String, color: Int, onIcon: (String) -> Unit, onColor: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Colour", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Palette.colors.forEach { c ->
-                Box(
-                    Modifier.size(28.dp).clip(CircleShape).background(Color(c))
-                        .then(if (c == color) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                        .clickable { onColor(c) },
-                )
+        FlowRow(Modifier.selectableGroup()) {
+            Palette.names.forEach { (c, name) ->
+                StyleChoice(name, c == color, { onColor(c) }) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(Color(c))
+                            .then(if (c == color) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                    )
+                }
             }
         }
         Text("Icon", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AppIcons.all.keys.forEach { k ->
-                Box(Modifier.clip(CircleShape).clickable { onIcon(k) }) { IconBubble(k, Color(color), 36.dp, selected = k == icon) }
+        FlowRow(Modifier.selectableGroup()) {
+            AppIcons.all.forEach { (k, i) ->
+                StyleChoice(i.name, k == icon, { onIcon(k) }) { IconBubble(k, Color(color), 36.dp, selected = k == icon) }
             }
         }
     }
+}
+
+/** A colour or an icon of [StylePicker], which a screen reader calls [name], in a 48 dp touch area around [look]. */
+@Composable
+private fun StyleChoice(name: String, selected: Boolean, onClick: () -> Unit, look: @Composable () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) { look() }
 }
 
 /** The id the category dialog opens on for a category not saved yet. */
@@ -518,7 +534,7 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             FlowRow(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.filter { it.kind == kind }.forEach { c -> CategoryTile(c, false) { editingId = c.id } }
+                categories.filter { it.kind == kind }.forEach { c -> CategoryTile(c) { editingId = c.id } }
             }
         }
     }
