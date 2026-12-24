@@ -45,11 +45,24 @@ final class HistoryTests: TascaTestCase {
     /// [step], and returns the message the import shows, or "" when it shows none.
     private func importDemo(_ step: String) -> String {
         let row = containing("Import from Excel", in: app)
+        // On the full check's iPhone Settings shows the row without a swipe, but it slides in after the gear's tap. A
+        // swipe before it is there flings the list and carries the row above it, where it has no label and the tap finds
+        // nothing.
+        _ = row.waitForExistence(timeout: 15)
         scroll(to: row)
         row.tap()
-        // The picker opens on Recents, or in the folder it showed last, slowly the first time. Browse is there either way:
-        // the tab, or the folder's back button. Both lead to the list of places.
-        guard tapFirst(["Browse"], in: app, step: "\(step)-browse", timeout: 20) else { return "" }
+        // The clock time, to find the tap in Tasca's own log, which the workflow saves.
+        note("\(step)-tapped", "Import from Excel tapped at \(Date())")
+        // The picker opens on Recents, or in the folder it showed last, slowly the first time: 21 seconds after the tap on
+        // a slow runner. Browse is there either way: the tab, or the folder's back button. Both lead to the list of places.
+        // Once a second import's tap opened no picker at all, so after a long wait one more tap follows, and its note
+        // tells whether that keeps happening.
+        if !tapFirst(["Browse"], in: app, step: "\(step)-browse", timeout: 40, mustFind: false) {
+            shot("\(step)-no-picker")
+            row.tap()
+            note("\(step)-tapped-again", "no picker 40 seconds after a tap on Import from Excel, so a second tap at \(Date())")
+            guard tapFirst(["Browse"], in: app, step: "\(step)-browse-again", timeout: 40) else { return "" }
+        }
         tapFirst(["On My iPhone"], in: app, step: "\(step)-on-my-iphone", timeout: 5, mustFind: false)
         // The file's cell, named "tasca-demo, xlsx".
         let file = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'tasca-demo'")).firstMatch
