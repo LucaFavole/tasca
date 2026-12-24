@@ -439,15 +439,16 @@ object LedgerSheets {
     }
 
     /**
-     * A date in a cell. A number is a date serial up to 31 December 2999 ([Period.FAR]), except eight digits that make
-     * a date read as yyyyMMdd, such as 20261009, which is how a date typed without separators stays in a spreadsheet.
+     * A date in a cell, from 1900 to 2999 ([Period.FAR]), which a backup writes as a serial and reads back. A number is
+     * a date serial, except eight digits that make a date read as yyyyMMdd, such as 20261009, which is how a date typed
+     * without separators stays in a spreadsheet.
      */
     private fun dateOf(c: Cell): LocalDate? = when (c) {
         is Cell.Date -> c.value
         is Cell.Num -> compactDate(c.value) ?: c.value.takeIf { it >= 1 && it < LAST_SERIAL }?.let(Xlsx::serialToDate)
         is Cell.Text -> parseDate(c.value.trim().split(' ', 'T').first())
         Cell.Empty -> null
-    }
+    }?.takeIf { it.year in 1900..Period.FAR.year }
 
     /**
      * "2027-09" as written, or any date in the month: a spreadsheet turns a retyped "2027-09" into a date. A number is

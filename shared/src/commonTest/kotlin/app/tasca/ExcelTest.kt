@@ -415,4 +415,13 @@ class ExcelTest {
         assertEquals(listOf(LocalDate(2026, 10, 9), LocalDate(2026, 10, 9)), parsed.rows.map { it.date })
         assertEquals(listOf("Expenses row 5: unreadable date", "Expenses row 6: unreadable date"), parsed.problems)
     }
+
+    /** A date typed past 2999 is unreadable too, rather than stored and then lost when the backup that holds it is read back. */
+    @Test fun aDateTypedPastTheYear2999IsUnreadableAsAnyBackupWouldReadIt() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"), text("09/10/3026", "Casa", "Main", "5"), text("09/10/2026", "Casa", "Main", "5")),
+        ))))
+        assertEquals(listOf(LocalDate(2026, 10, 9)), parsed.rows.map { it.date })
+        assertEquals(listOf("Expenses row 3: unreadable date"), parsed.problems)
+    }
 }
