@@ -72,7 +72,7 @@ class TascaApp : Application() {
             }
         }
         scope.launch {
-            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange) }
+            Settings.get(this@TascaApp).prefs.map { listOf(it.theme, it.colors, it.widgetsHideAmounts, it.defaultAccounts, it.netWorthRange, it.currency) }
                 .distinctUntilChanged().drop(1).collect { repaintWidgets() }
         }
     }

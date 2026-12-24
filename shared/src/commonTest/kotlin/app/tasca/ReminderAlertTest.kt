@@ -6,11 +6,13 @@ import app.tasca.domain.Money
 import app.tasca.domain.PillarTargets
 import app.tasca.domain.Target
 import app.tasca.ui.Prefs
+import app.tasca.ui.REMINDERS_AHEAD
 import app.tasca.ui.REMINDER_LINE
 import app.tasca.ui.ReminderBooking
 import app.tasca.ui.reminderAlert
 import app.tasca.ui.reminderBody
 import app.tasca.ui.reminderBookings
+import app.tasca.ui.reminderTimes
 import app.tasca.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -23,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,5 +113,24 @@ class ReminderAlertTest {
     @Test fun pillarsThatCantBeWorkedOutLeaveTheUsualReminderBooked() = runTest {
         val broken = reminderBookings(MutableStateFlow(on), MutableStateFlow(today)) { _, _ -> flow { throw IllegalStateException("no pillars") } }
         assertEquals(ReminderBooking(true, 23 * 60, null), broken.first())
+    }
+
+    /** The iPhone books the reminders ahead, one a day: from today while today's is still to come. */
+    @Test fun theRemindersBookedAheadStartWithTheNextToCome() {
+        val evening = 21 * 60 + 30
+        val before = reminderTimes(LocalDateTime(2026, 2, 27, 21, 29), evening)
+        assertEquals(REMINDERS_AHEAD, before.size)
+        assertEquals(
+            "through the end of February and on, one a day",
+            listOf(LocalDateTime(2026, 2, 27, 21, 30), LocalDateTime(2026, 2, 28, 21, 30), LocalDateTime(2026, 3, 1, 21, 30)),
+            before.take(3),
+        )
+        assertEquals(LocalDateTime(2026, 4, 27, 21, 30), before.last())
+        assertEquals("today's has come", LocalDateTime(2026, 2, 28, 21, 30), reminderTimes(LocalDateTime(2026, 2, 27, 21, 30), evening).first())
+        assertEquals(
+            "into the new year",
+            listOf(LocalDateTime(2026, 12, 31, 0, 5), LocalDateTime(2027, 1, 1, 0, 5)),
+            reminderTimes(LocalDateTime(2026, 12, 30, 23, 0), 5, count = 2),
+        )
     }
 }
