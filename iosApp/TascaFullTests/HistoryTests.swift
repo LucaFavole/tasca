@@ -45,6 +45,10 @@ final class HistoryTests: TascaTestCase {
     /// [step], and returns the message the import shows, or "" when it shows none.
     private func importDemo(_ step: String) -> String {
         let row = containing("Import from Excel", in: app)
+        // On the full check's iPhone Settings shows the row without a swipe, but it slides in after the gear's tap. A
+        // swipe before it is there flings the list and carries the row above it, where it has no label and the tap finds
+        // nothing.
+        _ = row.waitForExistence(timeout: 15)
         scroll(to: row)
         row.tap()
         // The clock time, to find the tap in Tasca's own log, which the workflow saves.
