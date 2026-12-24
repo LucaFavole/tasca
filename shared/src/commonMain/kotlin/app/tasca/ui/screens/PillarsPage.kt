@@ -64,6 +64,7 @@ import app.tasca.domain.Target
 import app.tasca.ui.AmountsText
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.plannedHint
+import app.tasca.ui.count
 import app.tasca.ui.coveredLine
 import app.tasca.ui.goalLine
 import app.tasca.ui.LocalAmountsHidden
@@ -239,11 +240,11 @@ private fun PillarCard(r: PillarsResult, pillar: Pillar, hidden: Boolean, onGoal
         target == null -> (if (hidden) null else money(amount, true)) to "no target yet"
         // A target typed as an amount has no months to say.
         hidden -> "${percentOf(amount, target)}%" to when {
-            months != null -> "of $months months"
+            months != null -> "of ${count(months, "month")}"
             planned && r.chosen.planned is Target.Goals -> "of the goals"
             else -> "of its target"
         }
-        else -> money(amount, true) to "of ${money(target, true)}" + if (months != null) " · $months months" else ""
+        else -> money(amount, true) to "of ${money(target, true)}" + if (months != null) " · ${count(months, "month")}" else ""
     }
     val tap = if (planned) Modifier.clickable(onClickLabel = "See your goals") { onGoals(false) } else Modifier.clickable(onClickLabel = "See what fills it", onClick = onOpen)
     SectionCard(Modifier.clip(MaterialTheme.shapes.large).then(tap)) {
@@ -421,11 +422,11 @@ private fun FillsSheet(r: PillarsResult, pillar: Pillar?, hidden: Boolean, onDis
         val caption = when {
             pillar == Pillar.LONG_TERM -> if (hidden) "${r.percents()[pillar.ordinal]}% of what you have" else "${money(total, true)}: what is left"
             target != null && hidden -> "${percentOf(total, target)}% of " + when {
-                months != null -> "$months months"
+                months != null -> count(months, "month")
                 pillar == Pillar.PLANNED && r.chosen.planned is Target.Goals -> "the goals"
                 else -> "its target"
             }
-            target != null -> "${money(total, true)} of ${money(target, true)}" + if (months != null) " · $months months" else ""
+            target != null -> "${money(total, true)} of ${money(target, true)}" + if (months != null) " · ${count(months, "month")}" else ""
             hidden -> null
             else -> money(total, true)
         }

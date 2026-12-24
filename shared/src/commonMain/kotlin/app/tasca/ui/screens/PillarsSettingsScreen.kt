@@ -48,6 +48,7 @@ import app.tasca.domain.Spending
 import app.tasca.domain.Target
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.ShowAmounts
+import app.tasca.ui.count
 import app.tasca.ui.components.SectionCard
 import app.tasca.ui.components.SegmentLabel
 import app.tasca.ui.title
@@ -272,7 +273,7 @@ internal fun spendingLabel(typed: Long?, fromExpenses: Spending?): String = when
  */
 internal fun targetLabel(targets: PillarTargets, pillar: Pillar, spending: Long?): String {
     val target = when (val t = targets.of(pillar)) {
-        is Target.Months -> "${t.months} months" + (spending?.let { " · " + Money.format(it * t.months, true) } ?: "")
+        is Target.Months -> count(t.months, "month") + (spending?.let { " · " + Money.format(it * t.months, true) } ?: "")
         is Target.Amount -> Money.format(t.cents, true)
         Target.Goals -> "Your goals"
         null -> ""
@@ -357,7 +358,7 @@ private fun TargetDialog(pillar: Pillar, targets: PillarTargets, spending: Long?
                             IconButton(onClick = { months-- }, enabled = months > monthsRange.first) { Icon(Icons.Outlined.Remove, "Fewer months") }
                             // Announced as it changes, so − and + say the new number of months.
                             Text(
-                                "$months months of spending", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                "${count(months, "month")} of spending", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             IconButton(onClick = { months++ }, enabled = months < monthsRange.last) { Icon(Icons.Outlined.Add, "More months") }

@@ -876,11 +876,12 @@ fun defaultAccount(chosen: DefaultAccounts, accounts: List<AccountBalance>, kind
 
 /** What an Excel import did; [unreadable] is the number of problems found reading the file. */
 internal fun importMessage(r: ImportResult, unreadable: Int): String {
-    val extra = if (unreadable == 0) "" else ", $unreadable rows unreadable"
-    val kept = if (r.keptAccounts == 0) "" else ". ${r.keptAccounts} accounts already in use kept their current balance and investments"
+    val extra = if (unreadable == 0) "" else ", ${count(unreadable, "row")} unreadable"
+    val kept = if (r.keptAccounts == 0) "" else
+        ". ${count(r.keptAccounts, "account")} already in use kept ${if (r.keptAccounts == 1) "its" else "their"} current balance and investments"
     val config = listOfNotNull(
-        "${r.newRecurring} regular payments".takeIf { r.newRecurring > 0 },
-        "${r.newBudgets} budgets".takeIf { r.newBudgets > 0 },
+        count(r.newRecurring, "regular payment").takeIf { r.newRecurring > 0 },
+        count(r.newBudgets, "budget").takeIf { r.newBudgets > 0 },
     ).joinToString("") { ", $it" }
     val points = listOf(r.newPoints to "added", r.replacedPoints to "replaced", r.unchangedPoints to "unchanged")
         .filter { (n, _) -> n > 0 }
@@ -891,7 +892,7 @@ internal fun importMessage(r: ImportResult, unreadable: Int): String {
         .filter { (n, _) -> n > 0 }
         .joinToString(", ") { (n, what) -> "$n $what" }
         .let { if (it.isEmpty()) "" else ". Goals: $it" }
-    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${r.newAccounts} accounts, ${r.newCategories} categories$config$kept$points$goals"
+    return "Imported ${r.added} (${r.skipped} already present$extra). New: ${count(r.newAccounts, "account")}, ${count(r.newCategories, "category", "categories")}$config$kept$points$goals"
 }
 
 /**

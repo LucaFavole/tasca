@@ -569,7 +569,7 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
                             else "Add another category first: its ${used.txns} transactions need one to move to.",
                         )
                     } else {
-                        Text("${used.txns} transactions use it. Move them to:")
+                        Text(if (used.txns == 1) "1 transaction uses it. Move it to:" else "${used.txns} transactions use it. Move them to:")
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             others.forEach { o -> FilterChip(target == o.id, { target = o.id }, label = { Text(o.name) }) }
