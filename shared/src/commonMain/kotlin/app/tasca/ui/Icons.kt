@@ -38,45 +38,48 @@ import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Work
 import androidx.compose.ui.graphics.vector.ImageVector
 
-/** Icon keys stored in the database, mapped to their drawings. Unknown keys fall back to a generic icon. */
+/** An icon's [drawing], and the [name] a screen reader says for it in the icon picker. */
+class AppIcon(val drawing: ImageVector, val name: String)
+
+/** Icon keys stored in the database, mapped to their icons. Unknown keys fall back to a generic drawing. */
 object AppIcons {
-    val all: Map<String, ImageVector> = linkedMapOf(
-        "home" to Icons.Outlined.Home,
-        "cart" to Icons.Outlined.ShoppingCart,
-        "restaurant" to Icons.Outlined.Restaurant,
-        "coffee" to Icons.Outlined.LocalCafe,
-        "delivery" to Icons.Outlined.DeliveryDining,
-        "bar" to Icons.Outlined.LocalBar,
-        "celebration" to Icons.Outlined.Celebration,
-        "movie" to Icons.Outlined.Movie,
-        "bus" to Icons.Outlined.DirectionsBus,
-        "car" to Icons.Outlined.DirectionsCar,
-        "fuel" to Icons.Outlined.LocalGasStation,
-        "flight" to Icons.Outlined.Flight,
-        "health" to Icons.Outlined.LocalHospital,
-        "fitness" to Icons.Outlined.FitnessCenter,
-        "school" to Icons.Outlined.School,
-        "gift" to Icons.Outlined.CardGiftcard,
-        "family" to Icons.Outlined.FamilyRestroom,
-        "child" to Icons.Outlined.ChildCare,
-        "clothes" to Icons.Outlined.Checkroom,
-        "shopping" to Icons.Outlined.ShoppingBag,
-        "pets" to Icons.Outlined.Pets,
-        "phone" to Icons.Outlined.Smartphone,
-        "bolt" to Icons.Outlined.Bolt,
-        "subscriptions" to Icons.Outlined.Subscriptions,
-        "receipt" to Icons.Outlined.Receipt,
-        "money_off" to Icons.Outlined.MoneyOff,
-        "work" to Icons.Outlined.Work,
-        "bank" to Icons.Outlined.AccountBalance,
-        "savings" to Icons.Outlined.Savings,
-        "invest" to Icons.Outlined.TrendingUp,
-        "wallet" to Icons.Outlined.AccountBalanceWallet,
-        "card" to Icons.Outlined.CreditCard,
-        "cash" to Icons.Outlined.Payments,
-        "category" to Icons.Outlined.Category,
-        "other" to Icons.Outlined.HelpOutline,
+    val all: Map<String, AppIcon> = linkedMapOf(
+        "home" to AppIcon(Icons.Outlined.Home, "Home"),
+        "cart" to AppIcon(Icons.Outlined.ShoppingCart, "Shopping cart"),
+        "restaurant" to AppIcon(Icons.Outlined.Restaurant, "Restaurant"),
+        "coffee" to AppIcon(Icons.Outlined.LocalCafe, "Coffee"),
+        "delivery" to AppIcon(Icons.Outlined.DeliveryDining, "Delivery"),
+        "bar" to AppIcon(Icons.Outlined.LocalBar, "Cocktail"),
+        "celebration" to AppIcon(Icons.Outlined.Celebration, "Party"),
+        "movie" to AppIcon(Icons.Outlined.Movie, "Film"),
+        "bus" to AppIcon(Icons.Outlined.DirectionsBus, "Bus"),
+        "car" to AppIcon(Icons.Outlined.DirectionsCar, "Car"),
+        "fuel" to AppIcon(Icons.Outlined.LocalGasStation, "Fuel"),
+        "flight" to AppIcon(Icons.Outlined.Flight, "Plane"),
+        "health" to AppIcon(Icons.Outlined.LocalHospital, "Hospital"),
+        "fitness" to AppIcon(Icons.Outlined.FitnessCenter, "Gym"),
+        "school" to AppIcon(Icons.Outlined.School, "School"),
+        "gift" to AppIcon(Icons.Outlined.CardGiftcard, "Gift"),
+        "family" to AppIcon(Icons.Outlined.FamilyRestroom, "Family"),
+        "child" to AppIcon(Icons.Outlined.ChildCare, "Child"),
+        "clothes" to AppIcon(Icons.Outlined.Checkroom, "Clothes hanger"),
+        "shopping" to AppIcon(Icons.Outlined.ShoppingBag, "Shopping bag"),
+        "pets" to AppIcon(Icons.Outlined.Pets, "Pets"),
+        "phone" to AppIcon(Icons.Outlined.Smartphone, "Phone"),
+        "bolt" to AppIcon(Icons.Outlined.Bolt, "Lightning"),
+        "subscriptions" to AppIcon(Icons.Outlined.Subscriptions, "Subscriptions"),
+        "receipt" to AppIcon(Icons.Outlined.Receipt, "Receipt"),
+        "money_off" to AppIcon(Icons.Outlined.MoneyOff, "No money"),
+        "work" to AppIcon(Icons.Outlined.Work, "Briefcase"),
+        "bank" to AppIcon(Icons.Outlined.AccountBalance, "Bank"),
+        "savings" to AppIcon(Icons.Outlined.Savings, "Piggy bank"),
+        "invest" to AppIcon(Icons.Outlined.TrendingUp, "Rising chart"),
+        "wallet" to AppIcon(Icons.Outlined.AccountBalanceWallet, "Wallet"),
+        "card" to AppIcon(Icons.Outlined.CreditCard, "Card"),
+        "cash" to AppIcon(Icons.Outlined.Payments, "Cash"),
+        "category" to AppIcon(Icons.Outlined.Category, "Shapes"),
+        "other" to AppIcon(Icons.Outlined.HelpOutline, "Question mark"),
     )
 
-    operator fun get(key: String?): ImageVector = all[key] ?: Icons.Outlined.Category
+    operator fun get(key: String?): ImageVector = all[key]?.drawing ?: Icons.Outlined.Category
 }

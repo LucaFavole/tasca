@@ -6,6 +6,9 @@ object Money {
     /** ISO 4217 code of the app currency, e.g. "EUR". */
     var currency: String = "EUR"
 
+    /** The largest amount Tasca reads, 999.999.999,99: [parse] takes at most nine digits before the cents. */
+    const val MAX_CENTS = 999_999_999_99L
+
     fun format(cents: Long, compact: Boolean = false): String {
         val whole = cents % 100 == 0L
         val decimals = !(compact && whole) && !(compact && abs(cents) >= 100_000)
