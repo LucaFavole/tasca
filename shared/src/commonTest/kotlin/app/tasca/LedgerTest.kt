@@ -104,6 +104,18 @@ class LedgerTest {
         assertTrue(importMessage(result, 0).startsWith("Imported 1 (0 already present, 2 rows unreadable)"), importMessage(result, 0))
     }
 
+    /** An expense's To account, which a hand-edited file can hold, is ignored, so the payment posts when it is due. */
+    @Test fun aRegularExpenseWithAToAccountImportsWithoutOne() = runTest {
+        ledger.ensureSeeded()
+        val rent = RecurringSheetRow("Affitto", TxnKind.EXPENSE, 1_000, "Main", null, "Altro conto", null, "Casa", Frequency.MONTHLY, 1, day, null, 0, true)
+        val result = ledger.import(ParsedWorkbook(emptyList(), emptyList(), Config(recurring = listOf(rent))))
+        assertEquals(1, result.newRecurring)
+        assertEquals(0, result.newAccounts, "no account is made for it")
+        assertEquals(listOf(null), dao.allRecurring().map { it.toAccountId })
+        assertEquals(1, ledger.postDueRecurring(day))
+        assertEquals(listOf(TxnKind.EXPENSE), dao.allTxns().map { it.kind })
+    }
+
     @Test fun duePaymentsArePostedOnce() = runTest {
         ledger.ensureSeeded()
         val main = dao.accounts().single().id

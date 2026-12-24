@@ -620,7 +620,8 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         var newRecurring = 0
         for (r in config.recurring) {
             val accountId = account(r.account, r.accountCode)
-            val toAccountId = r.toAccount?.let { account(it, r.toAccountCode) }
+            // Only a transfer goes to an account: a To account on another kind would make it fail each time it is due.
+            val toAccountId = r.toAccount?.takeIf { r.kind == TxnKind.TRANSFER }?.let { account(it, r.toAccountCode) }
             // Its transfers could never be stored.
             if (toAccountId == accountId) {
                 rejected++
