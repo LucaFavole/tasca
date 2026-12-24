@@ -1,24 +1,24 @@
 id	check	tests	name
-1.1	covered		Full screen on Home, the tab pill and the + button
-1.2	covered		Notification prompt on a fresh install, once
-1.3	covered		Accounts shows Main, the keypad the default categories
-1.4	covered		Turned sideways, Tasca stays upright
+1.1	covered	FirstLaunchTests/test2FullScreen	Full screen on Home, the tab pill and the + button
+1.2	covered	FirstLaunchTests/test1NotificationPromptOnce	Notification prompt on a fresh install, once
+1.3	covered	FirstLaunchTests/test3Defaults	Accounts shows Main, the keypad the default categories
+1.4	covered	FirstLaunchTests/test4Sideways	Turned sideways, Tasca stays upright
 2.1	stand-in		Keypad taps, the amount's pop, Save's confirmation and refusal with the red line's shake
 2.2	stand-in		A saved row slides into Home's list and glows once
-2.3	covered		The note field brings the keyboard up and hides the number keys, then gives them back
-2.4	covered		Eight digits make the amount smaller, never cut off
-2.5	covered		Swipe left deletes with Undo; swipe right does nothing
+2.3	covered	EverydayTests/test03NoteKeyboard	The note field brings the keyboard up and hides the number keys, then gives them back
+2.4	covered	EverydayTests/test04EightDigits	Eight digits make the amount smaller, never cut off
+2.5	covered	EverydayTests/test05SwipeToDelete	Swipe left deletes with Undo; swipe right does nothing
 2.6	stand-in		Tab to tab, the pill slides and the screen comes in from that side
 2.7	covered		Every screen below the tabs has a back arrow; the swipe from the left edge
-2.8	covered		Each tab's gear opens Settings
-2.9	covered		Light, Dark and System, the colour themes, and Midnight's status bar
-2.10	covered		Italian day headers and months
-3.1	covered		A starting balance of 5000, and a pasted 5.000, give 5.000 €
-3.2	covered		The ± key
-3.3	covered		12,345 is refused with its message; a lone comma shows no error
-3.4	covered		A pasted 1.234,56 € is saved as 1.234,56 €
-3.5	covered		Plan budgets: 1200, 0 refused, empty removes it
-3.6	covered		An account saved untouched keeps its balance
+2.8	covered	EverydayTests/test07GearOnEveryTab	Each tab's gear opens Settings
+2.9	covered	EverydayTests/test08Appearance EverydayTests/test09MidnightStatusBar	Light, Dark and System, the colour themes, and Midnight's status bar
+2.10	covered	EverydayTests/test10ItalianDates	Italian day headers and months
+3.1	covered	AmountTests/test1StartingBalance	A starting balance of 5000, and a pasted 5.000, give 5.000 €
+3.2	covered	AmountTests/test2SignKey	The ± key
+3.3	covered	AmountTests/test3Refused	12,345 is refused with its message; a lone comma shows no error
+3.4	covered	AmountTests/test4PastedAmount	A pasted 1.234,56 € is saved as 1.234,56 €
+3.5	covered	AmountTests/test5Budget	Plan budgets: 1200, 0 refused, empty removes it
+3.6	covered	AmountTests/test6UntouchedSave	An account saved untouched keeps its balance
 4.1	stand-in		Receipt scan: the camera permission and the document camera
 4.2	stand-in		A scanned receipt fills the amount, the date and the shop
 4.3	stand-in		Cancelling the camera changes nothing

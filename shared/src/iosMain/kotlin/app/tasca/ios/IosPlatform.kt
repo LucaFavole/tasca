@@ -13,6 +13,7 @@ import app.tasca.domain.today
 import app.tasca.io.toByteArray
 import app.tasca.io.toNSData
 import app.tasca.ui.NotificationAsk
+import app.tasca.ui.OpenPickers
 import app.tasca.ui.Platform
 import app.tasca.ui.ScanFailure
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -26,8 +27,10 @@ import platform.CoreGraphics.CGImageGetWidth
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSError
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.NSUUID
 import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.writeToURL
 import platform.UIKit.UIApplication
@@ -60,10 +63,20 @@ internal object IosPlatform : Platform {
     /** The Compose screen, which presents the camera and the pickers. */
     var host: UIViewController? = null
 
-    fun present(controller: UIViewController) {
-        var top = host
-        while (top?.presentedViewController != null) top = top.presentedViewController
-        top?.presentViewController(controller, animated = true, completion = null)
+    /**
+     * Shows [controller] over whatever is on screen, and says whether iOS did. iOS refuses, leaving only a warning in
+     * the log, while the screen under it is still opening or another one is, and there is no screen before the app has
+     * drawn.
+     */
+    fun present(controller: UIViewController): Boolean {
+        var top = host ?: return false
+        while (true) {
+            val next = top.presentedViewController
+            if (next == null || next.isBeingDismissed()) break
+            top = next
+        }
+        top.presentViewController(controller, animated = true, completion = null)
+        return controller.presentingViewController != null
     }
 
     @Composable
@@ -82,7 +95,9 @@ internal object IosPlatform : Platform {
             {
                 val xlsx = UTType.typeWithFilenameExtension("xlsx") ?: UTTypeData
                 Files.show(UIDocumentPickerViewController(forOpeningContentTypes = listOf(xlsx), asCopy = true)) { urls ->
-                    urls.firstOrNull()?.let { url -> picked { NSData.dataWithContentsOfURL(url)!!.toByteArray() } }
+                    // A picker iOS didn't show fails the import, so its message says so instead of nothing happening.
+                    if (urls == null) picked { error(Files.NOT_SHOWN) }
+                    else urls.firstOrNull()?.let { url -> picked { NSData.dataWithContentsOfURL(url)!!.toByteArray() } }
                 }
             }
         }
@@ -125,29 +140,49 @@ internal object IosPlatform : Platform {
         get() = NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: ""
 }
 
+// To verify on a Mac: Import tapped while an export is still being prepared opens its picker, and both pickers work.
 private object Files {
-    /** The picker keeps only a weak reference to its delegate. */
-    private var delegate: PickerDelegate? = null
+    /** What the import and the export say when iOS didn't show their picker. */
+    const val NOT_SHOWN = "Couldn't open Files: try again"
+    /** The pickers on screen, each with its delegate, which the picker holds only weakly. */
+    private val open = OpenPickers<PickerDelegate>()
 
-    /** iOS saves a file that already exists, so the bytes come first and the user then picks where to put a copy. */
+    /**
+     * iOS saves a file that already exists, so the bytes come first and the user then picks where to put a copy.
+     * True once saved, false when the user backed out; a picker iOS didn't show fails the export with [NOT_SHOWN].
+     * Each export has a folder of its own, so one that fails never removes the file under another one's picker.
+     */
+    @OptIn(ExperimentalForeignApi::class)
     suspend fun export(name: String, bytes: ByteArray): Boolean {
-        val file = NSURL.fileURLWithPath(NSTemporaryDirectory() + name)
+        val folder = NSTemporaryDirectory() + NSUUID().UUIDString + "/"
+        val files = NSFileManager.defaultManager
+        check(files.createDirectoryAtPath(folder, withIntermediateDirectories = true, attributes = null, error = null)) { "Couldn't prepare $name" }
+        val file = NSURL.fileURLWithPath(folder + name)
         check(bytes.toNSData().writeToURL(file, atomically = true)) { "Couldn't prepare $name" }
-        return withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { done ->
-                show(UIDocumentPickerViewController(forExportingURLs = listOf(file), asCopy = true)) { urls -> done.resume(urls.isNotEmpty()) }
+        val saved = withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<Boolean?> { done ->
+                show(UIDocumentPickerViewController(forExportingURLs = listOf(file), asCopy = true)) { urls -> done.resume(urls?.isNotEmpty()) }
             }
         }
+        if (saved == null) {
+            files.removeItemAtPath(folder, error = null)
+            error(NOT_SHOWN)
+        }
+        return saved
     }
 
-    fun show(picker: UIDocumentPickerViewController, onDone: (List<NSURL>) -> Unit) {
-        val listener = PickerDelegate { urls ->
-            delegate = null
-            onDone(urls)
+    /** Shows [picker]. [onDone] gets the files picked, none when the user backed out, or null when iOS didn't show it. */
+    fun show(picker: UIDocumentPickerViewController, onDone: (List<NSURL>?) -> Unit) {
+        lateinit var listener: PickerDelegate
+        listener = PickerDelegate { urls ->
+            // Only once: a picker already answered, or one iOS was taken to have refused, has been dealt with.
+            if (open.isOpen(listener)) {
+                open.answered(listener)
+                onDone(urls)
+            }
         }
-        delegate = listener
         picker.delegate = listener
-        IosPlatform.present(picker)
+        if (!open.show(listener) { IosPlatform.present(picker) }) onDone(null)
     }
 }
 
@@ -178,7 +213,8 @@ private object ReceiptCamera {
         }
         delegate = listener
         camera.delegate = listener
-        IosPlatform.present(camera)
+        // The delegate stays, so a camera that iOS shows after all can still close.
+        if (!IosPlatform.present(camera)) return onFailed(ScanFailure.NOT_OPENED)
         onStart()
     }
 

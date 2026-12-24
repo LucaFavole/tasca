@@ -13,6 +13,8 @@ enum class ScanFailure(val message: String) {
     NO_SCANNER("The scanner isn't available on this phone: type it in"),
     /** iPhone: the device has no document camera. */
     NO_CAMERA("This iPhone can't scan receipts: type it in"),
+    /** iPhone: iOS didn't show the camera, as while another screen was still opening or closing. */
+    NOT_OPENED("Couldn't open the camera: try again"),
 }
 
 /** Why voice entry couldn't listen, with the line shown over the keypad that opens instead. */
