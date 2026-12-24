@@ -11,7 +11,6 @@ import app.tasca.domain.AssetClass
 import app.tasca.domain.CapSize
 import app.tasca.domain.Frequency
 import app.tasca.domain.Isin
-import app.tasca.domain.Money
 import app.tasca.domain.Sector
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -190,11 +189,16 @@ data class Quote(
     val fetchedAt: Long,
 ) {
     /**
-     * What [quantity] shares are worth in the app currency, at most [Money.MAX_CENTS] either way, so that adding up
+     * What [quantity] shares are worth in the app currency, at most [MAX_VALUE_CENTS] either way, so that adding up
      * holdings can't overflow, whatever number of shares a hand-edited file or a typing slip stored.
      */
     fun valueCents(quantity: Double): Long =
-        (quantity * price * rateToApp * 100).roundToLong().coerceIn(-Money.MAX_CENTS, Money.MAX_CENTS)
+        (quantity * price * rateToApp * 100).roundToLong().coerceIn(-MAX_VALUE_CENTS, MAX_VALUE_CENTS)
+
+    companion object {
+        /** 10 trillion, far beyond any real holding: some 9,000 holdings worth that still add up within a Long. */
+        const val MAX_VALUE_CENTS = 1_000_000_000_000_000L
+    }
 }
 
 /**
