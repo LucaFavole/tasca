@@ -30,6 +30,7 @@ import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.NSUUID
 import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.writeToURL
 import platform.UIKit.UIApplication
@@ -149,10 +150,14 @@ private object Files {
     /**
      * iOS saves a file that already exists, so the bytes come first and the user then picks where to put a copy.
      * True once saved, false when the user backed out; a picker iOS didn't show fails the export with [NOT_SHOWN].
+     * Each export has a folder of its own, so one that fails never removes the file under another one's picker.
      */
     @OptIn(ExperimentalForeignApi::class)
     suspend fun export(name: String, bytes: ByteArray): Boolean {
-        val file = NSURL.fileURLWithPath(NSTemporaryDirectory() + name)
+        val folder = NSTemporaryDirectory() + NSUUID().UUIDString + "/"
+        val files = NSFileManager.defaultManager
+        check(files.createDirectoryAtPath(folder, withIntermediateDirectories = true, attributes = null, error = null)) { "Couldn't prepare $name" }
+        val file = NSURL.fileURLWithPath(folder + name)
         check(bytes.toNSData().writeToURL(file, atomically = true)) { "Couldn't prepare $name" }
         val saved = withContext(Dispatchers.Main) {
             suspendCancellableCoroutine<Boolean?> { done ->
@@ -160,7 +165,7 @@ private object Files {
             }
         }
         if (saved == null) {
-            NSFileManager.defaultManager.removeItemAtURL(file, error = null)
+            files.removeItemAtPath(folder, error = null)
             error(NOT_SHOWN)
         }
         return saved
@@ -170,8 +175,11 @@ private object Files {
     fun show(picker: UIDocumentPickerViewController, onDone: (List<NSURL>?) -> Unit) {
         lateinit var listener: PickerDelegate
         listener = PickerDelegate { urls ->
-            open.answered(listener)
-            onDone(urls)
+            // Only once: a picker already answered, or one iOS was taken to have refused, has been dealt with.
+            if (open.isOpen(listener)) {
+                open.answered(listener)
+                onDone(urls)
+            }
         }
         picker.delegate = listener
         if (!open.show(listener) { IosPlatform.present(picker) }) onDone(null)
@@ -205,10 +213,8 @@ private object ReceiptCamera {
         }
         delegate = listener
         camera.delegate = listener
-        if (!IosPlatform.present(camera)) {
-            delegate = null
-            return onFailed(ScanFailure.NOT_OPENED)
-        }
+        // The delegate stays, so a camera that iOS shows after all can still close.
+        if (!IosPlatform.present(camera)) return onFailed(ScanFailure.NOT_OPENED)
         onStart()
     }
 
