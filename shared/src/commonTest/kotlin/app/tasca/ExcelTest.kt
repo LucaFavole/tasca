@@ -378,4 +378,50 @@ class ExcelTest {
         assertEquals(emptyList(), parsed.config.holdings)
         assertEquals(listOf(30_000L), parsed.config.budgets.map { it.monthlyCents })
     }
+
+    @Test fun aNegativeAmountOnASheetNamedForItsKindIsSkippedAndReported() {
+        val header = listOf("Date", "Category", "Account", "Amount")
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", header, text("09/10/2026", "Casa", "Main", "-5"), text("10/10/2026", "Casa", "Main", "7")),
+            sheet("Income", header, text("09/10/2026", "Stipendio", "Main", "-3")),
+            sheet("Movements", header, text("11/10/2026", "Casa", "Main", "-4")),
+        ))))
+        assertEquals(listOf("Expenses row 3: negative amount skipped", "Income row 3: negative amount skipped"), parsed.problems)
+        assertEquals(
+            listOf(TxnKind.EXPENSE to 700L, TxnKind.EXPENSE to 400L), parsed.rows.map { it.kind to it.amountCents },
+            "a sheet with no kind in its name still reads one from the sign",
+        )
+    }
+
+    @Test fun sharesWrittenAsTextReadAsTheSharesFieldDoesAndOnesThatCantAreReported() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"), text("09/10/2026", "Casa", "Main", "5")),
+            sheet("Investments", listOf("Account", "Symbol", "Name", "Shares", "Total paid"),
+                text("Main", "VWCE.DE", "All-World", "1.234,5", "5.000"),
+                text("Main", "SWDA.MI", "World", "abc", "100"),
+                text("Main", "XEON.DE", "Xeon", "0", "abc"),
+            ),
+        ))))
+        assertEquals(listOf("Investments row 4: unreadable shares", "Investments row 5: unreadable shares"), parsed.problems)
+        assertEquals(listOf(1234.5), parsed.config.holdings.map { it.quantity })
+    }
+
+    @Test fun aDateTypedAsEightDigitsIsThatDayAndANumberPastTheYear2999IsUnreadable() {
+        fun row(date: Double) = listOf(Cell.Num(date), Cell.Text("Casa"), Cell.Text("Main"), Cell.Text("5"))
+        val serial = Xlsx.dateToSerial(LocalDate(2026, 10, 9)).toDouble()
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"), row(20_261_009.0), row(serial), row(20_261_340.0), row(500_000.0)),
+        ))))
+        assertEquals(listOf(LocalDate(2026, 10, 9), LocalDate(2026, 10, 9)), parsed.rows.map { it.date })
+        assertEquals(listOf("Expenses row 5: unreadable date", "Expenses row 6: unreadable date"), parsed.problems)
+    }
+
+    /** A date typed past 2999 is unreadable too, rather than stored and then lost when the backup that holds it is read back. */
+    @Test fun aDateTypedPastTheYear2999IsUnreadableAsAnyBackupWouldReadIt() {
+        val parsed = LedgerSheets.read(Xlsx.read(Xlsx.write(listOf(
+            sheet("Expenses", listOf("Date", "Category", "Account", "Amount"), text("09/10/3026", "Casa", "Main", "5"), text("09/10/2026", "Casa", "Main", "5")),
+        ))))
+        assertEquals(listOf(LocalDate(2026, 10, 9)), parsed.rows.map { it.date })
+        assertEquals(listOf("Expenses row 3: unreadable date"), parsed.problems)
+    }
 }

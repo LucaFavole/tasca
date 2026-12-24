@@ -874,9 +874,10 @@ fun defaultAccount(chosen: DefaultAccounts, accounts: List<AccountBalance>, kind
     return picked ?: if (kind == TxnKind.INCOME) named("Risparmi") ?: expense else expense
 }
 
-/** What an Excel import did; [unreadable] is the number of problems found reading the file. */
+/** What an Excel import did; [unreadable] is the number of problems found reading the file, to which the rows it left out add. */
 internal fun importMessage(r: ImportResult, unreadable: Int): String {
-    val extra = if (unreadable == 0) "" else ", ${count(unreadable, "row")} unreadable"
+    val bad = unreadable + r.rejected
+    val extra = if (bad == 0) "" else ", ${count(bad, "row")} unreadable"
     val kept = if (r.keptAccounts == 0) "" else
         ". ${count(r.keptAccounts, "account")} already in use kept ${if (r.keptAccounts == 1) "its" else "their"} current balance and investments"
     val config = listOfNotNull(

@@ -188,7 +188,17 @@ data class Quote(
     val rateToApp: Double,
     val fetchedAt: Long,
 ) {
-    fun valueCents(quantity: Double): Long = (quantity * price * rateToApp * 100).roundToLong()
+    /**
+     * What [quantity] shares are worth in the app currency, at most [MAX_VALUE_CENTS] either way, so that adding up
+     * holdings can't overflow, whatever number of shares a hand-edited file or a typing slip stored.
+     */
+    fun valueCents(quantity: Double): Long =
+        (quantity * price * rateToApp * 100).roundToLong().coerceIn(-MAX_VALUE_CENTS, MAX_VALUE_CENTS)
+
+    companion object {
+        /** 10 trillion, far beyond any real holding: some 9,000 holdings worth that still add up within a Long. */
+        const val MAX_VALUE_CENTS = 1_000_000_000_000_000L
+    }
 }
 
 /**

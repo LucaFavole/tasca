@@ -100,12 +100,14 @@ expect object AppDbConstructor : RoomDatabaseConstructor<AppDb> {
  * [newPoints], [replacedPoints] and [unchangedPoints]: the file's net worth days that the phone didn't have, those it had
  * with other figures, which the file's replaced, and those it had just the same.
  * [newGoals] and [replacedGoals]: the file's goals the phone didn't have, and those it had by name with other figures.
+ * [rejected]: the file's transfers and regular payments left out because both their accounts are the same one, such as
+ * one named and another found by its code.
  */
 data class ImportResult(
     val added: Int, val skipped: Int, val newAccounts: Int, val newCategories: Int, val keptAccounts: Int,
     val newRecurring: Int = 0, val newBudgets: Int = 0, val fresh: Boolean = false,
     val newPoints: Int = 0, val replacedPoints: Int = 0, val unchangedPoints: Int = 0,
-    val newGoals: Int = 0, val replacedGoals: Int = 0,
+    val newGoals: Int = 0, val replacedGoals: Int = 0, val rejected: Int = 0,
 )
 
 /** What deleting an account does with its balance, so a deleted account does not leave it in the Total. */
@@ -546,13 +548,21 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         val fresh = phoneRows.isEmpty()
         val unmatched = mutableListOf<Txn>()
         var skipped = 0
+        var rejected = 0
         for (row in rows) {
+            val accountId = account(row.account, row.accountCode)
+            val toAccountId = row.toAccount?.let { account(it, row.toAccountCode) }
+            // A transfer from an account to itself can't be stored, and would abort the whole import.
+            if (toAccountId == accountId) {
+                rejected++
+                continue
+            }
             val txn = Txn(
                 kind = row.kind,
                 amountCents = row.amountCents,
                 date = row.date,
-                accountId = account(row.account, row.accountCode),
-                toAccountId = row.toAccount?.let { account(it, row.toAccountCode) },
+                accountId = accountId,
+                toAccountId = toAccountId,
                 categoryId = row.category?.let {
                     category(it, if (row.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE)
                 },
@@ -610,10 +620,17 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
         var newRecurring = 0
         for (r in config.recurring) {
             val accountId = account(r.account, r.accountCode)
+            // Only a transfer goes to an account: a To account on another kind would make it fail each time it is due.
+            val toAccountId = r.toAccount?.takeIf { r.kind == TxnKind.TRANSFER }?.let { account(it, r.toAccountCode) }
+            // Its transfers could never be stored.
+            if (toAccountId == accountId) {
+                rejected++
+                continue
+            }
             if (!recurring.add(listOf(r.name.lowercase(), r.kind, accountId, r.start))) continue
             dao.upsertRecurring(Recurring(
                 name = r.name, kind = r.kind, amountCents = r.amountCents, accountId = accountId,
-                toAccountId = r.toAccount?.let { account(it, r.toAccountCode) },
+                toAccountId = toAccountId,
                 categoryId = r.category?.takeIf { r.kind != TxnKind.TRANSFER }?.let {
                     category(it, if (r.kind == TxnKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE)
                 },
@@ -654,7 +671,7 @@ class Ledger(private val db: AppDb, http: Http = ::httpGet) {
             newPoints = filePoints.keys.count { it !in stored },
             replacedPoints = filePoints.count { (day, figures) -> day in stored && stored[day] != figures },
             unchangedPoints = filePoints.count { (day, figures) -> stored[day] == figures },
-            newGoals = newGoals, replacedGoals = replacedGoals,
+            newGoals = newGoals, replacedGoals = replacedGoals, rejected = rejected,
         )
     }
 
