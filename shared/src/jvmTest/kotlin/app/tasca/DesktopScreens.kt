@@ -25,11 +25,11 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
-import androidx.datastore.preferences.core.PreferencesSerializer
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.preferencesOf
-import okio.FileSystem
-import okio.Path.Companion.toPath
 import app.tasca.domain.ReceiptScan
 import app.tasca.ui.AppViewModel
 import app.tasca.ui.NotificationAsk
@@ -39,10 +39,13 @@ import app.tasca.ui.ScanFailure
 import app.tasca.ui.Settings
 import app.tasca.ui.TascaUi
 import java.io.File
-import java.nio.file.Files
 import javax.imageio.ImageIO
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -115,22 +118,29 @@ internal class FakePhone(@Volatile var notificationsAllowed: Boolean = true, pri
 /** A phone whose receipt scans are cancelled, with no files and notifications allowed. */
 internal val NoPlatform: Platform = FakePhone()
 
-/** Settings in a fresh folder of their own. */
 /**
- * A fresh settings file. The month recap is off unless [recap]: it opens over Home by itself in the first days of a
- * month when there is data in the months before, so a test about anything else would find Home covered.
+ * Fresh settings, kept in memory. The month recap is off unless [recap]: it opens over Home by itself in the first days
+ * of a month when there is data in the months before, so a test about anything else would find Home covered.
  */
-internal fun tempSettings(recap: Boolean = false): Settings {
-    val file = Files.createTempDirectory("settings").resolve("settings.preferences_pb").toString()
-    // Written in the store's own format before it opens the file, not through it: on Windows a second write, which the
-    // store makes by renaming over the file, now and then finds the file still held open.
-    if (!recap) runBlocking {
-        FileSystem.SYSTEM.write(file.toPath()) { PreferencesSerializer.writeTo(preferencesOf(booleanPreferencesKey("monthRecap") to false), this) }
-    }
-    return Settings.at(file)
+internal fun tempSettings(recap: Boolean = false): Settings =
+    Settings(MemoryStore(if (recap) emptyPreferences() else preferencesOf(booleanPreferencesKey("monthRecap") to false)))
+
+/**
+ * A settings store that writes no file. On Windows a file store's write, which renames a new file over the old one,
+ * now and then finds the old one still held open and fails, so the screens' tests keep their settings here.
+ * SettingsTest keeps real files.
+ */
+private class MemoryStore(initial: Preferences) : DataStore<Preferences> {
+    private val state = MutableStateFlow(initial)
+    private val writing = Mutex()
+
+    override val data: Flow<Preferences> = state
+
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+        writing.withLock { transform(state.value).toPreferences().also { state.value = it } }
 }
 
-/** What the file holds once [done] is true of it: the screens save in the background. */
+/** What the settings hold once [done] is true of them: the screens save in the background. */
 internal fun Settings.awaitStored(done: (Prefs) -> Boolean): Prefs {
     val deadline = System.currentTimeMillis() + 10_000
     while (true) {

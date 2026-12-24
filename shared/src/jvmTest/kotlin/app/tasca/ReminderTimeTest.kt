@@ -32,7 +32,7 @@ import kotlin.test.assertFalse
 @OptIn(ExperimentalTestApi::class)
 class ReminderTimeTest {
     @Test fun theTimeIs2300UntilChangedAndIsKept() = runTest {
-        // A settings file as the app starts it, recap on, to compare with the defaults.
+        // Settings as the app starts them, recap on, to compare with the defaults.
         val settings = tempSettings(recap = true)
         assertEquals(23 * 60, DEFAULT_REMINDER_MINUTES)
         assertEquals(23 * 60, settings.current().reminderMinutes)
